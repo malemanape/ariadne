@@ -45,3 +45,10 @@ Branch `feat/phase1-core` (not pushed). Tasks 1.1–1.3 done. All 32 tests pass 
    ```
 3. Decide whether to push `feat/phase1-core` and open a PR.
 4. Next is 1.4: create the Supabase project and run the migration (`vector(768)`).
+
+---
+
+# Run log, 2026-12-06 (tasks 1.5 → 2.2)
+
+- **1.5 live check FAILED (blocker):** the Supabase project in `.env` has no tables. Every REST call returns `404 PGRST205 "Could not find the table 'public.repos' in the schema cache"`. `backend/migrations/001_init.sql` has not been run on this project. All later live checks that need the DB (1.5, 1.6, 2.1, 2.2) are skipped; code, tests and PRs do not depend on it and went ahead.
+  - What did work live, without the DB: `fetch_repo('https://github.com/pallets/itsdangerous')` → branch `main`, 15 files, 155 nodes after parsing; `embed()` on 5 of them → 5 vectors of dim 768 (Gemini).

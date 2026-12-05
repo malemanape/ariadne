@@ -1,0 +1,57 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+
+ID = "11111111-1111-1111-1111-111111111111"
+
+
+@pytest.fixture
+def api(monkeypatch):
+    calls = {"tasks": [], "deleted": [], "created": []}
+    state = {"existing": None}
+    monkeypatch.setattr(main, "index_repo", lambda rid, url: calls["tasks"].append((rid, url)))
+    monkeypatch.setattr(main.db, "find_repo", lambda url: state["existing"])
+    monkeypatch.setattr(main.db, "delete_repo", lambda rid: calls["deleted"].append(rid))
+
+    def create(url, owner, name):
+        calls["created"].append(url)
+        return {"id": ID, "url": url, "owner": owner, "name": name, "status": "pending"}
+
+    monkeypatch.setattr(main.db, "create_repo", create)
+    return TestClient(main.app), calls, state
+
+
+def test_bad_url_is_400(api):
+    client, calls, _ = api
+    assert client.post("/repos", json={"url": "https://gitlab.com/a/b"}).status_code == 400
+    assert calls["created"] == []
+
+
+def test_new_repo_starts_indexing(api):
+    client, calls, _ = api
+    r = client.post("/repos", json={"url": "github.com/o/r.git"})
+    assert r.status_code == 202 and r.json()["status"] == "pending"
+    assert calls["tasks"] == [(ID, "https://github.com/o/r")]
+
+
+def test_existing_repo_is_returned_not_reindexed(api):
+    client, calls, state = api
+    state["existing"] = {"id": "old", "status": "ready"}
+    assert client.post("/repos", json={"url": "https://github.com/o/r"}).json()["id"] == "old"
+    assert calls["tasks"] == [] and calls["created"] == []
+
+
+def test_failed_repo_is_recreated(api):
+    client, calls, state = api
+    state["existing"] = {"id": "old", "status": "failed"}
+    assert client.post("/repos", json={"url": "https://github.com/o/r"}).json()["id"] == ID
+    assert calls["deleted"] == ["old"] and len(calls["tasks"]) == 1
+
+
+def test_get_repo(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"} if rid == ID else None)
+    assert client.get(f"/repos/{ID}").json()["status"] == "ready"
+    assert client.get("/repos/22222222-2222-2222-2222-222222222222").status_code == 404
+    assert client.get("/repos/not-a-uuid").status_code == 422
