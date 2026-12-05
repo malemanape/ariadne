@@ -1,5 +1,18 @@
 # Progress
 
+## fix/rate-limit-retrieval (2026-12-06)
+
+Replaces the hand-edited `BATCH_SIZE = 20` and `time.sleep(15)` (never committed) with settings, and stops test files from crowding retrieval.
+
+- **Rate limits:** `EMBEDDING_BATCH_SIZE` (default 100, max 100), `EMBEDDING_BATCH_DELAY` (min seconds between embedding requests, default 0) and `EMBEDDING_MAX_RETRIES` (default 5). On a 429, `embed()` waits for the `Retry-After` header, else Gemini's `retryDelay` from the error body, else 1, 2, 4… s (capped at 60), then retries. Other errors fail at once. Empty values in `.env` now fall back to defaults (`env_ignore_empty`). To get the old behaviour, set `EMBEDDING_BATCH_SIZE=20` and `EMBEDDING_BATCH_DELAY=15` in `.env`.
+- **Test files skipped:** `tests/` directories and `test_*.py` files are no longer indexed. itsdangerous goes from 15 files to 9 (`src/itsdangerous/*` plus `docs/conf.py`).
+
+### Left over
+- **Not live-checked:** I did not re-index itsdangerous or re-ask about `Signer.sign`. The copy already in Supabase still holds the test nodes, and the API can't re-index a `ready` repo, so delete its `repos` row in Supabase (nodes and edges cascade) and `POST /repos` again.
+- `ask_llm` has no 429 retry yet; a rate-limited answer still fails with an error.
+- A `Retry-After` given as an HTTP date, rather than seconds, falls back to backoff. The server's wait is not capped, so a long `retryDelay` stalls indexing for that long.
+- Still indexed: `test/` (singular) directories, `*_test.py` and `conftest.py`.
+
 ## Summary (2026-12-06): tasks 1.5 → 2.2
 
 **Status:** 1.5, 1.6, 1.7, 2.1 and 2.2 are built, tested (50 backend tests pass, `ruff check` clean, frontend lint and build pass) and each is in an open PR. 2.3 and 2.4 (graph UI) are left for you, as asked. **One blocker:** the Supabase project in `.env` has no tables, so every live check that writes to or reads from the DB was skipped (details below).

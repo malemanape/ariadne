@@ -63,3 +63,78 @@ def test_missing_gemini_key_is_clear(monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", None)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
         embed(["a"])
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Fake time: sleep() advances monotonic() instantly and records each pause."""
+    state = {"now": 1000.0, "sleeps": []}
+
+    def sleep(s):
+        state["sleeps"].append(s)
+        state["now"] += s
+
+    monkeypatch.setattr(embeddings.time, "sleep", sleep)
+    monkeypatch.setattr(embeddings.time, "monotonic", lambda: state["now"])
+    monkeypatch.setattr(embeddings, "_last_request", 0.0)
+    monkeypatch.setattr(settings, "embedding_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "g-key")
+    return state
+
+
+def replies(monkeypatch, *responses):
+    """Serve the given responses in order; the last one repeats."""
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return responses[min(len(calls), len(responses)) - 1]
+
+    monkeypatch.setattr(embeddings, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    return calls
+
+
+OK = httpx.Response(200, json={"embeddings": [{"values": [0.1] * EMBEDDING_DIM}]})
+
+
+def test_429_respects_retry_after_header(monkeypatch, clock):
+    calls = replies(monkeypatch, httpx.Response(429, headers={"Retry-After": "7"}), OK)
+    assert len(embed(["a"])) == 1
+    assert len(calls) == 2 and clock["sleeps"] == [7.0]
+
+
+def test_429_respects_gemini_retry_delay_in_body(monkeypatch, clock):
+    body = {"error": {"code": 429, "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "12s"}]}}
+    replies(monkeypatch, httpx.Response(429, json=body), OK)
+    embed(["a"])
+    assert clock["sleeps"] == [12.0]
+
+
+def test_429_without_hint_backs_off_exponentially(monkeypatch, clock):
+    calls = replies(monkeypatch, httpx.Response(429), httpx.Response(429), httpx.Response(429), OK)
+    embed(["a"])
+    assert len(calls) == 4 and clock["sleeps"] == [1.0, 2.0, 4.0]
+
+
+def test_429_gives_up_after_max_retries(monkeypatch, clock):
+    monkeypatch.setattr(settings, "embedding_max_retries", 2)
+    calls = replies(monkeypatch, httpx.Response(429))
+    with pytest.raises(httpx.HTTPStatusError):
+        embed(["a"])
+    assert len(calls) == 3 and clock["sleeps"] == [1.0, 2.0]
+
+
+def test_other_errors_are_not_retried(monkeypatch, clock):
+    calls = replies(monkeypatch, httpx.Response(500))
+    with pytest.raises(httpx.HTTPStatusError):
+        embed(["a"])
+    assert len(calls) == 1 and clock["sleeps"] == []
+
+
+def test_batch_size_and_delay_from_settings(monkeypatch, clock):
+    monkeypatch.setattr(settings, "embedding_batch_size", 2)
+    monkeypatch.setattr(settings, "embedding_batch_delay", 5)
+    bodies = mock(monkeypatch, gemini_reply)
+    assert len(embed(["a", "b", "c", "d", "e"])) == 5
+    assert [len(b["requests"]) for b in bodies] == [2, 2, 1]
+    assert clock["sleeps"] == [5.0, 5.0]  # none before the first request, then 5s between each

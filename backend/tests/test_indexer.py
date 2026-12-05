@@ -5,7 +5,7 @@ from app.parser import parse_file
 def fake(monkeypatch, fetch):
     statuses, inserted, edges = [], [], []
     monkeypatch.setattr(indexer, "fetch_repo", fetch)
-    monkeypatch.setattr(indexer, "BATCH_SIZE", 2)
+    monkeypatch.setattr(indexer.settings, "embedding_batch_size", 2)
     monkeypatch.setattr(indexer, "embed", lambda texts: [[0.1] * 768 for _ in texts])
     monkeypatch.setattr(indexer.db, "set_status", lambda rid, s, err=None: statuses.append((s, err)))
 

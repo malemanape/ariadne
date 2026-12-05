@@ -1,14 +1,15 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+    # Empty values (copied from .env.example) mean "use the default".
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", env_ignore_empty=True)
 
     llm_provider: Literal["gemini", "groq", "ollama"]
     llm_model: str
@@ -18,6 +19,10 @@ class Settings(BaseSettings):
     # Groq has no embeddings API, so embeddings pick their own provider.
     embedding_provider: Literal["gemini", "ollama"] = "gemini"
     embedding_model: str = "gemini-embedding-001"  # ollama: nomic-embed-text
+    # Free tiers rate-limit hard: smaller batches, a pause between requests, retries on 429.
+    embedding_batch_size: int = Field(100, ge=1, le=100)  # Gemini batchEmbedContents max is 100
+    embedding_batch_delay: float = Field(0, ge=0)  # min seconds between embedding requests
+    embedding_max_retries: int = Field(5, ge=0)
 
     gemini_api_key: str | None = None
     groq_api_key: str | None = None
