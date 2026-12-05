@@ -1,0 +1,67 @@
+import re
+from urllib.parse import quote
+
+import httpx
+
+from app.config import settings
+
+API = "https://api.github.com"
+RAW = "https://raw.githubusercontent.com"
+SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", "migrations"}
+MAX_FILE_BYTES = 200_000
+MAX_FILES = 300
+
+_client = httpx.Client(timeout=30, follow_redirects=True)
+
+_URL_RE = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/.*)?$")
+
+
+def parse_repo_url(url: str) -> tuple[str, str]:
+    """'https://github.com/owner/repo[.git][/tree/...]' -> ('owner', 'repo')."""
+    m = _URL_RE.match(url.strip())
+    if not m:
+        raise ValueError(f"Not a GitHub repo URL: {url!r}")
+    return m.group(1), m.group(2)
+
+
+def _get(url: str) -> httpx.Response:
+    headers = {"Accept": "application/vnd.github+json"}
+    if settings.github_token:
+        headers["Authorization"] = f"Bearer {settings.github_token}"
+    r = _client.get(url, headers=headers)
+    if r.status_code == 404:
+        raise ValueError(f"Not found on GitHub (missing or private): {url}")
+    r.raise_for_status()
+    return r
+
+
+def get_default_branch(owner: str, repo: str) -> str:
+    return _get(f"{API}/repos/{owner}/{repo}").json()["default_branch"]
+
+
+def list_python_files(owner: str, repo: str, branch: str) -> list[str]:
+    """Paths of indexable .py files, sorted, filtered and capped."""
+    # shortcut: if GitHub truncates the tree (very large repos) we index what came back; fine under the 300-file cap.
+    tree = _get(f"{API}/repos/{owner}/{repo}/git/trees/{quote(branch, safe='')}?recursive=1").json()["tree"]
+    paths = sorted(
+        item["path"]
+        for item in tree
+        if item["type"] == "blob"
+        and item["path"].endswith(".py")
+        and item.get("size", 0) <= MAX_FILE_BYTES
+        and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
+    )
+    return paths[:MAX_FILES]
+
+
+def download_file(owner: str, repo: str, branch: str, path: str) -> str:
+    r = _get(f"{RAW}/{owner}/{repo}/{quote(branch)}/{quote(path)}")
+    return r.content.decode("utf-8", errors="replace")
+
+
+def fetch_repo(url: str) -> tuple[str, dict[str, str]]:
+    """URL -> (default branch, {path: source}) for every indexable .py file."""
+    owner, repo = parse_repo_url(url)
+    branch = get_default_branch(owner, repo)
+    # shortcut: sequential downloads (~300 max); make concurrent if indexing feels slow.
+    return branch, {p: download_file(owner, repo, branch, p) for p in list_python_files(owner, repo, branch)}
