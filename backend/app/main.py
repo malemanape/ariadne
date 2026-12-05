@@ -1,9 +1,9 @@
 from uuid import UUID
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app import db
+from app import db, retrieval
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
@@ -13,6 +13,10 @@ app = FastAPI(title="Ariadne")
 
 class RepoIn(BaseModel):
     url: str
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1)
 
 
 @app.get("/health")
@@ -37,9 +41,21 @@ def add_repo(body: RepoIn, tasks: BackgroundTasks):
     return repo
 
 
-@app.get("/repos/{repo_id}")
-def read_repo(repo_id: UUID):
+def _repo_or_404(repo_id: UUID) -> dict:
     repo = db.get_repo(str(repo_id))
     if not repo:
         raise HTTPException(404, "Repo not found")
     return repo
+
+
+@app.get("/repos/{repo_id}")
+def read_repo(repo_id: UUID):
+    return _repo_or_404(repo_id)
+
+
+@app.post("/repos/{repo_id}/ask")
+def ask(repo_id: UUID, body: AskIn):
+    repo = _repo_or_404(repo_id)
+    if repo["status"] != "ready":
+        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    return retrieval.answer(repo["id"], body.question)

@@ -55,3 +55,14 @@ def test_get_repo(api, monkeypatch):
     assert client.get(f"/repos/{ID}").json()["status"] == "ready"
     assert client.get("/repos/22222222-2222-2222-2222-222222222222").status_code == 404
     assert client.get("/repos/not-a-uuid").status_code == 422
+
+
+def test_ask(api, monkeypatch):
+    client, _, _ = api
+    status = {"value": "ready"}
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": status["value"]})
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q: {"answer": f"{rid}:{q}", "sources": []})
+    assert client.post(f"/repos/{ID}/ask", json={"question": "why?"}).json()["answer"] == f"{ID}:why?"
+    assert client.post(f"/repos/{ID}/ask", json={"question": ""}).status_code == 422
+    status["value"] = "indexing"
+    assert client.post(f"/repos/{ID}/ask", json={"question": "why?"}).status_code == 409
