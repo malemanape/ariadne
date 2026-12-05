@@ -57,6 +57,13 @@ def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]])
     return ids
 
 
+def insert_edges(repo_id: str, edges: list[tuple[str, str, str]]) -> None:
+    """Bulk insert (source_id, target_id, kind) rows."""
+    if edges:
+        rows = [{"repo_id": repo_id, "source_id": s, "target_id": t, "kind": k} for s, t, k in edges]
+        _client.post("/edges", json=rows).raise_for_status()
+
+
 def get_node(node_id: str) -> dict | None:
     rows = _send("GET", "/nodes", params={"id": f"eq.{node_id}", "select": "*"})
     return rows[0] if rows else None
