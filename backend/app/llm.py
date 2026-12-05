@@ -1,0 +1,50 @@
+import httpx
+
+from app.config import settings
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+_client = httpx.Client(timeout=120)
+
+
+def _key(name: str) -> str:
+    key = getattr(settings, f"{name}_api_key")
+    if not key:
+        raise RuntimeError(f"LLM_PROVIDER={name} needs {name.upper()}_API_KEY in .env")
+    return key
+
+
+def ask_llm(prompt: str, system: str = "") -> str:
+    """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
+    provider, model = settings.llm_provider, settings.llm_model
+    messages = [{"role": "system", "content": system}] if system else []
+    messages.append({"role": "user", "content": prompt})
+
+    if provider == "gemini":
+        body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+        if system:
+            body["systemInstruction"] = {"parts": [{"text": system}]}
+        r = _client.post(
+            f"{GEMINI_URL}/{model}:generateContent",
+            headers={"x-goog-api-key": _key("gemini")},
+            json=body,
+        )
+        r.raise_for_status()
+        return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+
+    if provider == "groq":
+        r = _client.post(
+            GROQ_URL,
+            headers={"Authorization": f"Bearer {_key('groq')}"},
+            json={"model": model, "messages": messages},
+        )
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"]
+
+    r = _client.post(
+        f"{settings.ollama_url}/api/chat",
+        json={"model": model, "messages": messages, "stream": False},
+    )
+    r.raise_for_status()
+    return r.json()["message"]["content"]

@@ -15,9 +15,14 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_key: str
 
+    # Groq has no embeddings API, so embeddings pick their own provider.
+    embedding_provider: Literal["gemini", "ollama"] = "gemini"
+    embedding_model: str = "gemini-embedding-001"  # ollama: nomic-embed-text
+
     gemini_api_key: str | None = None
     groq_api_key: str | None = None
     github_token: str | None = None
+    ollama_url: str = "http://localhost:11434"
 
 
 def load_settings(**kwargs) -> Settings:
