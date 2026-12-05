@@ -1,0 +1,69 @@
+import json
+import uuid
+
+import httpx
+import pytest
+
+from app import db
+from app.parser import Node
+
+
+def mock(monkeypatch, reply) -> list[httpx.Request]:
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append(request)
+        return httpx.Response(200, json=reply)
+
+    client = httpx.Client(base_url="http://sb/rest/v1", headers={"apikey": "k"}, transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(db, "_client", client)
+    return seen
+
+
+NODE = Node("function", "greet", "a.py", 1, 2, "def greet(): ...")
+
+
+def test_insert_nodes_sends_client_made_uuids_in_order(monkeypatch):
+    seen = mock(monkeypatch, [])
+    other = Node("class", "Greeter", "a.py", 4, 9, "class Greeter: ...")
+    ids = db.insert_nodes("r1", [NODE, other], [[0.5] * 768, [0.6] * 768])
+    req = seen[0]
+    assert req.method == "POST" and req.url.path == "/rest/v1/nodes"
+    rows = json.loads(req.content)
+    assert [r["id"] for r in rows] == ids and len(set(ids)) == 2
+    assert all(str(uuid.UUID(i)) == i for i in ids)
+    assert [r["name"] for r in rows] == ["greet", "Greeter"]
+    assert rows[0]["repo_id"] == "r1" and rows[0]["imports"] == [] and len(rows[0]["embedding"]) == 768
+
+
+def test_insert_nodes_rejects_length_mismatch(monkeypatch):
+    seen = mock(monkeypatch, [])
+    with pytest.raises(ValueError):
+        db.insert_nodes("r1", [NODE], [])
+    assert db.insert_nodes("r1", [], []) == []
+    assert seen == []
+
+
+def test_get_node(monkeypatch):
+    seen = mock(monkeypatch, [{"id": "n7", "name": "greet"}])
+    assert db.get_node("n7")["name"] == "greet"
+    assert seen[0].url.params["id"] == "eq.n7"
+
+
+def test_get_node_missing(monkeypatch):
+    mock(monkeypatch, [])
+    assert db.get_node("n7") is None
+
+
+def test_match_nodes_calls_rpc(monkeypatch):
+    seen = mock(monkeypatch, [{"id": "n7", "similarity": 0.9}])
+    assert db.match_nodes("r1", [0.1] * 768, k=3) == [{"id": "n7", "similarity": 0.9}]
+    assert seen[0].url.path == "/rest/v1/rpc/match_nodes"
+    body = json.loads(seen[0].content)
+    assert body["match_repo_id"] == "r1" and body["match_count"] == 3
+
+
+def test_http_errors_raise(monkeypatch):
+    monkeypatch.setattr(db, "_client", httpx.Client(base_url="http://sb", transport=httpx.MockTransport(lambda r: httpx.Response(401))))
+    with pytest.raises(httpx.HTTPStatusError):
+        db.get_repo("r1")
