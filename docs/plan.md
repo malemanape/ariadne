@@ -1,0 +1,97 @@
+# Ariadne — Build Plan
+
+> Follow the thread through any codebase.
+
+## Goal
+Help developers understand an unfamiliar codebase in minutes instead of hours: paste a GitHub repo URL, explore it as an interactive graph, and ask questions whose answers light up "the thread" (the path through the code).
+
+**Core design rule:** the graph (nodes/edges) is built by tree-sitter parsing, never by the LLM. The LLM only summarizes and answers.
+
+## Stack
+- **Backend:** Python 3.12, FastAPI, `uv`, Pydantic, `pydantic-settings`, httpx, `tree-sitter` + `tree-sitter-language-pack`
+- **Database:** Supabase Postgres + `pgvector` (tables: `repos`, `nodes`, `edges`)
+- **Frontend:** React + Vite + TypeScript, Tailwind, React Flow (`@xyflow/react`) + dagre
+- **AI:** all LLM calls through `backend/app/llm.py::ask_llm()`, all embeddings through `backend/app/embeddings.py::embed()`. Free tiers during development (Gemini / Groq / Ollama).
+- **Progress:** Server-Sent Events · **Deploy:** Vercel (frontend) + Render/Railway (backend)
+- **Dev OS:** Windows, PowerShell
+
+## How to work
+One task per Claude Code session. Plan first, check the **Done when** line, commit, then move on. Don't start the next task until the current one's "Done when" is true.
+
+---
+
+## Phase 0 — Setup
+### 0.1 Scaffold the repo
+- `backend/`: `uv init` (Python 3.12), FastAPI app in `backend/app/main.py` with `GET /health`
+- `frontend/`: Vite + React + TypeScript, Tailwind
+- Root: `.gitignore` (Python, Node, `.env`), `.env.example`
+- **Done when:** both dev servers run and `GET /health` returns `{"status": "ok"}`
+
+### 0.2 Config
+- `backend/app/config.py` with `pydantic-settings` reading `.env`: LLM provider/model/keys, Supabase URL/key, optional GitHub token
+- **Done when:** the app starts, and fails with a clear message if a required setting is missing
+
+## Phase 1 — RAG over a repo (text answers)
+### 1.1 AI abstractions
+- `llm.py` → `ask_llm(prompt, system)`; `embeddings.py` → `embed(texts: list[str])` (batched)
+- Free provider first. Lock in the embedding dimension here — the DB depends on it.
+- **Done when:** a small script gets an answer and a vector back
+
+### 1.2 GitHub fetcher (`github.py`)
+- Parse `owner/repo` from URL, get default branch + file tree, download `.py` files only
+- Skip `venv`, `.venv`, `node_modules`, `__pycache__`, `migrations`, files > ~200 KB; cap ~300 files
+- **Done when:** tests pass (HTTP mocked) and a real small repo returns its file list
+
+### 1.3 Parser (`parser.py`)
+- tree-sitter extracts file, class and function nodes: name, path, start/end line, code, imports
+- **Done when:** tests on fixture Python files return the expected nodes
+
+### 1.4 Database
+- `backend/migrations/001_init.sql`: enable `pgvector`; tables `repos`, `nodes` (with `embedding vector(N)`), `edges`; `match_nodes()` similarity function
+- `db.py` insert/query helpers
+- **Done when:** migration runs on Supabase and helpers can insert and read a node
+
+### 1.5 Indexing pipeline (`indexer.py`)
+- fetch → parse → embed (batched) → store; repo status `pending → indexing → ready | failed`
+- `POST /repos {url}` starts indexing in the background; `GET /repos/{id}` returns status
+- **Done when:** indexing a small real repo ends in `ready` with nodes in the DB
+
+### 1.6 Ask endpoint (`retrieval.py`)
+- `POST /repos/{id}/ask {question}`: embed question → top-k similar nodes → prompt with code + `file:line` refs → `ask_llm`
+- Returns `{answer, sources: [{node_id, file_path, start_line}]}`
+- **Done when:** "How does X work?" on a known repo gives a correct answer with correct sources
+
+### 1.7 Minimal UI
+- Repo URL input, indexing status, chat box, answers with clickable sources
+- **Milestone:** end-to-end RAG demo → tag `v0.1`
+
+## Phase 2 — Graph view
+- **2.1 Edges:** resolve `import` statements to files (`imports`), plus `contains` (file → class → function)
+- **2.2 Graph API:** `GET /repos/{id}/graph?level=file` → `{nodes, edges}` plain JSON
+- **2.3 Graph UI:** React Flow + dagre, left-to-right, file level first
+- **2.4 Side panel:** click node → path, lines, code snippet, imports / imported by
+- **Milestone:** tag `v0.2`
+
+## Phase 3 — The thread
+- **3.1** Retrieval expands 1 hop through `edges`
+- **3.2** Answer `node_ids` light up as a numbered path; everything else dims
+- **3.3** Function-level call edges + Files / Functions zoom toggle
+- **3.4** SSE progress: Fetching → Parsing → Embedding → Ready
+- **Milestone:** tag `v0.3`
+
+## Phase 4 — Ship it
+- Cached node summaries; pre-indexed demo repos on the landing page
+- Rate limiting, answer caching, bring-your-own-key
+- Deploy: Vercel + Render/Railway + Supabase
+- README with GIF, architecture, and "why AST, not LLM"
+- **Milestone:** tag `v1.0`
+
+## Later
+Hover-to-focus, search, flow animation, 2D/3D toggle, more languages.
+
+## Cost rules
+1. LLM and embeddings are swappable (one function each)
+2. Develop on free tiers
+3. Protect the live demo: pre-indexed repos, caching, rate limiting, BYO key
+4. Set a monthly spending limit on any paid API
+5. v1 indexes small/medium repos only; skip junk files; re-embed only changed files
