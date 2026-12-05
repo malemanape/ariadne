@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** 0.1 — Scaffold the repo
+**Current task:** 0.2 — Config
 
 ## Workflow
 
@@ -55,7 +55,7 @@ frontend/           # Vite + React + TS
 
 ## Commands (PowerShell, Windows)
 
-Not scaffolded yet — verify these after task 0.1 and fix this section if they differ.
+Python is pinned to 3.12 via `backend/.python-version`; pytest runs from `backend/` with `pythonpath = ["."]`.
 
 ```powershell
 # Backend
