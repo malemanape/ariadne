@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -59,3 +60,12 @@ def ask(repo_id: UUID, body: AskIn):
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
     return retrieval.answer(repo["id"], body.question)
+
+
+@app.get("/repos/{repo_id}/graph")
+def graph(repo_id: UUID, level: Literal["file"] = "file"):
+    """File-level graph: file nodes and the imports between them. Plain JSON for React Flow."""
+    repo = _repo_or_404(repo_id)
+    if repo["status"] != "ready":
+        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    return {"nodes": db.list_nodes(repo["id"], level), "edges": db.list_edges(repo["id"], "imports")}

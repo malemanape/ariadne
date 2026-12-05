@@ -66,3 +66,16 @@ def test_ask(api, monkeypatch):
     assert client.post(f"/repos/{ID}/ask", json={"question": ""}).status_code == 422
     status["value"] = "indexing"
     assert client.post(f"/repos/{ID}/ask", json={"question": "why?"}).status_code == 409
+
+
+def test_graph(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+    monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: [{"id": "f1", "kind": kind}])
+    monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: [{"source_id": "f1", "target_id": "f2", "kind": kind}])
+    r = client.get(f"/repos/{ID}/graph?level=file")
+    assert r.json() == {
+        "nodes": [{"id": "f1", "kind": "file"}],
+        "edges": [{"source_id": "f1", "target_id": "f2", "kind": "imports"}],
+    }
+    assert client.get(f"/repos/{ID}/graph?level=function").status_code == 422

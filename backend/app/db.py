@@ -75,3 +75,19 @@ def match_nodes(repo_id: str, embedding: list[float], k: int = 8) -> list[dict]:
         "POST", "/rpc/match_nodes",
         json={"query_embedding": embedding, "match_repo_id": repo_id, "match_count": k},
     )
+
+
+# shortcut: one request each, so Supabase's default 1000-row cap applies; page with Range headers if graphs get bigger.
+def list_nodes(repo_id: str, kind: str) -> list[dict]:
+    """Nodes of one kind, without code or embedding (graph-sized)."""
+    return _send(
+        "GET", "/nodes",
+        params={"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "id,kind,name,path,start_line,end_line", "order": "path"},
+    )
+
+
+def list_edges(repo_id: str, kind: str) -> list[dict]:
+    return _send(
+        "GET", "/edges",
+        params={"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "source_id,target_id,kind"},
+    )
