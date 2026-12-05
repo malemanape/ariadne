@@ -31,6 +31,12 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
 - `backend/app/config.py` with `pydantic-settings` reading `.env`: LLM provider/model/keys, Supabase URL/key, optional GitHub token
 - **Done when:** the app starts, and fails with a clear message if a required setting is missing
 
+### 0.3 CI pipeline
+- `.github/workflows/ci.yml` runs on push and pull_request, with no secrets (tests mock everything)
+- Backend job (`backend/`): set up uv → `uv sync` → `ruff check` → `uv run pytest`; `ruff` is a dev dependency
+- Frontend job (`frontend/`): `npm ci` → `npm run lint` → `npm run build`
+- **Done when:** the workflow file passes locally-runnable checks
+
 ## Phase 1 — RAG over a repo (text answers)
 ### 1.1 AI abstractions
 - `llm.py` → `ask_llm(prompt, system)`; `embeddings.py` → `embed(texts: list[str])` (batched)
