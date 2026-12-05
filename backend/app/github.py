@@ -7,7 +7,8 @@ from app.config import settings
 
 API = "https://api.github.com"
 RAW = "https://raw.githubusercontent.com"
-SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", "migrations"}
+# Tests are skipped so they don't crowd real code out of retrieval's top-k.
+SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", "migrations", "tests"}
 MAX_FILE_BYTES = 200_000
 MAX_FILES = 300
 
@@ -50,6 +51,7 @@ def list_python_files(owner: str, repo: str, branch: str) -> list[str]:
         and item["path"].endswith(".py")
         and item.get("size", 0) <= MAX_FILE_BYTES
         and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
+        and not item["path"].rpartition("/")[2].startswith("test_")
     )
     return paths[:MAX_FILES]
 

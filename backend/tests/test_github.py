@@ -43,6 +43,10 @@ TREE = [
     blob("app/migrations/0001.py"),
     blob("node_modules/n.py"),
     blob("venv_tools.py"),  # name only looks like a skipped dir; it's kept
+    blob("tests/test_core.py"),
+    blob("pkg/tests/helpers.py"),
+    blob("pkg/test_core.py"),
+    blob("pkg/testing.py"),  # only "test_" files are skipped; kept
 ]
 
 
@@ -69,6 +73,7 @@ def test_list_python_files_filters(fake_github):
     assert github.list_python_files("octo", "hello", "dev") == [
         "pkg/__init__.py",
         "pkg/core.py",
+        "pkg/testing.py",
         "setup.py",
         "venv_tools.py",
     ]
@@ -83,7 +88,7 @@ def test_fetch_repo(fake_github):
     branch, files = github.fetch_repo("https://github.com/octo/hello")
     assert branch == "dev"
     assert files["pkg/core.py"] == "# /octo/hello/dev/pkg/core.py"
-    assert len(files) == 4
+    assert len(files) == 5
 
 
 def test_token_sent_when_set(fake_github, monkeypatch):

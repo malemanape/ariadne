@@ -2,7 +2,8 @@ import logging
 import posixpath
 
 from app import db
-from app.embeddings import BATCH_SIZE, embed
+from app.config import settings
+from app.embeddings import embed
 from app.github import fetch_repo
 from app.parser import Node, parse_file
 
@@ -20,8 +21,9 @@ def index_repo(repo_id: str, url: str) -> None:
         nodes = [n for path, src in files.items() for n in parse_file(path, src)]
         ids = []
         # Embed and insert per batch to keep each request (and memory) bounded.
-        for i in range(0, len(nodes), BATCH_SIZE):
-            chunk = nodes[i : i + BATCH_SIZE]
+        size = settings.embedding_batch_size
+        for i in range(0, len(nodes), size):
+            chunk = nodes[i : i + size]
             texts = [f"{n.kind} {n.name} ({n.path})\n{n.code}"[:MAX_EMBED_CHARS] for n in chunk]
             ids += db.insert_nodes(repo_id, chunk, embed(texts))
         db.insert_edges(repo_id, build_edges(nodes, ids))

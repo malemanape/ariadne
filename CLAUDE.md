@@ -49,7 +49,7 @@ frontend/           # Vite + React + TS
 
 - All LLM calls go only through `backend/app/llm.py::ask_llm()`; all embeddings only through `backend/app/embeddings.py::embed()`. Providers must stay swappable.
 - The embedding dimension is locked in task 1.1 and baked into `nodes.embedding vector(N)`; changing it needs a migration.
-- v1 indexes Python repos only (`.py`). Skip `venv`, `.venv`, `node_modules`, `__pycache__`, `migrations`, files > ~200 KB; cap ~300 files.
+- v1 indexes Python repos only (`.py`). Skip `venv`, `.venv`, `node_modules`, `__pycache__`, `migrations`, `tests` dirs, `test_*.py` files, files > ~200 KB; cap ~300 files.
 - Secrets live only in `.env` (gitignored); `.env.example` lists the keys with no values.
 - Tests mock external HTTP (GitHub, LLM providers).
 
