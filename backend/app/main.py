@@ -1,10 +1,61 @@
-from fastapi import FastAPI
+from uuid import UUID
 
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from app import db, retrieval
 from app.config import settings  # noqa: F401  (fail fast at startup)
+from app.github import parse_repo_url
+from app.indexer import index_repo
 
 app = FastAPI(title="Ariadne")
+
+
+class RepoIn(BaseModel):
+    url: str
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1)
 
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/repos", status_code=202)
+def add_repo(body: RepoIn, tasks: BackgroundTasks):
+    try:
+        owner, name = parse_repo_url(body.url)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    url = f"https://github.com/{owner}/{name}"  # canonical, so URL variants share one row
+    existing = db.find_repo(url)
+    if existing and existing["status"] != "failed":
+        return existing
+    if existing:
+        db.delete_repo(existing["id"])  # retry a failed index from scratch
+    repo = db.create_repo(url, owner, name)
+    tasks.add_task(index_repo, repo["id"], url)
+    return repo
+
+
+def _repo_or_404(repo_id: UUID) -> dict:
+    repo = db.get_repo(str(repo_id))
+    if not repo:
+        raise HTTPException(404, "Repo not found")
+    return repo
+
+
+@app.get("/repos/{repo_id}")
+def read_repo(repo_id: UUID):
+    return _repo_or_404(repo_id)
+
+
+@app.post("/repos/{repo_id}/ask")
+def ask(repo_id: UUID, body: AskIn):
+    repo = _repo_or_404(repo_id)
+    if repo["status"] != "ready":
+        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    return retrieval.answer(repo["id"], body.question)

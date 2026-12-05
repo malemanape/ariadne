@@ -29,6 +29,20 @@ def get_repo(repo_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def find_repo(url: str) -> dict | None:
+    rows = _send("GET", "/repos", params={"url": f"eq.{url}"})
+    return rows[0] if rows else None
+
+
+def set_status(repo_id: str, status: str, error: str | None = None) -> None:
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"status": status, "error": error}).raise_for_status()
+
+
+def delete_repo(repo_id: str) -> None:
+    """Nodes and edges go with it (on delete cascade)."""
+    _client.delete("/repos", params={"id": f"eq.{repo_id}"}).raise_for_status()
+
+
 def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]]) -> list[str]:
     """Bulk insert; returns the new node ids in input order."""
     if len(nodes) != len(embeddings):
