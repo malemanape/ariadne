@@ -1,0 +1,56 @@
+from dataclasses import asdict
+from uuid import uuid4
+
+import httpx
+
+from app.config import settings
+from app.parser import Node
+
+_key = settings.supabase_key
+# New sb_secret_ keys go in `apikey` only; legacy service_role JWTs also need the Bearer header.
+_headers = {"apikey": _key} | ({"Authorization": f"Bearer {_key}"} if _key.startswith("eyJ") else {})
+_client = httpx.Client(base_url=f"{settings.supabase_url.rstrip('/')}/rest/v1", headers=_headers, timeout=30)
+
+_RETURN = {"Prefer": "return=representation"}
+
+
+def _send(method: str, path: str, **kwargs):
+    r = _client.request(method, path, **kwargs)
+    r.raise_for_status()
+    return r.json()
+
+
+def create_repo(url: str, owner: str, name: str) -> dict:
+    return _send("POST", "/repos", json={"url": url, "owner": owner, "name": name}, headers=_RETURN)[0]
+
+
+def get_repo(repo_id: str) -> dict | None:
+    rows = _send("GET", "/repos", params={"id": f"eq.{repo_id}"})
+    return rows[0] if rows else None
+
+
+def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]]) -> list[str]:
+    """Bulk insert; returns the new node ids in input order."""
+    if len(nodes) != len(embeddings):
+        raise ValueError(f"{len(nodes)} nodes but {len(embeddings)} embeddings")
+    if not nodes:
+        return []
+    # Ids made here, so we never rely on the order Supabase returns rows in.
+    ids = [str(uuid4()) for _ in nodes]
+    rows = [asdict(n) | {"id": i, "repo_id": repo_id, "embedding": e} for i, n, e in zip(ids, nodes, embeddings)]
+    r = _client.post("/nodes", json=rows)
+    r.raise_for_status()
+    return ids
+
+
+def get_node(node_id: str) -> dict | None:
+    rows = _send("GET", "/nodes", params={"id": f"eq.{node_id}", "select": "*"})
+    return rows[0] if rows else None
+
+
+def match_nodes(repo_id: str, embedding: list[float], k: int = 8) -> list[dict]:
+    """Top-k nodes of a repo by cosine similarity, most similar first."""
+    return _send(
+        "POST", "/rpc/match_nodes",
+        json={"query_embedding": embedding, "match_repo_id": repo_id, "match_count": k},
+    )

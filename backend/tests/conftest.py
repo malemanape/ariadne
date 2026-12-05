@@ -8,3 +8,11 @@ for key, value in {
     "SUPABASE_KEY": "test-key",
 }.items():
     os.environ.setdefault(key, value)
+
+from app.config import Settings, settings
+
+# Ignore the developer's real .env so local runs match CI (which has none).
+# Done in place because app modules already hold a reference to `settings`.
+_clean = Settings(_env_file=None)
+for _name in Settings.model_fields:
+    setattr(settings, _name, getattr(_clean, _name))
