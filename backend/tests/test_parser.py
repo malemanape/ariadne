@@ -51,3 +51,10 @@ def test_empty_and_broken_files_dont_crash():
 def test_non_ascii_source():
     nodes = parse_file("u.py", 'x = "héllo ✓"\n\ndef f():\n    return "ü"\n')
     assert nodes[1].code == 'def f():\n    return "ü"'
+
+
+def test_calls_are_recorded_on_functions_only():
+    src = "class C:\n    x = f()\n\n    def m(self):\n        self.a(g(1), mod.sub.h())\n        cls.b()\n        self.a()\n"
+    nodes = {n.name: n for n in parse_file("c.py", src)}
+    assert nodes["C.m"].calls == ["self.a", "g", "x.h", "cls.b"]
+    assert nodes["C"].calls == [] and nodes["c.py"].calls == []

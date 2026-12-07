@@ -99,7 +99,8 @@ def test_graph(api, monkeypatch):
         "nodes": [{"id": "f1", "kind": "file"}],
         "edges": [{"source_id": "f1", "target_id": "f2", "kind": "imports"}],
     }
-    assert client.get(f"/repos/{ID}/graph?level=function").status_code == 422
+    assert client.get(f"/repos/{ID}/graph?level=function").json()["edges"][0]["kind"] == "calls"
+    assert client.get(f"/repos/{ID}/graph?level=class").status_code == 422
 
 
 def test_read_node_splits_links(api, monkeypatch):

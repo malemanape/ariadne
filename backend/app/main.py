@@ -76,12 +76,13 @@ def ask(repo_id: UUID, body: AskIn):
 
 
 @app.get("/repos/{repo_id}/graph")
-def graph(repo_id: UUID, level: Literal["file"] = "file"):
-    """File-level graph: file nodes and the imports between them. Plain JSON for React Flow."""
+def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
+    """Files and the imports between them, or functions and the calls between them. Plain JSON for React Flow."""
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
-    return {"nodes": db.list_nodes(repo["id"], level), "edges": db.list_edges(repo["id"], "imports")}
+    edge_kind = "imports" if level == "file" else "calls"
+    return {"nodes": db.list_nodes(repo["id"], level), "edges": db.list_edges(repo["id"], edge_kind)}
 
 
 @app.get("/repos/{repo_id}/nodes/{node_id}")

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
-import Graph from './Graph'
+import Graph, { type Level } from './Graph'
 import NodePanel from './NodePanel'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
@@ -26,6 +26,7 @@ export default function App() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [asking, setAsking] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const [level, setLevel] = useState<Level>('file')
   const [shown, setShown] = useState<number | null>(null)  // turn whose thread is on the graph
 
   const active = shown === null ? undefined : turns[shown]
@@ -100,9 +101,9 @@ export default function App() {
 
       {repo?.status === 'ready' && (
         <div className="flex flex-col gap-6 md:flex-row">
-        <section aria-label="File graph" className="flex h-[70vh] overflow-hidden rounded border border-neutral-200 md:flex-3">
+        <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden rounded border border-neutral-200 md:flex-3">
           <div className="min-w-0 flex-1">
-            <Graph key={repo.id} repoId={repo.id} selectedId={selected} onSelect={setSelected} thread={thread} />
+            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={thread} />
           </div>
           {selected && (
             <div className="w-80 shrink-0">
