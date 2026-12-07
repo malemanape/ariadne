@@ -58,6 +58,31 @@ def test_get_repo(api, monkeypatch):
     assert client.get("/repos/not-a-uuid").status_code == 422
 
 
+def test_events_stream_stages_until_ready(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "indexing", "error": None})
+    stages = iter([{"stage": "embedding", "done": 0, "total": 9}, {"stage": "embedding", "done": 0, "total": 9}, {"stage": "ready"}])
+    monkeypatch.setitem(main.indexer.PROGRESS, ID, {"stage": "fetching"})
+
+    async def tick(_):  # each poll: the indexer moves on (one repeat, which must not be re-sent)
+        main.indexer.PROGRESS[ID] = next(stages)
+
+    monkeypatch.setattr(main.asyncio, "sleep", tick)
+    r = client.get(f"/repos/{ID}/events")
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert r.text == (
+        'data: {"stage": "fetching"}\n\n'
+        'data: {"stage": "embedding", "done": 0, "total": 9}\n\n'
+        'data: {"stage": "ready"}\n\n'
+    )
+
+
+def test_events_fall_back_to_db_status(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "failed", "error": "boom"})
+    assert client.get(f"/repos/{ID}/events").text == 'data: {"stage": "failed", "error": "boom"}\n\n'
+
+
 def test_ask(api, monkeypatch):
     client, _, _ = api
     status = {"value": "ready"}

@@ -1,18 +1,23 @@
+import asyncio
+import json
 import logging
 from typing import Literal
 from uuid import UUID
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import db, retrieval
+from app import db, indexer, retrieval
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
 
 log = logging.getLogger(__name__)
 app = FastAPI(title="Ariadne")
+EVENTS_POLL_SECONDS = 0.5
 
 
 class RepoIn(BaseModel):
@@ -55,6 +60,27 @@ def _repo_or_404(repo_id: UUID) -> dict:
 @app.get("/repos/{repo_id}")
 def read_repo(repo_id: UUID):
     return _repo_or_404(repo_id)
+
+
+@app.get("/repos/{repo_id}/events")
+async def repo_events(repo_id: UUID):
+    """Server-Sent Events: one `data: {"stage": ...}` per change until `ready` or `failed`, then the stream ends."""
+    repo = await run_in_threadpool(_repo_or_404, repo_id)
+
+    async def stream():
+        last = None
+        while True:
+            if (p := indexer.PROGRESS.get(repo["id"])) is None:  # not indexed by this process: use the DB's status
+                r = await run_in_threadpool(db.get_repo, repo["id"]) or {"status": "failed", "error": "Repo was deleted"}
+                p = {"stage": r["status"]} | ({"error": r["error"]} if r.get("error") else {})
+            if p != last:
+                yield f"data: {json.dumps(p)}\n\n"
+                last = p
+            if p["stage"] in ("ready", "failed"):
+                return
+            await asyncio.sleep(EVENTS_POLL_SECONDS)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/repos/{repo_id}/ask")
