@@ -1,3 +1,5 @@
+from collections import OrderedDict, defaultdict, deque
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +22,9 @@ def api(monkeypatch):
         return {"id": ID, "url": url, "owner": owner, "name": name, "status": "pending"}
 
     monkeypatch.setattr(main.db, "create_repo", create)
+    # Fresh limiter and answer cache per test.
+    monkeypatch.setattr(main.ratelimit, "_hits", defaultdict(deque))
+    monkeypatch.setattr(main, "ANSWERS", OrderedDict())
     return TestClient(main.app), calls, state
 
 
@@ -92,6 +97,43 @@ def test_ask(api, monkeypatch):
     assert client.post(f"/repos/{ID}/ask", json={"question": ""}).status_code == 422
     status["value"] = "indexing"
     assert client.post(f"/repos/{ID}/ask", json={"question": "why?"}).status_code == 409
+
+
+def test_identical_questions_are_cached_and_skip_the_limit(api, monkeypatch):
+    client, _, _ = api
+    asked = []
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q: asked.append(q) or {"answer": "A", "sources": [], "node_ids": []})
+    monkeypatch.setattr(main, "ASK_LIMIT", (1, 60))
+    for q in ("How does X work?", "  how does x   WORK? "):
+        assert client.post(f"/repos/{ID}/ask", json={"question": q}).json()["answer"] == "A"
+    assert asked == ["How does X work?"]  # second one came from the cache, and the limit of 1 wasn't hit
+    r = client.post(f"/repos/{ID}/ask", json={"question": "Something else?"})
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+
+
+def test_failed_answers_are_not_cached(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+
+    def down(rid, q):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(main.retrieval, "answer", down)
+    assert client.post(f"/repos/{ID}/ask", json={"question": "q"}).status_code == 503
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q: {"answer": "ok", "sources": [], "node_ids": []})
+    assert client.post(f"/repos/{ID}/ask", json={"question": "q"}).json()["answer"] == "ok"
+
+
+def test_index_rate_limit_counts_new_repos_only(api, monkeypatch):
+    client, calls, state = api
+    monkeypatch.setattr(main, "INDEX_LIMIT", (1, 3600))
+    assert client.post("/repos", json={"url": "https://github.com/o/a"}).status_code == 202
+    state["existing"] = {"id": "old", "status": "ready"}
+    assert client.post("/repos", json={"url": "https://github.com/o/a"}).status_code == 202  # known repo: free
+    state["existing"] = None
+    assert client.post("/repos", json={"url": "https://github.com/o/b"}).status_code == 429
+    assert len(calls["tasks"]) == 1
 
 
 def test_ask_provider_failure_is_clear_503(api, monkeypatch):
