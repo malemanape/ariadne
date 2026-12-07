@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** Phase 4 — Deploy (Vercel + Render/Railway + Supabase) and bring-your-own-key, then tag `v1.0`. First merge PRs #13–#22 in order and run migrations 002 and 003 (see the top of `docs/progress.md`).
+**Current task:** Phase 5 — new features, starting with 5.1 (animate the thread). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
 
 ## Workflow
 

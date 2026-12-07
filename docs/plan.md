@@ -86,14 +86,26 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
 - **Milestone:** tag `v0.3`
 
 ## Phase 4 — Ship it
-- Cached node summaries; pre-indexed demo repos on the landing page
-- Rate limiting, answer caching, bring-your-own-key
-- Deploy: Vercel + Render/Railway + Supabase
-- README with GIF, architecture, and "why AST, not LLM"
-- **Milestone:** tag `v1.0`
+- ✅ Cached node summaries (lazy, on first open); example repo buttons on the landing page
+- ✅ Rate limiting, answer caching
+- ✅ README with architecture and "why AST, not LLM"
+- ⏸ **Postponed (local-only for now):** deploy (Vercel + Render/Railway + Supabase), bring-your-own-key, README GIF
+- **Milestone:** tag `v1.0` (local)
+
+## Phase 5 — New features
+- **5.1 Animate the thread:** play an answer's thread step by step (step 1, its edge, step 2, …) with play / pause / step controls, in the accent color; respect `prefers-reduced-motion`.
+  **Done when:** an answer's thread can be played and stepped through, and with reduced motion it shows all steps at once.
+- **5.2 Blast radius:** pick a node to highlight what "may be affected": follow reverse edges (`imported by`, `called by`) a few hops out. The LLM explains, from the code, why each may be affected; the set itself comes from the parsed edges.
+  **Done when:** selecting `want_bytes` in itsdangerous highlights its callers and their importers, each with a one-line reason.
+- **5.3 Guided tour:** an ordered walk through a repo's key nodes (entry points, then the most-connected files), with an LLM-written blurb per stop; reuses the thread UI.
+  **Done when:** a fresh repo offers "Take the tour" and walks 5–8 stops with next / back.
+- **5.4 Git hotspots:** color nodes by recent change frequency (commits per file from the GitHub API) to show where work and risk concentrate.
+  **Done when:** a hotspot toggle shades files by commit count over a recent window, with a legend.
+- **5.5 Framework-specific parsing:** tree-sitter rules for common frameworks (FastAPI / Flask routes, Django URLconf → view) that add route nodes and edges, still parse-only.
+  **Done when:** a FastAPI repo shows `GET /path` route nodes linked to their handler functions.
 
 ## Later
-Hover-to-focus, search, flow animation, 2D/3D toggle, more languages.
+Hover-to-focus, search, 2D/3D toggle, more languages.
 
 ## Cost rules
 1. LLM and embeddings are swappable (one function each)
