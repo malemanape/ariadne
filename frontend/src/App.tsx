@@ -1,20 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { api } from './api'
+import Graph from './Graph'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = { node_id: string; file_path: string; start_line: number }
 type Turn = { question: string; answer?: string; sources?: Source[]; error?: string }
-
-async function api<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const data = await res.json().catch(() => null)
-  const detail = data?.detail
-  if (!res.ok) throw new Error(typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : `${res.status} ${res.statusText}`)
-  return data as T
-}
 
 export default function App() {
   const [url, setUrl] = useState('')
@@ -64,7 +54,7 @@ export default function App() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-4">
+    <main className="space-y-6 p-4">
       <h1 className="text-2xl font-semibold">Ariadne</h1>
 
       <form onSubmit={index} className="flex gap-2">
@@ -89,7 +79,11 @@ export default function App() {
       )}
 
       {repo?.status === 'ready' && (
-        <section className="space-y-4">
+        <div className="flex flex-col gap-6 md:flex-row">
+        <section aria-label="File graph" className="h-[70vh] rounded border md:flex-[3]">
+          <Graph key={repo.id} repoId={repo.id} />
+        </section>
+        <section className="space-y-4 md:flex-[2]">
           {turns.map((t, i) => (
             <article key={i} className="space-y-2 border-t pt-3">
               <p className="font-medium">{t.question}</p>
@@ -120,6 +114,7 @@ export default function App() {
             <button className="rounded border px-3 py-1" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
           </form>
         </section>
+        </div>
       )}
     </main>
   )
