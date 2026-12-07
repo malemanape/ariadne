@@ -83,6 +83,27 @@ def node_links(node_id: str) -> list[dict]:
     )
 
 
+def get_nodes(node_ids: list[str]) -> list[dict]:
+    """Several nodes with code (no embedding), in no particular order."""
+    if not node_ids:
+        return []
+    return _send(
+        "GET", "/nodes",
+        params={"id": f"in.({','.join(node_ids)})", "select": "id,kind,name,path,start_line,end_line,code"},
+    )
+
+
+def edges_touching(node_ids: list[str]) -> list[dict]:
+    """All edges (any kind) with either end in node_ids."""
+    if not node_ids:
+        return []
+    ids = ",".join(node_ids)
+    return _send(
+        "GET", "/edges",
+        params={"or": f"(source_id.in.({ids}),target_id.in.({ids}))", "select": "source_id,target_id,kind"},
+    )
+
+
 def match_nodes(repo_id: str, embedding: list[float], k: int = 8) -> list[dict]:
     """Top-k nodes of a repo by cosine similarity, most similar first."""
     return _send(

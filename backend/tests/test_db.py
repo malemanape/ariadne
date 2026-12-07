@@ -64,6 +64,15 @@ def test_get_node_missing(monkeypatch):
     assert db.get_node("n7") is None
 
 
+def test_get_nodes_and_edges_touching(monkeypatch):
+    seen = mock(monkeypatch, [])
+    assert db.get_nodes([]) == [] and db.edges_touching([]) == [] and seen == []
+    db.get_nodes(["a", "b"])
+    db.edges_touching(["a", "b"])
+    assert seen[0].url.params["id"] == "in.(a,b)" and "embedding" not in seen[0].url.params["select"]
+    assert seen[1].url.params["or"] == "(source_id.in.(a,b),target_id.in.(a,b))"
+
+
 def test_match_nodes_calls_rpc(monkeypatch):
     seen = mock(monkeypatch, [{"id": "n7", "similarity": 0.9}])
     assert db.match_nodes("r1", [0.1] * 768, k=3) == [{"id": "n7", "similarity": 0.9}]
