@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+﻿import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
 import Graph from './Graph'
+import NodePanel from './NodePanel'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = { node_id: string; file_path: string; start_line: number }
@@ -13,6 +14,7 @@ export default function App() {
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [asking, setAsking] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
 
   const busy = repo?.status === 'pending' || repo?.status === 'indexing'
 
@@ -29,6 +31,7 @@ export default function App() {
     e.preventDefault()
     setRepoError('')
     setTurns([])
+    setSelected(null)
     try {
       setRepo(await api<Repo>('/repos', { url }))
     } catch (err) {
@@ -80,10 +83,17 @@ export default function App() {
 
       {repo?.status === 'ready' && (
         <div className="flex flex-col gap-6 md:flex-row">
-        <section aria-label="File graph" className="h-[70vh] rounded border md:flex-[3]">
-          <Graph key={repo.id} repoId={repo.id} />
+        <section aria-label="File graph" className="flex h-[70vh] overflow-hidden rounded border border-neutral-200 md:flex-3">
+          <div className="min-w-0 flex-1">
+            <Graph key={repo.id} repoId={repo.id} selectedId={selected} onSelect={setSelected} />
+          </div>
+          {selected && (
+            <div className="w-80 shrink-0">
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} />
+            </div>
+          )}
         </section>
-        <section className="space-y-4 md:flex-[2]">
+        <section className="space-y-4 md:flex-2">
           {turns.map((t, i) => (
             <article key={i} className="space-y-2 border-t pt-3">
               <p className="font-medium">{t.question}</p>
@@ -107,11 +117,11 @@ export default function App() {
             <input
               id="q"
               className="flex-1 rounded border px-2 py-1"
-              placeholder="How does … work?"
+              placeholder="How does â€¦ work?"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
             />
-            <button className="rounded border px-3 py-1" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
+            <button className="rounded border px-3 py-1" disabled={asking}>{asking ? 'Askingâ€¦' : 'Ask'}</button>
           </form>
         </section>
         </div>

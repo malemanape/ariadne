@@ -65,8 +65,22 @@ def insert_edges(repo_id: str, edges: list[tuple[str, str, str]]) -> None:
 
 
 def get_node(node_id: str) -> dict | None:
-    rows = _send("GET", "/nodes", params={"id": f"eq.{node_id}", "select": "*"})
+    """One node with its code, without the embedding."""
+    rows = _send("GET", "/nodes", params={"id": f"eq.{node_id}", "select": "id,repo_id,kind,name,path,start_line,end_line,code"})
     return rows[0] if rows else None
+
+
+def node_links(node_id: str) -> list[dict]:
+    """Non-`contains` edges touching a node, with both ends' id/kind/name/path embedded (PostgREST FK join)."""
+    end = "(id,kind,name,path)"
+    return _send(
+        "GET", "/edges",
+        params={
+            "or": f"(source_id.eq.{node_id},target_id.eq.{node_id})",
+            "kind": "neq.contains",
+            "select": f"kind,source:nodes!source_id{end},target:nodes!target_id{end}",
+        },
+    )
 
 
 def match_nodes(repo_id: str, embedding: list[float], k: int = 8) -> list[dict]:
