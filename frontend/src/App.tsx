@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
 import Graph from './Graph'
 import NodePanel from './NodePanel'
@@ -117,11 +117,11 @@ export default function App() {
             <input
               id="q"
               className="flex-1 rounded border px-2 py-1"
-              placeholder="How does â€¦ work?"
+              placeholder="How does … work?"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
             />
-            <button className="rounded border px-3 py-1" disabled={asking}>{asking ? 'Askingâ€¦' : 'Ask'}</button>
+            <button className="rounded border px-3 py-1" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
           </form>
         </section>
         </div>
