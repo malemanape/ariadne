@@ -100,3 +100,21 @@ def test_graph(api, monkeypatch):
         "edges": [{"source_id": "f1", "target_id": "f2", "kind": "imports"}],
     }
     assert client.get(f"/repos/{ID}/graph?level=function").status_code == 422
+
+
+def test_read_node_splits_links(api, monkeypatch):
+    client, _, _ = api
+    n1, n2, n3 = (f"{i}" * 8 + "-1111-1111-1111-111111111111" for i in (3, 4, 5))
+    node = {"id": n1, "repo_id": ID, "kind": "file", "name": "a.py", "path": "a.py", "code": "import b"}
+    monkeypatch.setattr(main.db, "get_node", lambda nid: dict(node) if nid == n1 else None)
+    a, b, c = ({"id": i, "kind": "file", "name": p, "path": p} for i, p in ((n1, "a.py"), (n2, "b.py"), (n3, "c.py")))
+    monkeypatch.setattr(main.db, "node_links", lambda nid: [
+        {"kind": "imports", "source": a, "target": b},
+        {"kind": "imports", "source": c, "target": a},
+    ])
+    r = client.get(f"/repos/{ID}/nodes/{n1}").json()
+    assert [x["path"] for x in r["out"]] == ["b.py"] and [x["path"] for x in r["in"]] == ["c.py"]
+    assert r["out"][0]["edge"] == "imports" and r["code"] == "import b"
+    assert client.get(f"/repos/{ID}/nodes/{n2}").status_code == 404
+    other_repo = "22222222-2222-2222-2222-222222222222"
+    assert client.get(f"/repos/{other_repo}/nodes/{n1}").status_code == 404

@@ -48,6 +48,15 @@ def test_get_node(monkeypatch):
     seen = mock(monkeypatch, [{"id": "n7", "name": "greet"}])
     assert db.get_node("n7")["name"] == "greet"
     assert seen[0].url.params["id"] == "eq.n7"
+    assert "embedding" not in seen[0].url.params["select"]
+
+
+def test_node_links_joins_both_ends(monkeypatch):
+    seen = mock(monkeypatch, [])
+    db.node_links("n7")
+    p = seen[0].url.params
+    assert p["or"] == "(source_id.eq.n7,target_id.eq.n7)" and p["kind"] == "neq.contains"
+    assert "source:nodes!source_id" in p["select"] and "target:nodes!target_id" in p["select"]
 
 
 def test_get_node_missing(monkeypatch):

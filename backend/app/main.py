@@ -82,3 +82,15 @@ def graph(repo_id: UUID, level: Literal["file"] = "file"):
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
     return {"nodes": db.list_nodes(repo["id"], level), "edges": db.list_edges(repo["id"], "imports")}
+
+
+@app.get("/repos/{repo_id}/nodes/{node_id}")
+def read_node(repo_id: UUID, node_id: UUID):
+    """One node for the side panel: its code, plus what it links to (`out`) and what links to it (`in`)."""
+    node = db.get_node(str(node_id))
+    if not node or node["repo_id"] != str(repo_id):
+        raise HTTPException(404, "Node not found")
+    links = db.node_links(node["id"])
+    node["out"] = [link["target"] | {"edge": link["kind"]} for link in links if link["source"]["id"] == node["id"]]
+    node["in"] = [link["source"] | {"edge": link["kind"]} for link in links if link["target"]["id"] == node["id"]]
+    return node

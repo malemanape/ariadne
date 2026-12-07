@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
@@ -31,9 +31,15 @@ function layout(nodes: GraphNode[], edges: GraphEdge[]): { nodes: Node[]; edges:
   }
 }
 
-export default function Graph({ repoId }: { repoId: string }) {
+export default function Graph({ repoId, selectedId, onSelect }: {
+  repoId: string; selectedId: string | null; onSelect: (id: string) => void
+}) {
   const [graph, setGraph] = useState<{ nodes: Node[]; edges: Edge[] } | null>(null)
   const [error, setError] = useState('')
+  const nodes = useMemo(
+    () => graph?.nodes.map((n) => ({ ...n, selected: n.id === selectedId })) ?? [],
+    [graph, selectedId],
+  )
 
   useEffect(() => {
     api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph`).then(
@@ -46,7 +52,14 @@ export default function Graph({ repoId }: { repoId: string }) {
   if (!graph) return <p>Loading graph…</p>
   if (graph.nodes.length === 0) return <p>No files indexed.</p>
   return (
-    <ReactFlow nodes={graph.nodes} edges={graph.edges} nodesDraggable={false} nodesConnectable={false} fitView>
+    <ReactFlow
+      nodes={nodes}
+      edges={graph.edges}
+      nodesDraggable={false}
+      nodesConnectable={false}
+      onNodeClick={(_, n) => onSelect(n.id)}
+      fitView
+    >
       <Background />
       <Controls showInteractive={false} />
     </ReactFlow>
