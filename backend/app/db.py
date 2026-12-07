@@ -73,6 +73,15 @@ def get_node(node_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def get_summary(node_id: str) -> str | None:
+    rows = _send("GET", "/nodes", params={"id": f"eq.{node_id}", "select": "summary"})
+    return rows[0]["summary"] if rows else None
+
+
+def set_summary(node_id: str, summary: str) -> None:
+    _client.patch("/nodes", params={"id": f"eq.{node_id}"}, json={"summary": summary}).raise_for_status()
+
+
 def node_links(node_id: str) -> list[dict]:
     """Non-`contains` edges touching a node, with both ends' id/kind/name/path embedded (PostgREST FK join)."""
     end = "(id,kind,name,path)"
