@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 
 from app import db
@@ -13,8 +14,11 @@ NEIGHBOR_CODE_CHARS = 1500  # neighbours are context, not the answer: keep them 
 
 SYSTEM = (
     "You answer questions about a codebase using only the numbered code excerpts given. "
-    "Cite excerpts as path:line, e.g. app/main.py:12. If the excerpts don't contain the answer, say so."
+    "Cite an excerpt by its number in square brackets, e.g. [3], right after the claim it supports. "
+    "Explain in the order the code runs, so your citations trace the path through the code. "
+    "If the excerpts don't contain the answer, say so."
 )
+CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [3] or [3, 5]
 
 
 def answer(repo_id: str, question: str) -> dict:
@@ -26,9 +30,27 @@ def answer(repo_id: str, question: str) -> dict:
         f"```python\n{n['code'][: MAX_CODE_CHARS if i <= len(hits) else NEIGHBOR_CODE_CHARS]}\n```"
         for i, n in enumerate(nodes, 1)
     )
-    text = ask_llm(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", SYSTEM)
-    sources = [{"node_id": n["id"], "file_path": n["path"], "start_line": n["start_line"]} for n in nodes]
-    return {"answer": text, "sources": sources}
+    text, order = thread(ask_llm(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", SYSTEM), len(nodes))
+    # No citations: list the hits as sources, but there's no thread to draw.
+    shown = [nodes[i - 1] for i in order] or hits
+    sources = [{"node_id": n["id"], "file_path": n["path"], "start_line": n["start_line"]} for n in shown]
+    return {"answer": text, "sources": sources, "node_ids": [nodes[i - 1]["id"] for i in order]}
+
+
+def thread(text: str, count: int) -> tuple[str, list[int]]:
+    """Excerpt numbers in order of first citation, and the text renumbered to match (first cited -> [1])."""
+    order = []
+    for m in CITATION.finditer(text):
+        for n in map(int, m.group(1).split(",")):
+            if 1 <= n <= count and n not in order:
+                order.append(n)
+    step = {n: k for k, n in enumerate(order, 1)}
+
+    def renumber(m: re.Match) -> str:
+        nums = [int(n) for n in m.group(1).split(",")]
+        return m.group(0) if not all(n in step for n in nums) else "[" + ", ".join(str(step[n]) for n in nums) + "]"
+
+    return CITATION.sub(renumber, text), order
 
 
 def neighbors(hits: list[dict]) -> list[dict]:
