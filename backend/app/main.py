@@ -1,17 +1,18 @@
 import asyncio
 import json
 import logging
+from collections import OrderedDict
 from contextlib import contextmanager
 from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import db, indexer, retrieval, summaries
+from app import db, indexer, ratelimit, retrieval, summaries
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
@@ -19,6 +20,12 @@ from app.indexer import index_repo
 log = logging.getLogger(__name__)
 app = FastAPI(title="Ariadne")
 EVENTS_POLL_SECONDS = 0.5
+# Per client IP, (calls, seconds): protect the free-tier LLM and embedding quotas.
+INDEX_LIMIT = (5, 3600)
+ASK_LIMIT = (6, 60)
+# shortcut: answer cache lives in process memory (lost on restart, per worker); a DB table would share it.
+ANSWERS: OrderedDict[tuple[str, str], dict] = OrderedDict()
+MAX_CACHED_ANSWERS = 500
 
 
 class RepoIn(BaseModel):
@@ -35,7 +42,7 @@ def health():
 
 
 @app.post("/repos", status_code=202)
-def add_repo(body: RepoIn, tasks: BackgroundTasks):
+def add_repo(body: RepoIn, tasks: BackgroundTasks, request: Request):
     try:
         owner, name = parse_repo_url(body.url)
     except ValueError as e:
@@ -44,6 +51,7 @@ def add_repo(body: RepoIn, tasks: BackgroundTasks):
     existing = db.find_repo(url)
     if existing and existing["status"] != "failed":
         return existing
+    ratelimit.check(request, "index", *INDEX_LIMIT)  # only new indexing costs quota; known repos above are free
     if existing:
         db.delete_repo(existing["id"])  # retry a failed index from scratch
     repo = db.create_repo(url, owner, name)
@@ -85,12 +93,21 @@ async def repo_events(repo_id: UUID):
 
 
 @app.post("/repos/{repo_id}/ask")
-def ask(repo_id: UUID, body: AskIn):
+def ask(repo_id: UUID, body: AskIn, request: Request):
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    # Same repo + same question (case and spacing ignored) -> the same answer, free and not rate-limited.
+    key = (repo["id"], " ".join(body.question.lower().split()))
+    if (cached := ANSWERS.get(key)) is not None:
+        return cached
+    ratelimit.check(request, "ask", *ASK_LIMIT)
     with _ai_errors_as_503("Ask"):
-        return retrieval.answer(repo["id"], body.question)
+        result = retrieval.answer(repo["id"], body.question)
+    ANSWERS[key] = result
+    if len(ANSWERS) > MAX_CACHED_ANSWERS:
+        ANSWERS.popitem(last=False)  # oldest first
+    return result
 
 
 @contextmanager
