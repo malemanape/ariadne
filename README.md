@@ -1,2 +1,94 @@
-# ariadne
-Follow the thread through any codebase. Paste a GitHub repo, explore its code as an interactive graph, and ask questions that light up the path.
+# Ariadne
+
+> Follow the thread through any codebase.
+
+Ariadne helps you understand an unfamiliar codebase in minutes instead of hours. Paste a GitHub repo URL and you get its code as an interactive graph. Ask a question and the answer lights up **the thread**: a numbered path through the files and functions involved, so you can see the flow as well as read about it.
+
+v1 indexes public **Python** repos.
+
+## What you can do
+
+- **Explore the graph.** Files and their imports, or functions and their calls (Files / Functions toggle). The graph is laid out left to right.
+- **Open any node.** The side panel shows its path and lines, the code, a short AI summary (made the first time you open it, then cached), and what it imports / is imported by (or calls / is called by).
+- **Ask how something works.** The answer cites its steps as `[1]`, `[2]`, …; the same numbers appear on the graph, the path between them is drawn in the accent color, and everything else dims.
+- **Watch indexing happen.** Fetching → Parsing → Embedding (n/total) → Ready, streamed live.
+
+## The design rule: AST, not LLM
+
+**The graph is built by parsing, never by the LLM.** tree-sitter reads every file. Nodes (files, classes, functions) and edges (`contains`, `imports`, `calls`) come straight from the syntax tree, and import and call targets are resolved by deterministic rules.
+
+Why:
+
+- **It's true.** An edge exists because the code says so. An LLM asked to "map this repo" invents plausible imports and drops real ones, and you can't tell which.
+- **It's repeatable.** The same commit always gives the same graph, so you can trust the picture and compare it across commits.
+- **It's cheap and fast.** Parsing a few hundred files takes seconds and costs nothing; there's no token bill for structure.
+
+The LLM does only two jobs it is good at: **summarizing** a node and **answering** a question from retrieved code. Even then, the thread it returns has to point at real nodes, because it can only cite excerpts it was given.
+
+## Architecture
+
+```
+GitHub ──fetch .py──▶ parser (tree-sitter) ──nodes──▶ embed() ──▶ Supabase Postgres + pgvector
+                             │                                   (repos, nodes, edges)
+                             └──imports / calls──▶ edges ───────────────▲
+                                                                        │
+Browser (React + React Flow + dagre)                                    │
+  ├─ POST /repos            start indexing (background task) ──────────┤
+  ├─ GET  /repos/{id}/events SSE progress                               │
+  ├─ GET  /repos/{id}/graph  ?level=file|function  ◀────────────────────┤
+  ├─ GET  /repos/{id}/nodes/{node}  (+ /summary, lazy LLM, cached) ◀────┤
+  └─ POST /repos/{id}/ask   embed question → top-k by similarity
+                            → + 1 hop through edges → ask_llm() → cited steps = the thread
+```
+
+| Piece | Where |
+|---|---|
+| API, routes, rate limits, answer cache | `backend/app/main.py`, `ratelimit.py` |
+| Fetch → parse → embed → store, live progress | `github.py`, `parser.py`, `indexer.py` |
+| Retrieval and the thread | `retrieval.py` |
+| Node summaries | `summaries.py` |
+| The only LLM call / the only embedding call | `llm.py::ask_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama; swappable via `.env`) |
+| DB access (Supabase REST) | `db.py`, `migrations/*.sql` |
+| UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `NodePanel.tsx`) |
+
+Stack: Python 3.12 · FastAPI · uv · tree-sitter · Supabase Postgres + pgvector · React + Vite + TypeScript · Tailwind · React Flow + dagre.
+
+## Run it locally
+
+Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, a Supabase project, and a free Gemini API key (or Groq / Ollama).
+
+1. **Configure.** Copy `.env.example` to `.env` in the repo root and fill in at least:
+   ```
+   LLM_PROVIDER=gemini
+   LLM_MODEL=gemini-3.8-flash        # any chat model your key can use
+   GEMINI_API_KEY=...
+   SUPABASE_URL=https://<project>.supabase.co
+   SUPABASE_KEY=<secret / service_role key>
+   ```
+   Embeddings default to Gemini `gemini-embedding-001` at 768 dimensions. On a free tier, `EMBEDDING_BATCH_SIZE=20` and `EMBEDDING_BATCH_DELAY=15` avoid 429s.
+2. **Create the tables.** In Supabase → SQL Editor, run these in order:
+   `backend/migrations/001_init.sql`, `002_call_edges.sql`, `003_node_summaries.sql`.
+3. **Start the backend** (http://127.0.0.1:8000):
+   ```powershell
+   cd backend; uv sync; uv run fastapi dev app/main.py
+   ```
+4. **Start the frontend** (http://localhost:5173; `/api` is proxied to the backend):
+   ```powershell
+   cd frontend; npm install; npm run dev
+   ```
+5. Click an example (e.g. `pallets/itsdangerous`), press **Index**, wait for **Ready**, then ask *"How does signing work?"*
+
+Checks (the same as CI):
+```powershell
+cd backend; uv run ruff check; uv run pytest
+cd frontend; npm run lint; npm run build
+```
+Tests mock every external call (GitHub, LLM, Supabase), so they need no keys.
+
+## Limits (v1)
+
+- Python only. Skips `venv`, `node_modules`, `migrations`, tests and files over 200 KB, and indexes at most 300 files.
+- Call edges are resolved without type inference: same-file calls, `self.method()` and functions from imported files. Inherited methods and `obj.method()` are missed.
+- Rate limits (5 new indexes per hour, 6 questions per minute per IP), the answer cache and live progress all live in process memory, so run one backend worker.
+
+The plan and build order are in [`docs/plan.md`](docs/plan.md); the build log is in [`docs/progress.md`](docs/progress.md).
