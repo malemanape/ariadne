@@ -1,5 +1,79 @@
 # Progress
 
+## Summary (2026-12-07): tasks 2.3 → 4d
+
+**Status:** every task in the run is built, its checks pass, and each one is in its own open PR: 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4a (summaries), 4b (examples), 4c (rate limits + cache) and 4d (README). No test kept failing, and Gemini sent no 429s or 503s during live checks. **Nothing is merged.** Two features need a migration before they work fully, and none of the UI has been looked at in a browser yet (see "What needs you").
+
+Deploy and bring-your-own-key were skipped, as asked. CLAUDE.md "Current task" now points at them.
+
+### What was built
+- **2.3 Graph UI:** the file graph comes from `GET /graph`, is drawn with React Flow and laid out left to right by dagre, and sits beside the chat. `api()` moved to `frontend/src/api.ts`.
+- **2.4 Side panel:** `GET /repos/{id}/nodes/{node_id}` returns the node's code plus `out` / `in` links, fetched in one PostgREST query that joins both ends of each edge. Clicking a graph node opens the panel, and clicking a link in the panel selects that node.
+- **3.1 One hop:** after the top 8 similarity hits, retrieval adds up to 6 neighbours through edges of any kind, ranked by how many hits they touch. Neighbour code is cut to 1,500 chars.
+- **3.2 The thread:** the LLM cites excerpts as `[n]` in the order the code runs. `/ask` renumbers the citations in first-cited order and returns them as `node_ids`, with `sources` in the same order. On the graph, the thread nodes get numbered badges in the single accent color (`--color-thread`), the edges between steps are drawn in it, and everything else is dimmed. The `[n]` markers in the answer use the same badges, and each answer has a Show/Hide thread toggle.
+- **3.3 Call graph:** the parser records each function's calls, and `build_edges` resolves them to `calls` edges: same-file functions, `self.`/`cls.` methods, and functions from imported files. `GET /graph?level=function` serves them, and the graph has a Files / Functions toggle. This needs **migration 002**. Without it, indexing still ends `ready` but skips the call edges.
+- **3.4 SSE progress:** the indexer keeps a live stage per repo in memory. `GET /repos/{id}/events` streams it and falls back to the DB status when the stage isn't in memory. The UI follows it with `EventSource` and shows Fetching → Parsing → Embedding (n/total) → Ready.
+- **4a Summaries:** `GET /nodes/{id}/summary` asks the LLM the first time a node is opened and caches the result in `nodes.summary`, which needs **migration 003**. Without that column it still summarizes but caches nothing. Nothing is summarized at index time.
+- **4b Landing:** a pitch line plus "Try:" buttons for `pallets/itsdangerous`, `pallets/markupsafe` and `pallets-eco/blinker` (each under 100 nodes) that fill in the URL box.
+- **4c Limits and cache:** per-IP sliding windows allow 5 *new* indexes per hour and 6 questions per minute, then return 429 with `Retry-After`. Identical questions (same repo, same text ignoring case and spacing) are answered from an in-memory cache, which skips both the LLM and the rate limit.
+- **4d README:** covers the pitch, the "AST, not LLM" rule and why, an architecture sketch with a module map, how to run it locally, and the limits.
+
+### Live checks (backend on :8000, real Supabase and Gemini, itsdangerous already indexed)
+| Task | Result |
+|---|---|
+| 2.3 | **Passed (API).** `/graph` returned 9 file nodes and 21 import edges. Not looked at in a browser. |
+| 2.4 | **Passed (API).** `signer.py` imports `encoding.py` and `exc.py`, and is imported by `serializer.py`, `__init__.py` and `timed.py`. |
+| 3.1 | **Passed.** "How does signing work?" retrieved 8 hits plus 6 neighbours (`encoding.py`, `exc.py`, `serializer.py` and others), and the answer cites the right `signer.py` lines. |
+| 3.2 | **Passed.** "How does URLSafeTimedSerializer.loads verify a token?" gave a 5-step thread, `url_safe.py:79 → timed.py:170 → timed.py:185 → timed.py:1 → url_safe.py:1`, with the answer's markers renumbered to match. |
+| 3.3 | **Partly done.** Offline on the real source, 61 functions produced 50 `calls` edges (e.g. `Signer.sign → get_signature → derive_key`). Live, the DB **rejected** call edges with check violation 23514 because migration 002 isn't applied. Indexing still finished `ready`, as designed. |
+| 3.4 | **Passed.** Indexing `pallets/markupsafe` streamed `fetching` → `embedding 0/69` → `ready`. Parsing finished between two 0.5 s polls, so no event was sent for it. |
+| 4a | **Partly done.** The `signer.py` summary came back in 2 s and was accurate. A second request regenerated it instead of reading the cache, because migration 003 isn't applied. |
+| 4b | **Passed (data).** All three example repos fetch from GitHub. Blinker has moved to `pallets-eco`, and `pallets/click` was dropped because it has 743 nodes. |
+| 4c | **Passed.** A question took 3.17 s; the same question with different case and spacing took 0.10 s. I didn't trigger a 429 live, to save quota; the tests cover it. |
+
+### Open PRs: merge in this order
+Each one is stacked on the one before it, so merge from the top down. After each merge, the next PR's diff shrinks to its own task.
+1. #13 `feat/graph-ui`: 2.3
+2. #14 `feat/side-panel`: 2.4, plus a fix commit for mangled UTF-8 in `App.tsx`
+3. #15 `feat/retrieval-hop`: 3.1. It contains a merge of #14's fix, because force-pushing a rebase was blocked.
+4. #16 `feat/thread`: 3.2
+5. #17 `feat/call-graph`: 3.3, with `migrations/002_call_edges.sql`
+6. #18 `feat/sse-progress`: 3.4
+7. #19 `feat/node-summaries`: 4a, with `migrations/003_node_summaries.sql`
+8. #20 `feat/landing-examples`: 4b
+9. #21 `feat/rate-limit-cache`: 4c
+10. #22 `docs/readme`: 4d, plus this summary and the CLAUDE.md update
+
+### What needs you
+1. **Run the two migrations** in Supabase → SQL Editor: `backend/migrations/002_call_edges.sql`, then `003_node_summaries.sql`.
+2. **Re-index itsdangerous and markupsafe to get call edges.** The API won't re-index a repo that is already `ready`, so delete their `repos` rows in Supabase (nodes and edges are deleted with them) and index them again.
+3. **Look at the UI in a browser.** I checked every API path live, but I haven't seen the graph, the side panel, the thread highlight, the toggle or the stepper rendered. The unchecked boxes in each PR's test plan list what to click.
+4. Review and merge the PRs in the order above.
+5. Before deploying: rate limits key on `request.client.host`, which is the proxy's IP behind Render or Railway, so `X-Forwarded-For` needs handling. Also, `/summary` has no rate limit; it costs one LLM call per node until migration 003 is applied, and nothing after that.
+
+### Try each feature locally
+```powershell
+cd backend; uv run fastapi dev app/main.py     # API on http://127.0.0.1:8000
+cd frontend; npm run dev                       # UI on http://localhost:5173
+```
+- **Landing (4b) and progress (3.4):** click `pallets-eco/blinker`, then **Index**, and watch Fetching → Parsing → Embedding (n/36) → Ready.
+- **Graph (2.3):** once it's ready, the file graph appears on the left, laid out left to right. You can pan, zoom and fit it.
+- **Side panel (2.4) and summary (4a):** click a node to see its path, lines, summary, code and imports / imported by. Click an import to jump to that node.
+- **Call graph (3.3):** switch the toggle to **Functions**. This needs migration 002 and a re-index; until then a hint says "No call edges stored".
+- **Thread (3.1 and 3.2):** on itsdangerous, ask "How does URLSafeTimedSerializer.loads verify a token?" The numbered steps light up in the accent color and the rest dims. Use Hide/Show thread on each answer, and click a source to open it in the panel.
+- **Cache and limits (4c):** ask the same question again and it returns at once. A seventh new question within a minute gets "Too many requests; try again in Ns."
+
+### Known limits (all marked `shortcut:` in code)
+- Live progress, the rate limits and the answer cache are kept in process memory, so they assume one backend worker and reset on restart.
+- Call resolution does no type inference, so inherited methods and `obj.method()` calls are missed.
+- A citation like `[3, 99]`, which mixes a real excerpt number with one that doesn't exist, is left as written rather than renumbered.
+
+### Run log
+- `uv` is now on PATH; all checks ran with `uv run`.
+- **2.4:** rewriting `App.tsx` with PowerShell `Get-Content`/`Set-Content` corrupted the `…` characters into `â€¦` and added a BOM. I fixed it in a follow-up commit on #14. Force-pushing the rebased #15 was blocked, so I merged #14 into #15 and #16 instead. Since then, files are only edited with the editor tools.
+- **3.3:** while indexing `pallets/markupsafe`, the server log didn't show the "Skipped call edges" warning (app-level log lines don't appear in the dev server output). A direct probe confirmed that the DB rejects `calls` (`400 23514`). That probe was refused, so nothing was written.
+- The live checks left `pallets/markupsafe` indexed in Supabase (status `ready`, no call edges).
+
 ## fix/rate-limit-retrieval (2026-12-06)
 
 Replaces the hand-edited `BATCH_SIZE = 20` and `time.sleep(15)` (never committed) with settings, and stops test files from crowding retrieval.

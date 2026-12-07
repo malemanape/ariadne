@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** 2.3 — Graph UI
+**Current task:** Phase 4 — Deploy (Vercel + Render/Railway + Supabase) and bring-your-own-key, then tag `v1.0`. First merge PRs #13–#22 in order and run migrations 002 and 003 (see the top of `docs/progress.md`).
 
 ## Workflow
 
@@ -30,16 +30,19 @@ One plan task per session. Plan first, meet that task's **Done when** line, comm
 ```
 backend/
   app/
-    main.py         # FastAPI app, GET /health, /repos routes
+    main.py         # FastAPI app: /health, /repos, /events (SSE), /graph, /nodes (+ /summary), /ask (+ answer cache)
     config.py       # pydantic-settings, reads .env, fails fast on missing settings
     llm.py          # ask_llm(prompt, system)
     embeddings.py   # embed(texts) — batched
+    retry.py        # 429/503 retry with Retry-After, shared by llm and embeddings
     github.py       # URL -> owner/repo, file tree, download .py files
-    parser.py       # tree-sitter -> file/class/function nodes + imports
+    parser.py       # tree-sitter -> file/class/function nodes + imports + calls
     db.py           # insert/query helpers
-    indexer.py      # fetch -> parse -> embed -> store (pending -> indexing -> ready | failed)
-    retrieval.py    # POST /repos/{id}/ask: embed question -> top-k nodes -> ask_llm
-  migrations/       # 001_init.sql (pgvector, repos, nodes, edges)
+    indexer.py      # fetch -> parse -> embed -> store, edges (contains/imports/calls), live PROGRESS
+    retrieval.py    # top-k + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
+    summaries.py    # lazy node summaries, cached in nodes.summary
+    ratelimit.py    # per-IP sliding-window limits
+  migrations/       # 001_init.sql, 002_call_edges.sql, 003_node_summaries.sql
   tests/
 frontend/           # Vite + React + TS
 .env.example
