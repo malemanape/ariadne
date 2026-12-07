@@ -124,6 +124,12 @@ def test_429_gives_up_after_max_retries(monkeypatch, clock):
     assert len(calls) == 3 and clock["sleeps"] == [1.0, 2.0]
 
 
+def test_503_is_retried(monkeypatch, clock):
+    calls = replies(monkeypatch, httpx.Response(503), OK)
+    assert len(embed(["a"])) == 1
+    assert len(calls) == 2 and clock["sleeps"] == [1.0]
+
+
 def test_other_errors_are_not_retried(monkeypatch, clock):
     calls = replies(monkeypatch, httpx.Response(500))
     with pytest.raises(httpx.HTTPStatusError):

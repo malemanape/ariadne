@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from app import llm
+from app import llm, retry
 from app.config import settings
 
 
@@ -72,3 +72,38 @@ def test_http_error_raises(monkeypatch):
     )
     with pytest.raises(httpx.HTTPStatusError):
         llm.ask_llm("q")
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    """Record retry pauses instead of sleeping."""
+    seen = []
+    monkeypatch.setattr(retry.time, "sleep", seen.append)
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    return seen
+
+
+def replies(monkeypatch, *responses):
+    """Serve the given responses in order; the last one repeats."""
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return responses[min(len(calls), len(responses)) - 1]
+
+    monkeypatch.setattr(llm, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    return calls
+
+
+def test_503_is_retried(monkeypatch, sleeps):
+    calls = replies(monkeypatch, httpx.Response(503), httpx.Response(200, json={"message": {"content": "hi"}}))
+    assert llm.ask_llm("q") == "hi"
+    assert len(calls) == 2 and sleeps == [1.0]
+
+
+def test_429_gives_up_after_max_retries(monkeypatch, sleeps):
+    monkeypatch.setattr(settings, "llm_max_retries", 2)
+    calls = replies(monkeypatch, httpx.Response(429))
+    with pytest.raises(httpx.HTTPStatusError):
+        llm.ask_llm("q")
+    assert len(calls) == 3 and sleeps == [1.0, 2.0]
