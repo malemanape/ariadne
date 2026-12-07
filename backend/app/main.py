@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from contextlib import contextmanager
 from typing import Literal
 from uuid import UUID
 
@@ -10,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import db, indexer, retrieval
+from app import db, indexer, retrieval, summaries
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
@@ -88,16 +89,23 @@ def ask(repo_id: UUID, body: AskIn):
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
-    try:
+    with _ai_errors_as_503("Ask"):
         return retrieval.answer(repo["id"], body.question)
+
+
+@contextmanager
+def _ai_errors_as_503(what: str):
+    """Provider HTTP / network failures -> a clear 503 the UI can show."""
+    try:
+        yield
     except httpx.HTTPStatusError as e:
-        log.warning("Ask failed: %s", e)
+        log.warning("%s failed: %s", what, e)
         status = e.response.status_code
         raise HTTPException(
             503, f"AI provider returned {status}; it may be busy or rate-limited. Try again in a minute."
         ) from None
     except httpx.TransportError as e:
-        log.warning("Ask failed: %r", e)
+        log.warning("%s failed: %r", what, e)
         raise HTTPException(503, "Can't reach the AI provider. Try again in a minute.") from None
 
 
@@ -111,12 +119,25 @@ def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
     return {"nodes": db.list_nodes(repo["id"], level), "edges": db.list_edges(repo["id"], edge_kind)}
 
 
-@app.get("/repos/{repo_id}/nodes/{node_id}")
-def read_node(repo_id: UUID, node_id: UUID):
-    """One node for the side panel: its code, plus what it links to (`out`) and what links to it (`in`)."""
+def _node_or_404(repo_id: UUID, node_id: UUID) -> dict:
     node = db.get_node(str(node_id))
     if not node or node["repo_id"] != str(repo_id):
         raise HTTPException(404, "Node not found")
+    return node
+
+
+@app.get("/repos/{repo_id}/nodes/{node_id}/summary")
+def node_summary(repo_id: UUID, node_id: UUID):
+    """LLM summary of one node: made the first time it's asked for, then served from the DB."""
+    node = _node_or_404(repo_id, node_id)
+    with _ai_errors_as_503("Summary"):
+        return {"summary": summaries.summarize(node)}
+
+
+@app.get("/repos/{repo_id}/nodes/{node_id}")
+def read_node(repo_id: UUID, node_id: UUID):
+    """One node for the side panel: its code, plus what it links to (`out`) and what links to it (`in`)."""
+    node = _node_or_404(repo_id, node_id)
     links = db.node_links(node["id"])
     node["out"] = [link["target"] | {"edge": link["kind"]} for link in links if link["source"]["id"] == node["id"]]
     node["in"] = [link["source"] | {"edge": link["kind"]} for link in links if link["target"]["id"] == node["id"]]

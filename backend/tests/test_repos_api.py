@@ -128,6 +128,21 @@ def test_graph(api, monkeypatch):
     assert client.get(f"/repos/{ID}/graph?level=class").status_code == 422
 
 
+def test_node_summary(api, monkeypatch):
+    client, _, _ = api
+    nid = "33333333-1111-1111-1111-111111111111"
+    monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID} if n == nid else None)
+    monkeypatch.setattr(main.summaries, "summarize", lambda node: f"About {node['id']}")
+    assert client.get(f"/repos/{ID}/nodes/{nid}/summary").json() == {"summary": f"About {nid}"}
+    assert client.get(f"/repos/{ID}/nodes/{ID}/summary").status_code == 404
+
+    def busy(node):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(main.summaries, "summarize", busy)
+    assert client.get(f"/repos/{ID}/nodes/{nid}/summary").status_code == 503
+
+
 def test_read_node_splits_links(api, monkeypatch):
     client, _, _ = api
     n1, n2, n3 = (f"{i}" * 8 + "-1111-1111-1111-111111111111" for i in (3, 4, 5))

@@ -10,6 +10,17 @@ type NodeDetail = {
 // Edge kind -> [label for outgoing, label for incoming].
 const LABELS: Record<string, [string, string]> = { imports: ['Imports', 'Imported by'], calls: ['Calls', 'Called by'] }
 
+// Made by the LLM on first open, then cached server-side; loads after the code so the panel never waits on it.
+function Summary({ repoId, nodeId }: { repoId: string; nodeId: string }) {
+  const [summary, setSummary] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api<{ summary: string }>(`/repos/${repoId}/nodes/${nodeId}/summary`).then((r) => setSummary(r.summary), (e: Error) => setError(e.message))
+  }, [repoId, nodeId])
+  if (error) return <p className="text-neutral-500">Summary unavailable: {error}</p>
+  return <p className={summary ? 'text-neutral-800' : 'text-neutral-500'}>{summary ?? 'Summarizing…'}</p>
+}
+
 export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose }: {
   repoId: string; repoUrl: string; nodeId: string; onSelect: (id: string) => void; onClose: () => void
 }) {
@@ -42,6 +53,7 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose }
               {node.path}:{node.start_line}–{node.end_line}
             </a>
           </p>
+          <Summary repoId={repoId} nodeId={node.id} />
           <pre className="max-h-72 overflow-auto rounded border border-neutral-200 bg-neutral-50 p-2 text-xs">{node.code}</pre>
           {groups.map(([label, links]) => (
             <section key={label}>
