@@ -18,7 +18,10 @@ function Answer({ text }: { text: string }) {
   )
 }
 
-type Progress = { stage: string; done?: number; total?: number; files?: number; error?: string }
+// Small, well-known Python repos: under 100 nodes each, so one embedding batch.
+const EXAMPLES = ['pallets/itsdangerous', 'pallets/markupsafe', 'pallets-eco/blinker']
+
+type Progress ={ stage: string; done?: number; total?: number; files?: number; error?: string }
 const STAGES = ['fetching', 'parsing', 'embedding', 'ready']
 
 // Fetching → Parsing → Embedding (12/155) → Ready, current stage in bold.
@@ -109,20 +112,38 @@ export default function App() {
 
   return (
     <main className="space-y-6 p-4">
-      <h1 className="text-2xl font-semibold">Ariadne</h1>
+      <header>
+        <h1 className="text-2xl font-semibold">Ariadne</h1>
+        <p className="text-neutral-600">Follow the thread through any codebase. Paste a public Python repo on GitHub, explore its graph, ask how it works.</p>
+      </header>
 
-      <form onSubmit={index} className="flex gap-2">
-        <label htmlFor="url" className="sr-only">GitHub repo URL</label>
-        <input
-          id="url"
-          className="flex-1 rounded border px-2 py-1"
-          placeholder="https://github.com/owner/repo"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          required
-        />
-        <button className="rounded border px-3 py-1" disabled={busy}>Index</button>
-      </form>
+      <div className="space-y-2">
+        <form onSubmit={index} className="flex gap-2">
+          <label htmlFor="url" className="sr-only">GitHub repo URL</label>
+          <input
+            id="url"
+            className="flex-1 rounded border border-neutral-300 px-2 py-1"
+            placeholder="https://github.com/owner/repo"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            required
+          />
+          <button className="rounded border border-neutral-300 px-3 py-1 hover:bg-neutral-100" disabled={busy}>Index</button>
+        </form>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-600">
+          Try:
+          {EXAMPLES.map((e) => (
+            <button
+              key={e}
+              type="button"
+              className="rounded border border-neutral-300 px-2 font-mono text-xs hover:bg-neutral-100"
+              onClick={() => setUrl(`https://github.com/${e}`)}
+            >
+              {e}
+            </button>
+          ))}
+        </p>
+      </div>
 
       {repoError && <p role="alert" className="text-red-700">{repoError}</p>}
       {repo && (
