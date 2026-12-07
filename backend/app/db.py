@@ -51,7 +51,10 @@ def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]])
         return []
     # Ids made here, so we never rely on the order Supabase returns rows in.
     ids = [str(uuid4()) for _ in nodes]
-    rows = [asdict(n) | {"id": i, "repo_id": repo_id, "embedding": e} for i, n, e in zip(ids, nodes, embeddings)]
+    rows = [
+        {k: v for k, v in asdict(n).items() if k != "calls"} | {"id": i, "repo_id": repo_id, "embedding": e}
+        for i, n, e in zip(ids, nodes, embeddings)
+    ]
     r = _client.post("/nodes", json=rows)
     r.raise_for_status()
     return ids

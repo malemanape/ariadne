@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } from '@xyflow/react'
+import { Background, Controls, MarkerType, Panel, ReactFlow, type Edge, type Node } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
@@ -25,8 +25,11 @@ function layout(nodes: GraphNode[], edges: GraphEdge[]) {
 // A thread step lands on its own node, or on its file when the graph shows files only.
 const onNode = (s: ThreadStep, n: GraphNode) => s.node_id === n.id || (n.kind === 'file' && s.file_path === n.path)
 
-export default function Graph({ repoId, selectedId, onSelect, thread }: {
-  repoId: string; selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
+export type Level = 'file' | 'function'
+
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread }: {
+  repoId: string; level: Level; onLevel: (l: Level) => void
+  selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
 }) {
   const [graph, setGraph] = useState<ReturnType<typeof layout> | null>(null)
   const [error, setError] = useState('')
@@ -68,15 +71,34 @@ export default function Graph({ repoId, selectedId, onSelect, thread }: {
   }, [graph, thread, selectedId])
 
   useEffect(() => {
-    api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph`).then(
+    api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph?level=${level}`).then(
       (g) => setGraph(layout(g.nodes, g.edges)),
       (e: Error) => setError(e.message),
     )
-  }, [repoId])
+  }, [repoId, level])  // the parent remounts this per level, so state starts fresh
 
-  if (error) return <p role="alert" className="p-3 text-red-700">{error}</p>
-  if (!view) return <p className="p-3">Loading graph…</p>
-  if (view.nodes.length === 0) return <p className="p-3">No files indexed.</p>
+  const toggle = (
+    <div role="group" aria-label="Graph level" className="flex overflow-hidden rounded border border-neutral-300 bg-white text-xs">
+      {(['file', 'function'] as const).map((l) => (
+        <button
+          key={l}
+          aria-pressed={level === l}
+          onClick={() => onLevel(l)}
+          className={`px-2 py-1 ${level === l ? 'bg-neutral-800 text-white' : 'text-neutral-600 hover:bg-neutral-100'}`}
+        >
+          {l === 'file' ? 'Files' : 'Functions'}
+        </button>
+      ))}
+    </div>
+  )
+  if (error || !view || view.nodes.length === 0) {
+    return (
+      <div className="flex flex-col items-start gap-2 p-3">
+        {toggle}
+        {error ? <p role="alert" className="text-red-700">{error}</p> : <p>{view ? 'Nothing indexed at this level.' : 'Loading graph…'}</p>}
+      </div>
+    )
+  }
   return (
     <ReactFlow
       nodes={view.nodes}
@@ -86,6 +108,12 @@ export default function Graph({ repoId, selectedId, onSelect, thread }: {
       onNodeClick={(_, n) => onSelect(n.id)}
       fitView
     >
+      <Panel position="top-left" className="flex items-center gap-2">
+        {toggle}
+        {level === 'function' && view.edges.length === 0 && (
+          <span className="text-xs text-neutral-500">No call edges stored for this repo yet; re-index it.</span>
+        )}
+      </Panel>
       <Background />
       <Controls showInteractive={false} />
     </ReactFlow>

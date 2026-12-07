@@ -15,6 +15,9 @@ class Node:
     end_line: int
     code: str
     imports: list[str] = field(default_factory=list)  # file nodes only, modules as written (".utils", "os.path")
+    # Function nodes only: callees as written, reduced to "f", "self.f" / "cls.f", or "x.f" for any other x.f(...).
+    # Not stored on the node row; only turned into `calls` edges.
+    calls: list[str] = field(default_factory=list)
 
 
 def parse_file(path: str, source: str) -> list[Node]:
@@ -37,9 +40,26 @@ def _definitions(block, path: str, data: bytes, prefix: str):
             kind, name, path,
             child.start_point.row + 1, child.end_point.row + 1,
             data[child.start_byte : child.end_byte].decode(errors="replace"),
+            calls=_calls(d.child_by_field_name("body")) if kind == "function" else [],
         )
         if kind == "class":
             yield from _definitions(d.child_by_field_name("body"), path, data, prefix=name + ".")
+
+
+def _calls(body) -> list[str]:
+    """Calls anywhere in a function body (nested defs included), deduped in source order."""
+    out, stack = [], [body]
+    while stack:
+        n = stack.pop()
+        if n.type == "call":
+            f = n.child_by_field_name("function")
+            if f.type == "identifier":
+                out.append(f.text.decode())
+            elif f.type == "attribute":
+                obj, attr = f.child_by_field_name("object"), f.child_by_field_name("attribute").text.decode()
+                out.append(f"{obj.text.decode()}.{attr}" if obj.text in (b"self", b"cls") else f"x.{attr}")
+        stack.extend(reversed(n.children))
+    return list(dict.fromkeys(out))
 
 
 def _imports(root) -> list[str]:

@@ -1,6 +1,8 @@
 import logging
 import posixpath
 
+import httpx
+
 from app import db
 from app.config import settings
 from app.embeddings import embed
@@ -26,7 +28,12 @@ def index_repo(repo_id: str, url: str) -> None:
             chunk = nodes[i : i + size]
             texts = [f"{n.kind} {n.name} ({n.path})\n{n.code}"[:MAX_EMBED_CHARS] for n in chunk]
             ids += db.insert_nodes(repo_id, chunk, embed(texts))
-        db.insert_edges(repo_id, build_edges(nodes, ids))
+        edges = build_edges(nodes, ids)
+        db.insert_edges(repo_id, [e for e in edges if e[2] != "calls"])
+        try:
+            db.insert_edges(repo_id, [e for e in edges if e[2] == "calls"])
+        except httpx.HTTPStatusError as e:  # DB without migrations/002: keep the repo usable at file level
+            log.warning("Skipped call edges (run migrations/002_call_edges.sql?): %s", e)
         db.set_status(repo_id, "ready")
     except Exception as e:
         log.exception("Indexing %s failed", url)
@@ -34,9 +41,11 @@ def index_repo(repo_id: str, url: str) -> None:
 
 
 def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]:
-    """(source_id, target_id, kind): a file/class `contains` its direct children; a file `imports` repo files."""
+    """(source_id, target_id, kind): a file/class `contains` its direct children; a file `imports` repo files;
+    a function `calls` repo functions."""
     by_key = {(n.path, "" if n.kind == "file" else n.name): i for n, i in zip(nodes, ids)}
     modules = {_module_path(n.path): n.path for n in nodes if n.kind == "file"}
+    imported: dict[str, set[str]] = {}  # file path -> repo files it imports
     edges = set()
     for n, i in zip(nodes, ids):
         if n.kind == "file":
@@ -44,10 +53,30 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
                 target = _resolve(module, n.path, modules)
                 if target and target != n.path:
                     edges.add((i, by_key[(target, "")], "imports"))
+                    imported.setdefault(n.path, set()).add(target)
         else:
             parent = n.name.rpartition(".")[0]  # "Greeter.greet" -> class "Greeter"; "greet" -> its file
             edges.add((by_key.get((n.path, parent)) or by_key[(n.path, "")], i, "contains"))
+    functions = {(n.path, n.name): i for n, i in zip(nodes, ids) if n.kind == "function"}
+    for n, i in zip(nodes, ids):
+        for call in n.calls:
+            target = _resolve_call(call, n, functions, sorted(imported.get(n.path, ())))
+            if target and target != i:
+                edges.add((i, target, "calls"))
     return sorted(edges)
+
+
+def _resolve_call(call: str, caller: Node, functions: dict[tuple[str, str], str], imported: list[str]) -> str | None:
+    """A callee as the parser wrote it ("f", "self.f", "x.f") -> a repo function's id, or None."""
+    # shortcut: no type inference; inherited methods, obj.method() and functions passed around are missed.
+    head, _, name = call.rpartition(".")
+    if head in ("self", "cls"):
+        owner = caller.name.rpartition(".")[0]  # "Signer.sign" -> "Signer"
+        return functions.get((caller.path, f"{owner}.{name}")) if owner else None
+    if not head and (same_file := functions.get((caller.path, name))):
+        return same_file
+    # `from .m import f; f()` or `m.f()`: a top-level function in a file this one imports.
+    return next((functions[(p, name)] for p in imported if (p, name) in functions), None)
 
 
 def _module_path(path: str) -> str:

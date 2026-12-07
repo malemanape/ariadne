@@ -1,3 +1,5 @@
+import httpx
+
 from app import indexer
 from app.parser import parse_file
 
@@ -38,6 +40,40 @@ def test_index_repo_failure_sets_failed(monkeypatch):
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses == [("indexing", None), ("failed", "Not found on GitHub")]
     assert inserted == []
+
+
+def test_build_edges_resolves_calls():
+    files = {
+        "pkg/util.py": "def helper():\n    pass\n",
+        "pkg/main.py": (
+            "from .util import helper\nfrom . import util\nimport os\n\n"
+            "def run():\n    helper()\n    util.helper()\n    os.getcwd()\n    local()\n    run()\n\n"
+            "def local():\n    pass\n\n"
+            "class Job:\n    def start(self):\n        self.step()\n        self.missing()\n\n    def step(self):\n        pass\n"
+        ),
+    }
+    nodes = [n for p, s in files.items() for n in parse_file(p, s)]
+    ids = [f"{n.path}:{n.name}" for n in nodes]
+    calls = {(s, t) for s, t, k in indexer.build_edges(nodes, ids) if k == "calls"}
+    assert calls == {
+        ("pkg/main.py:run", "pkg/util.py:helper"),  # helper() via `from .util import helper`; util.helper() too
+        ("pkg/main.py:run", "pkg/main.py:local"),  # same file; os.getcwd() and recursion give nothing
+        ("pkg/main.py:Job.start", "pkg/main.py:Job.step"),  # self.step(); self.missing() gives nothing
+    }
+
+
+def test_index_repo_survives_db_without_call_edges(monkeypatch):
+    files = {"a.py": "def f():\n    g()\n\ndef g():\n    pass\n"}
+    statuses, _, _ = fake(monkeypatch, lambda url: ("main", files))
+
+    def insert_edges(rid, edges):
+        if any(k == "calls" for _, _, k in edges):
+            req = httpx.Request("POST", "http://sb/edges")
+            raise httpx.HTTPStatusError("400", request=req, response=httpx.Response(400, request=req))
+
+    monkeypatch.setattr(indexer.db, "insert_edges", insert_edges)
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1] == ("ready", None)
 
 
 def test_build_edges_resolves_imports():
