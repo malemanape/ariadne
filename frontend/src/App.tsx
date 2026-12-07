@@ -11,7 +11,8 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.detail ? JSON.stringify(data.detail) : `${res.status} ${res.statusText}`)
+  const detail = data?.detail
+  if (!res.ok) throw new Error(typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : `${res.status} ${res.statusText}`)
   return data as T
 }
 

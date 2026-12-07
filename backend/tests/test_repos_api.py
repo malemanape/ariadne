@@ -1,3 +1,4 @@
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -66,6 +67,26 @@ def test_ask(api, monkeypatch):
     assert client.post(f"/repos/{ID}/ask", json={"question": ""}).status_code == 422
     status["value"] = "indexing"
     assert client.post(f"/repos/{ID}/ask", json={"question": "why?"}).status_code == 409
+
+
+def test_ask_provider_failure_is_clear_503(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+
+    def overloaded(rid, q):
+        req = httpx.Request("POST", "https://llm.test")
+        raise httpx.HTTPStatusError("503", request=req, response=httpx.Response(503, request=req))
+
+    monkeypatch.setattr(main.retrieval, "answer", overloaded)
+    r = client.post(f"/repos/{ID}/ask", json={"question": "why?"})
+    assert r.status_code == 503 and "Try again" in r.json()["detail"]
+
+    def unreachable(rid, q):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(main.retrieval, "answer", unreachable)
+    r = client.post(f"/repos/{ID}/ask", json={"question": "why?"})
+    assert r.status_code == 503 and "Can't reach" in r.json()["detail"]
 
 
 def test_graph(api, monkeypatch):

@@ -1,6 +1,8 @@
+import logging
 from typing import Literal
 from uuid import UUID
 
+import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -9,6 +11,7 @@ from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
 
+log = logging.getLogger(__name__)
 app = FastAPI(title="Ariadne")
 
 
@@ -59,7 +62,17 @@ def ask(repo_id: UUID, body: AskIn):
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
-    return retrieval.answer(repo["id"], body.question)
+    try:
+        return retrieval.answer(repo["id"], body.question)
+    except httpx.HTTPStatusError as e:
+        log.warning("Ask failed: %s", e)
+        status = e.response.status_code
+        raise HTTPException(
+            503, f"AI provider returned {status}; it may be busy or rate-limited. Try again in a minute."
+        ) from None
+    except httpx.TransportError as e:
+        log.warning("Ask failed: %r", e)
+        raise HTTPException(503, "Can't reach the AI provider. Try again in a minute.") from None
 
 
 @app.get("/repos/{repo_id}/graph")

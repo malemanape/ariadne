@@ -1,0 +1,34 @@
+import logging
+import re
+import time
+from collections.abc import Callable
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+RETRY_STATUSES = {429, 503}  # rate-limited, overloaded: both clear up if we wait
+MAX_BACKOFF = 60.0  # seconds
+
+
+def send_with_retry(send: Callable[[], httpx.Response], retries: int, what: str) -> httpx.Response:
+    """Call send(); on 429/503 wait (Retry-After, else exponential backoff) and retry. Raises on final failure."""
+    for attempt in range(retries + 1):
+        r = send()
+        if r.status_code not in RETRY_STATUSES or attempt == retries:
+            break
+        wait = _retry_after(r) or min(MAX_BACKOFF, 2.0**attempt)
+        log.warning("%s got %d; retry %d in %.1fs", what, r.status_code, attempt + 1, wait)
+        time.sleep(wait)
+    r.raise_for_status()
+    return r
+
+
+def _retry_after(r: httpx.Response) -> float | None:
+    """Seconds the server asked us to wait: the Retry-After header, or Gemini's RetryInfo `retryDelay` in the body."""
+    header = r.headers.get("retry-after", "")
+    if header.replace(".", "", 1).isdigit():
+        return float(header)
+    # shortcut: an HTTP-date Retry-After falls back to backoff; no provider we use sends one.
+    m = re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', r.text)
+    return float(m.group(1)) if m else None

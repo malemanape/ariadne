@@ -1,6 +1,7 @@
 import httpx
 
 from app.config import settings
+from app.retry import send_with_retry
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -15,6 +16,10 @@ def _key(name: str) -> str:
     return key
 
 
+def _post(url: str, **kwargs) -> httpx.Response:
+    return send_with_retry(lambda: _client.post(url, **kwargs), settings.llm_max_retries, "LLM")
+
+
 def ask_llm(prompt: str, system: str = "") -> str:
     """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
     provider, model = settings.llm_provider, settings.llm_model
@@ -25,26 +30,23 @@ def ask_llm(prompt: str, system: str = "") -> str:
         body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
-        r = _client.post(
+        r = _post(
             f"{GEMINI_URL}/{model}:generateContent",
             headers={"x-goog-api-key": _key("gemini")},
             json=body,
         )
-        r.raise_for_status()
         return r.json()["candidates"][0]["content"]["parts"][0]["text"]
 
     if provider == "groq":
-        r = _client.post(
+        r = _post(
             GROQ_URL,
             headers={"Authorization": f"Bearer {_key('groq')}"},
             json={"model": model, "messages": messages},
         )
-        r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
 
-    r = _client.post(
+    r = _post(
         f"{settings.ollama_url}/api/chat",
         json={"model": model, "messages": messages, "stream": False},
     )
-    r.raise_for_status()
     return r.json()["message"]["content"]
