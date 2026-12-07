@@ -18,6 +18,26 @@ function Answer({ text }: { text: string }) {
   )
 }
 
+type Progress = { stage: string; done?: number; total?: number; files?: number; error?: string }
+const STAGES = ['fetching', 'parsing', 'embedding', 'ready']
+
+// Fetching → Parsing → Embedding (12/155) → Ready, current stage in bold.
+function Stages({ progress }: { progress: Progress | null }) {
+  const current = STAGES.indexOf(progress?.stage ?? '')
+  return (
+    <>
+      {STAGES.map((s, i) => (
+        <span key={s} className={i === current ? 'font-semibold text-neutral-900' : i < current ? 'text-neutral-500' : 'text-neutral-400'}>
+          {i > 0 && ' → '}
+          {s[0].toUpperCase() + s.slice(1)}
+          {s === 'embedding' && i === current && progress?.total ? ` (${progress.done}/${progress.total})` : ''}
+          {s === 'parsing' && i <= current && progress?.files ? ` (${progress.files} files)` : ''}
+        </span>
+      ))}
+    </>
+  )
+}
+
 export default function App() {
   const [url, setUrl] = useState('')
   const [repo, setRepo] = useState<Repo | null>(null)
@@ -32,16 +52,28 @@ export default function App() {
   const active = shown === null ? undefined : turns[shown]
   const thread = active?.node_ids?.length ? active.sources ?? [] : []
 
-  const busy = repo?.status === 'pending' || repo?.status === 'indexing'
+  const [progress, setProgress] = useState<Progress | null>(null)
 
-  // Poll while indexing.
+  const busy = repo?.status === 'pending' || repo?.status === 'indexing'
+  const repoId = repo?.id
+
+  // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
-    if (!repo || !busy) return
-    const timer = setTimeout(() => {
-      api<Repo>(`/repos/${repo.id}`).then(setRepo, (e: Error) => setRepoError(e.message))
-    }, 2000)
-    return () => clearTimeout(timer)
-  }, [repo, busy])
+    if (!repoId || !busy) return
+    const events = new EventSource(`/api/repos/${repoId}/events`)
+    events.onmessage = (e) => {
+      const p: Progress = JSON.parse(e.data)
+      setProgress(p)
+      if (p.stage === 'ready' || p.stage === 'failed') {
+        events.close()  // else the browser reconnects when the server ends the stream
+        setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
+      }
+    }
+    events.onerror = () => {
+      if (events.readyState === EventSource.CLOSED) setRepoError('Lost the indexing progress stream; reload to retry.')
+    }
+    return () => events.close()
+  }, [repoId, busy])
 
   async function index(e: FormEvent) {
     e.preventDefault()
@@ -49,6 +81,7 @@ export default function App() {
     setTurns([])
     setSelected(null)
     setShown(null)
+    setProgress(null)
     try {
       setRepo(await api<Repo>('/repos', { url }))
     } catch (err) {
@@ -93,8 +126,9 @@ export default function App() {
 
       {repoError && <p role="alert" className="text-red-700">{repoError}</p>}
       {repo && (
-        <p role="status">
-          {repo.url}: <strong>{repo.status}</strong>
+        <p role="status" className="text-sm text-neutral-600">
+          {repo.url}:{' '}
+          {busy ? <Stages progress={progress} /> : <strong className="text-neutral-900">{repo.status}</strong>}
           {repo.status === 'failed' && repo.error && <> ({repo.error})</>}
         </p>
       )}

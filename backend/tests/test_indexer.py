@@ -25,7 +25,8 @@ def test_index_repo_ends_ready(monkeypatch):
     statuses, inserted, edges = fake(monkeypatch, lambda url: ("main", files))
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses == [("indexing", None), ("ready", None)]
-    nodes = [n for chunk, _ in inserted for n in chunk]
+    assert indexer.PROGRESS["r1"] == {"stage": "ready"}
+    nodes =[n for chunk, _ in inserted for n in chunk]
     assert [n.name for n in nodes] == ["a.py", "f", "C", "C.m"]
     assert [len(c) for c, _ in inserted] == [2, 2]  # batched
     assert all(len(c) == len(e) for c, e in inserted)
@@ -39,6 +40,7 @@ def test_index_repo_failure_sets_failed(monkeypatch):
     statuses, inserted, _ = fake(monkeypatch, boom)
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses == [("indexing", None), ("failed", "Not found on GitHub")]
+    assert indexer.PROGRESS["r1"] == {"stage": "failed", "error": "Not found on GitHub"}
     assert inserted == []
 
 

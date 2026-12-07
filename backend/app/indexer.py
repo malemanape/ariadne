@@ -15,16 +15,24 @@ log = logging.getLogger(__name__)
 MAX_EMBED_CHARS = 8000
 
 
+# Live stage per repo id, for GET /repos/{id}/events: fetching -> parsing -> embedding (done/total) -> ready | failed.
+# shortcut: in-process memory, so it only works with one backend worker (the API falls back to the DB's coarse status).
+PROGRESS: dict[str, dict] = {}
+
+
 def index_repo(repo_id: str, url: str) -> None:
     """fetch -> parse -> embed -> store nodes and edges. Ends in `ready` or `failed`; never raises (background task)."""
     try:
         db.set_status(repo_id, "indexing")
+        PROGRESS[repo_id] = {"stage": "fetching"}
         _, files = fetch_repo(url)
+        PROGRESS[repo_id] = {"stage": "parsing", "files": len(files)}
         nodes = [n for path, src in files.items() for n in parse_file(path, src)]
         ids = []
         # Embed and insert per batch to keep each request (and memory) bounded.
         size = settings.embedding_batch_size
         for i in range(0, len(nodes), size):
+            PROGRESS[repo_id] = {"stage": "embedding", "done": i, "total": len(nodes)}
             chunk = nodes[i : i + size]
             texts = [f"{n.kind} {n.name} ({n.path})\n{n.code}"[:MAX_EMBED_CHARS] for n in chunk]
             ids += db.insert_nodes(repo_id, chunk, embed(texts))
@@ -35,9 +43,12 @@ def index_repo(repo_id: str, url: str) -> None:
         except httpx.HTTPStatusError as e:  # DB without migrations/002: keep the repo usable at file level
             log.warning("Skipped call edges (run migrations/002_call_edges.sql?): %s", e)
         db.set_status(repo_id, "ready")
+        PROGRESS[repo_id] = {"stage": "ready"}
     except Exception as e:
         log.exception("Indexing %s failed", url)
-        db.set_status(repo_id, "failed", str(e) or type(e).__name__)
+        error = str(e) or type(e).__name__
+        PROGRESS[repo_id] = {"stage": "failed", "error": error}  # first, so the stream ends even if the DB is down
+        db.set_status(repo_id, "failed", error)
 
 
 def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]:
