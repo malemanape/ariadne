@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
 import Graph, { type Level } from './Graph'
 import NodePanel from './NodePanel'
+import ThreadPlayer from './ThreadPlayer'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = { node_id: string; file_path: string; start_line: number }
@@ -54,6 +55,10 @@ export default function App() {
 
   const active = shown === null ? undefined : turns[shown]
   const thread = active?.node_ids?.length ? active.sources ?? [] : []
+  // Player position, tied to the turn it was set for so switching threads starts from "all steps".
+  const [play, setPlay] = useState<{ turn: number; step: number | undefined } | null>(null)
+  const step = play && play.turn === shown ? play.step : undefined
+  const onStep = useCallback((s: number | undefined) => setPlay(shown === null ? null : { turn: shown, step: s }), [shown])
 
   const [progress, setProgress] = useState<Progress | null>(null)
 
@@ -158,7 +163,7 @@ export default function App() {
         <div className="flex flex-col gap-6 md:flex-row">
         <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden rounded border border-neutral-200 md:flex-3">
           <div className="min-w-0 flex-1">
-            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={thread} />
+            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={thread} step={step} />
           </div>
           {selected && (
             <div className="w-80 shrink-0">
@@ -181,6 +186,7 @@ export default function App() {
                   </button>
                 )}
               </div>
+              {shown === i && thread.length > 1 && <ThreadPlayer total={thread.length} step={step} onStep={onStep} />}
               {t.error && <p className="text-red-700">{t.error}</p>}
               {t.answer && <Answer text={t.answer} />}
               {t.sources && t.sources.length > 0 && (
