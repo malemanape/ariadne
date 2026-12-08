@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** Phase 5 — new features, starting with 5.1 (animate the thread). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
+**Current task:** 5.2 — Blast radius (5.1 animate the thread is done). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
 
 ## Workflow
 
