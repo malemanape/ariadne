@@ -27,9 +27,10 @@ const onNode = (s: ThreadStep, n: GraphNode) => s.node_id === n.id || (n.kind ==
 
 export type Level = 'file' | 'function'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
+  step?: number  // show only the first `step` steps of the thread; all of them when undefined
 }) {
   const [graph, setGraph] = useState<ReturnType<typeof layout> | null>(null)
   const [error, setError] = useState('')
@@ -37,11 +38,12 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const view = useMemo(() => {
     if (!graph) return null
     const active = thread.length > 0
+    const lit = step === undefined ? thread : thread.slice(0, step)
     // Graph node each step lands on, so consecutive steps can light up the edge between them.
-    const path = thread.map((s) => graph.nodes.find((n) => onNode(s, n))?.id)
+    const path = lit.map((s) => graph.nodes.find((n) => onNode(s, n))?.id)
     const hops = new Set(path.slice(1).map((t, i) => `${path[i]}->${t}`))
     const nodes: Node[] = graph.nodes.map((n) => {
-      const steps = thread.flatMap((s, i) => (onNode(s, n) ? [i + 1] : []))
+      const steps = lit.flatMap((s, i) => (onNode(s, n) ? [i + 1] : []))
       const label = n.kind === 'file' ? n.path : n.name
       return {
         id: n.id,
@@ -68,7 +70,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       }
     })
     return { nodes, edges }
-  }, [graph, thread, selectedId])
+  }, [graph, thread, step, selectedId])
 
   useEffect(() => {
     api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph?level=${level}`).then(
