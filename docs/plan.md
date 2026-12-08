@@ -93,7 +93,7 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
 - **Milestone:** tag `v1.0` (local)
 
 ## Phase 5 — New features
-- **5.1 Animate the thread:** play an answer's thread step by step (step 1, its edge, step 2, …) with play / pause / step controls, in the accent color; respect `prefers-reduced-motion`.
+- ✅ **5.1 Animate the thread:** play an answer's thread step by step (step 1, its edge, step 2, …) with play / pause / step controls, in the accent color; respect `prefers-reduced-motion`.
   **Done when:** an answer's thread can be played and stepped through, and with reduced motion it shows all steps at once.
 - **5.2 Blast radius:** pick a node to highlight what "may be affected": follow reverse edges (`imported by`, `called by`) a few hops out. The LLM explains, from the code, why each may be affected; the set itself comes from the parsed edges.
   **Done when:** selecting `want_bytes` in itsdangerous highlights its callers and their importers, each with a one-line reason.
