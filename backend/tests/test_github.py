@@ -61,6 +61,13 @@ def fake_github(monkeypatch):
             return httpx.Response(200, json={"tree": TREE, "truncated": False})
         if url == "https://api.github.com/repos/octo/hello":
             return httpx.Response(200, json={"default_branch": "dev"})
+        if url.startswith("https://api.github.com/repos/octo/hello/commits?"):
+            day = {"c1": "2026-03-03", "c2": "2026-02-02", "c3": "2026-01-01"}
+            return httpx.Response(200, json=[{"sha": s, "commit": {"committer": {"date": f"{d}T00:00:00Z"}}} for s, d in day.items()])
+        if url.startswith("https://api.github.com/repos/octo/hello/commits/"):
+            sha = url.rsplit("/", 1)[1]
+            files = {"c1": ["pkg/core.py", "README.md"], "c2": ["pkg/core.py"], "c3": ["pkg/core.py", "pkg/core.py"]}[sha]
+            return httpx.Response(200, json={"sha": sha, "files": [{"filename": f} for f in files]})
         if url.startswith("https://raw.githubusercontent.com/octo/hello/dev/"):
             return httpx.Response(200, content=f"# {request.url.path}".encode())
         return httpx.Response(404)
@@ -106,3 +113,19 @@ def test_no_token_header_by_default(fake_github, monkeypatch):
 def test_missing_repo_is_clear(fake_github):
     with pytest.raises(ValueError, match="missing or private"):
         github.fetch_repo("https://github.com/octo/nope")
+
+
+def test_recent_changes_counts_commits_per_file(fake_github):
+    out = github.recent_changes("octo", "hello", max_commits=3)
+    assert out == {
+        "commits": 3,
+        "since": "2026-01-01T00:00:00Z",
+        "until": "2026-03-03T00:00:00Z",
+        "files": {"pkg/core.py": 3, "README.md": 1},  # a file listed twice in one commit counts once
+    }
+    assert "per_page=3" in str(fake_github[0].url)
+
+
+def test_recent_changes_respects_the_commit_cap(fake_github):
+    out = github.recent_changes("octo", "hello", max_commits=1)
+    assert out["commits"] == 1 and out["files"] == {"pkg/core.py": 1, "README.md": 1}

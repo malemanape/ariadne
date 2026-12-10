@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from urllib.parse import quote
 
 import httpx
@@ -11,6 +12,10 @@ RAW = "https://raw.githubusercontent.com"
 SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", "migrations", "tests"}
 MAX_FILE_BYTES = 200_000
 MAX_FILES = 300
+# Each commit's file list costs one API request, so hotspots look at the latest commits only (not a date
+# window: quiet, stable repos would show nothing): ~30 requests per repo, well under GitHub's 60/hour
+# unauthenticated limit (5000/hour with GITHUB_TOKEN).
+HOTSPOT_COMMITS = 30
 
 _client = httpx.Client(timeout=30, follow_redirects=True)
 
@@ -67,3 +72,13 @@ def fetch_repo(url: str) -> tuple[str, dict[str, str]]:
     branch = get_default_branch(owner, repo)
     # shortcut: sequential downloads (~300 max); make concurrent if indexing feels slow.
     return branch, {p: download_file(owner, repo, branch, p) for p in list_python_files(owner, repo, branch)}
+
+
+def recent_changes(owner: str, repo: str, max_commits: int = HOTSPOT_COMMITS) -> dict:
+    """How many of the latest commits changed each file: {commits, since, until, files: {path: count}}."""
+    commits = _get(f"{API}/repos/{owner}/{repo}/commits?per_page={max_commits}").json()[:max_commits]
+    changed = Counter()
+    for c in commits:
+        changed.update({f["filename"] for f in _get(f"{API}/repos/{owner}/{repo}/commits/{c['sha']}").json().get("files", [])})
+    dates = [c["commit"]["committer"]["date"] for c in commits]
+    return {"commits": len(commits), "since": min(dates, default=None), "until": max(dates, default=None), "files": dict(changed)}
