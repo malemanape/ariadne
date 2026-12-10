@@ -102,9 +102,13 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         targetPosition: Position.Left,
         selected: n.id === selectedId,
         data: {
-          label: badge ? (
-            <><span className="mr-1 rounded-full px-1.5 font-semibold text-white" style={{ background: color ?? undefined }}>{badge}</span>{label}</>
-          ) : label,
+          label: (
+            <>
+              {badge && <span className="mr-1 rounded-full px-1.5 font-semibold text-white" style={{ background: color ?? undefined }}>{badge}</span>}
+              {label}
+              {shade && <span className="sr-only">, changed in {changes?.[n.path]} of the latest {heat?.commits} commits</span>}
+            </>
+          ),
         },
         style: {
           width: W,
