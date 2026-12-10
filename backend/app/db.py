@@ -136,17 +136,30 @@ def match_nodes(repo_id: str, embedding: list[float], k: int = 8) -> list[dict]:
     )
 
 
-# shortcut: one request each, so Supabase's default 1000-row cap applies; page with Range headers if graphs get bigger.
+PAGE = 1000  # Supabase returns at most this many rows per request by default
+
+
+def _all_rows(path: str, params: dict) -> list[dict]:
+    """Every row of a query, a page at a time (params must include a stable `order` for paging)."""
+    rows, offset = [], 0
+    while True:
+        page = _send("GET", path, params=params | {"limit": PAGE, "offset": offset})
+        rows += page
+        if len(page) < PAGE:
+            return rows
+        offset += PAGE
+
+
 def list_nodes(repo_id: str, kind: str) -> list[dict]:
     """Nodes of one kind, without code or embedding (graph-sized)."""
-    return _send(
-        "GET", "/nodes",
-        params={"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "id,kind,name,path,start_line,end_line", "order": "path"},
+    return _all_rows(
+        "/nodes",
+        {"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "id,kind,name,path,start_line,end_line", "order": "path,id"},
     )
 
 
 def list_edges(repo_id: str, kind: str) -> list[dict]:
-    return _send(
-        "GET", "/edges",
-        params={"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "source_id,target_id,kind"},
+    return _all_rows(
+        "/edges",
+        {"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "source_id,target_id,kind", "order": "source_id,target_id"},
     )
