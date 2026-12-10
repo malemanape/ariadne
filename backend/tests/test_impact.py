@@ -54,3 +54,29 @@ def test_for_node_adds_node_details(monkeypatch):
     assert [(n["id"], n["kind"], n["hops"]) for n in out["affected"]] == [
         ("a.py", "file", 1), ("g", "function", 1), ("b.py", "file", 2),
     ]
+
+
+def test_explain_maps_numbered_lines_to_ids(monkeypatch):
+    seen = {}
+
+    def llm(prompt, system):
+        seen["prompt"] = prompt
+        return "1: Calls f to build its value.\n[2] - Imports the module that holds f.\n9: out of range\nnoise"
+
+    monkeypatch.setattr(impact, "ask_llm", llm)
+    target = {"id": "f", "kind": "function", "name": "f", "path": "a.py", "code": "def f(): ..."}
+    affected = [
+        {"id": "g", "kind": "function", "name": "g", "path": "b.py", "via": "calls", "from": "f"},
+        {"id": "b.py", "kind": "file", "name": "b.py", "path": "b.py", "via": "imports", "from": "a.py"},
+    ]
+    assert impact.explain(target, affected) == {
+        "g": "Calls f to build its value.",
+        "b.py": "Imports the module that holds f.",
+    }
+    assert "1. function g (b.py): calls f" in seen["prompt"]
+    assert "2. file b.py (b.py): imports it" in seen["prompt"]  # a.py isn't in the list, so "it"
+
+
+def test_explain_skips_the_llm_when_nothing_is_affected(monkeypatch):
+    monkeypatch.setattr(impact, "ask_llm", lambda p, s: 1 / 0)
+    assert impact.explain({"id": "f", "name": "f"}, []) == {}

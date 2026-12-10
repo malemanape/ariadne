@@ -152,10 +152,23 @@ def node_summary(repo_id: UUID, node_id: UUID):
 
 
 @app.get("/repos/{repo_id}/nodes/{node_id}/impact")
-def node_impact(repo_id: UUID, node_id: UUID, hops: int = Query(impact.MAX_HOPS, ge=1, le=5)):
-    """Blast radius: nodes that may be affected if this one changes, from parsed edges only (no LLM)."""
+def node_impact(
+    repo_id: UUID, node_id: UUID, request: Request,
+    hops: int = Query(impact.MAX_HOPS, ge=1, le=5), explain: bool = False,
+):
+    """Blast radius: nodes that may be affected if this one changes, from parsed edges only.
+
+    With `explain=true`, one LLM call adds a one-line `reason` to the nearest ones (rate-limited like /ask).
+    """
     node = _node_or_404(repo_id, node_id)
-    return impact.for_node(node["repo_id"], node["id"], hops)
+    result = impact.for_node(node["repo_id"], node["id"], hops)
+    if explain and result["affected"]:
+        ratelimit.check(request, "ask", *ASK_LIMIT)
+        with _ai_errors_as_503("Impact"):
+            reasons = impact.explain(node, result["affected"])
+        for a in result["affected"]:
+            a["reason"] = reasons.get(a["id"])
+    return result
 
 
 @app.get("/repos/{repo_id}/nodes/{node_id}")
