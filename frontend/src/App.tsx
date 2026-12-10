@@ -3,6 +3,7 @@ import { api } from './api'
 import Graph, { type Impact, type Level } from './Graph'
 import NodePanel from './NodePanel'
 import ThreadPlayer from './ThreadPlayer'
+import Tour, { type TourStop } from './Tour'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = { node_id: string; file_path: string; start_line: number }
@@ -60,6 +61,12 @@ export default function App() {
   const [play, setPlay] = useState<{ turn: number; step: number | undefined } | null>(null)
   const step = play && play.turn === shown ? play.step : undefined
   const onStep = useCallback((s: number | undefined) => setPlay(shown === null ? null : { turn: shown, step: s }), [shown])
+  // A guided tour drives the graph like an answer's thread, one stop at a time.
+  const [tour, setTour] = useState<{ stops: TourStop[]; step: number } | null>(null)
+  const [touring, setTouring] = useState(false)
+  const [tourError, setTourError] = useState('')
+  const graphThread = tour ? tour.stops : thread
+  const graphStep = tour ? tour.step : step
 
   const [progress, setProgress] = useState<Progress | null>(null)
 
@@ -91,12 +98,31 @@ export default function App() {
     setSelected(null)
     setShown(null)
     setImpact(null)
+    setTour(null)
+    setTourError('')
     setProgress(null)
     try {
       setRepo(await api<Repo>('/repos', { url }))
     } catch (err) {
       setRepo(null)
       setRepoError((err as Error).message)
+    }
+  }
+
+  async function takeTour() {
+    if (!repo) return
+    setTouring(true)
+    setTourError('')
+    try {
+      const r = await api<{ stops: TourStop[] }>(`/repos/${repo.id}/tour`)
+      if (r.stops.length === 0) return setTourError('No files to tour in this repo.')
+      setTour({ stops: r.stops, step: 1 })
+      setShown(null)
+      setImpact(null)
+    } catch (err) {
+      setTourError((err as Error).message)
+    } finally {
+      setTouring(false)
     }
   }
 
@@ -110,6 +136,7 @@ export default function App() {
       const res = await api<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q })
       setShown(turns.length)
       setImpact(null)
+      setTour(null)
       setTurns((t) => [...t, { question: q, ...res }])
     } catch (err) {
       setTurns((t) => [...t, { question: q, error: (err as Error).message }])
@@ -166,7 +193,7 @@ export default function App() {
         <div className="flex flex-col gap-6 md:flex-row">
         <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden rounded border border-neutral-200 md:flex-3">
           <div className="min-w-0 flex-1">
-            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={thread} step={step}
+            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={graphThread} step={graphStep}
               impact={impact} onClearImpact={() => setImpact(null)} />
           </div>
           {selected && (
@@ -176,6 +203,17 @@ export default function App() {
           )}
         </section>
         <section className="space-y-4 md:flex-2">
+          {tour ? (
+            <Tour stops={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s })}
+              onEnd={() => setTour(null)} onSelect={setSelected} />
+          ) : (
+            <div className="space-y-1">
+              <button className="rounded border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100" onClick={takeTour} disabled={touring}>
+                {touring ? 'Preparing the tour…' : 'Take the tour'}
+              </button>
+              {tourError && <p role="alert" className="text-sm text-red-700">{tourError}</p>}
+            </div>
+          )}
           {turns.map((t, i) => (
             <article key={i} className="space-y-2 border-t border-neutral-200 pt-3">
               <div className="flex items-start justify-between gap-2">
@@ -184,7 +222,7 @@ export default function App() {
                   <button
                     className="shrink-0 rounded border border-neutral-300 px-2 text-xs text-neutral-600 hover:bg-neutral-100"
                     aria-pressed={shown === i}
-                    onClick={() => { setShown(shown === i ? null : i); setImpact(null) }}
+                    onClick={() => { setShown(shown === i ? null : i); setImpact(null); setTour(null) }}
                   >
                     {shown === i ? 'Hide thread' : 'Show thread'}
                   </button>
