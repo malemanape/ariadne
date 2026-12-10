@@ -12,6 +12,15 @@ const W = 180
 const H = 36
 const THREAD = 'var(--color-thread)'
 const IMPACT = 'var(--color-impact)'
+const HEAT = ['var(--color-heat-1)', 'var(--color-heat-2)', 'var(--color-heat-3)']
+
+type Hotspots = { commits: number; since: string | null; until: string | null; files: Record<string, number> }
+
+// Shade by share of the busiest file's changes: thirds, so a quiet repo still shows where work went.
+function heatColor(count: number | undefined, max: number) {
+  if (!count || !max) return undefined
+  return HEAT[Math.min(2, Math.floor((count / max) * 3 - 1e-9))]
+}
 
 function layout(nodes: GraphNode[], edges: GraphEdge[]) {
   const g = new dagre.graphlib.Graph()
@@ -52,11 +61,23 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
 }) {
   const [graph, setGraph] = useState<ReturnType<typeof layout> | null>(null)
   const [error, setError] = useState('')
+  const [heatOn, setHeatOn] = useState(false)
+  const [heat, setHeat] = useState<Hotspots | null>(null)
+  const [heatError, setHeatError] = useState('')
+
+  function toggleHeat() {
+    setHeatOn(!heatOn)
+    if (heatOn || heat) return
+    setHeatError('')
+    api<Hotspots>(`/repos/${repoId}/hotspots`).then(setHeat, (e: Error) => setHeatError(e.message))
+  }
 
   const view = useMemo(() => {
     if (!graph) return null
     // A blast radius takes over the graph while shown; otherwise the thread (if any) does.
     const blast = impact ? hopsByNode(graph.nodes, impact) : null
+    const changes = heatOn && heat ? heat.files : null
+    const busiest = changes ? Math.max(0, ...graph.nodes.map((n) => changes[n.path] ?? 0)) : 0
     const active = blast !== null || thread.length > 0
     const lit = blast || step === undefined ? thread : thread.slice(0, step)
     const shown = blast ? [] : lit
@@ -69,6 +90,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       const label = n.kind === 'file' ? n.path : n.name
       const badge = steps.length ? steps.join('·') : hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
       const color = steps.length ? THREAD : hop !== undefined ? IMPACT : null
+      const shade = changes ? heatColor(changes[n.path], busiest) : undefined
       return {
         id: n.id,
         position: { x: n.x, y: n.y },
@@ -78,7 +100,11 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
             <><span className="mr-1 rounded-full px-1.5 font-semibold text-white" style={{ background: color ?? undefined }}>{badge}</span>{label}</>
           ) : label,
         },
-        style: { width: W, ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : active ? { opacity: 0.3 } : {}) },
+        style: {
+          width: W,
+          ...(shade ? { background: shade } : {}),
+          ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : active ? { opacity: 0.3 } : {}),
+        },
       }
     })
     const edges: Edge[] = graph.edges.map((e) => {
@@ -95,7 +121,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       }
     })
     return { nodes, edges }
-  }, [graph, thread, step, impact, selectedId])
+  }, [graph, thread, step, impact, heatOn, heat, selectedId])
 
   useEffect(() => {
     api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph?level=${level}`).then(
@@ -135,8 +161,25 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       onNodeClick={(_, n) => onSelect(n.id)}
       fitView
     >
-      <Panel position="top-left" className="flex items-center gap-2">
+      <Panel position="top-left" className="flex flex-wrap items-center gap-2">
         {toggle}
+        <button
+          aria-pressed={heatOn}
+          onClick={toggleHeat}
+          className={`rounded border border-neutral-300 px-2 py-1 text-xs ${heatOn ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-600 hover:bg-neutral-100'}`}
+        >
+          Hotspots
+        </button>
+        {heatOn && (
+          <span className="flex items-center gap-1 rounded bg-white/90 px-1 text-xs text-neutral-600">
+            {heatError ? <span className="text-red-700">{heatError}</span> : !heat ? 'Reading commit history…' : (
+              <>
+                Changed in the latest {heat.commits} commits{heat.since && ` (${heat.since.slice(0, 10)} to ${heat.until?.slice(0, 10)})`}:
+                {HEAT.map((c, i) => <i key={c} aria-label={['some', 'more', 'most'][i]} className="inline-block h-3 w-3 rounded-sm border border-neutral-300" style={{ background: c }} />)}
+              </>
+            )}
+          </span>
+        )}
         {impact && onClearImpact && (
           <button className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100" onClick={onClearImpact}>
             Clear blast radius
