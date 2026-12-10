@@ -11,6 +11,7 @@ v1 indexes public **Python** repos.
 - **Explore the graph.** Files and their imports, or functions and their calls (Files / Functions toggle). The graph is laid out left to right.
 - **Open any node.** The side panel shows its path and lines, the code, a short AI summary (made the first time you open it, then cached), and what it imports / is imported by (or calls / is called by).
 - **See what a change may break.** In the side panel, "Show what may be affected" walks imports, calls and containment backwards from a node and highlights the blast radius on the graph in its own color; "Explain why" adds a one-line reason for the nearest ones (one LLM call). It says *may*: static analysis misses dynamic calls.
+- **Take the tour.** "Take the tour" walks you through a repo's key files in reading order (entry points first, then the most-imported files, following imports), one stop at a time with a short blurb each. Stops come from the parsed graph; the blurbs are one LLM call, cached per repo.
 - **Ask how something works.** The answer cites its steps as `[1]`, `[2]`, …; the same numbers appear on the graph, the path between them is drawn in the accent color, and everything else dims.
 - **Watch indexing happen.** Fetching → Parsing → Embedding (n/total) → Ready, streamed live.
 
@@ -39,6 +40,7 @@ Browser (React + React Flow + dagre)                                    │
   ├─ GET  /repos/{id}/graph  ?level=file|function  ◀────────────────────┤
   ├─ GET  /repos/{id}/nodes/{node}  (+ /summary, lazy LLM, cached) ◀────┤
   ├─ GET  /repos/{id}/nodes/{node}/impact  blast radius (+ ?explain) ◀──┤
+  ├─ GET  /repos/{id}/tour   guided tour stops + blurbs (cached) ◀───────┤
   └─ POST /repos/{id}/ask   embed question → top-k by similarity
                             → + 1 hop through edges → ask_llm() → cited steps = the thread
 ```
@@ -50,9 +52,10 @@ Browser (React + React Flow + dagre)                                    │
 | Retrieval and the thread | `retrieval.py` |
 | Node summaries | `summaries.py` |
 | Blast radius | `impact.py` |
+| Guided tour | `tour.py` |
 | The only LLM call / the only embedding call | `llm.py::ask_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama; swappable via `.env`) |
 | DB access (Supabase REST) | `db.py`, `migrations/*.sql` |
-| UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `NodePanel.tsx`, `BlastRadius.tsx`, `ThreadPlayer.tsx`) |
+| UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `NodePanel.tsx`, `BlastRadius.tsx`, `ThreadPlayer.tsx`, `Tour.tsx`) |
 
 Stack: Python 3.12 · FastAPI · uv · tree-sitter · Supabase Postgres + pgvector · React + Vite + TypeScript · Tailwind · React Flow + dagre.
 
