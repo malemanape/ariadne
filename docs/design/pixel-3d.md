@@ -2,6 +2,12 @@
 
 Status: exploration. A standalone prototype lives next to this note (`pixel-3d-prototype.html`); nothing here is wired into the app yet.
 
+Open `pixel-3d-prototype.html` in a browser (it loads three.js from a CDN, so it needs internet). Drag to orbit, scroll to zoom, hover a tower, press **Play thread**, or click a tower to see its blast radius. It uses sample data, not the API.
+
+| Thread playing | Blast radius of `encoding.py` |
+|---|---|
+| ![Thread playing](pixel-3d-thread.png) | ![Blast radius](pixel-3d-blast-radius.png) |
+
 ## The idea
 
 The codebase is the Labyrinth; Ariadne hands you the thread. A pixel-art 3D view makes that literal: folders are stone platforms, files are voxel towers, imports are paths on the floor, and an answer's thread is a glowing red yarn line you can watch travel from tower to tower.
