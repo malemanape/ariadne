@@ -8,6 +8,10 @@ Open `pixel-3d-prototype.html` in a browser (it loads three.js from a CDN, so it
 
 ![Inside signer.py: one floor per class, one room per function](pixel-3d-inside.png)
 
+![The thread passes through want_bytes(): visited floors light up white](pixel-3d-visited.png)
+
+![Inside signer.py after the thread: the Signer.unsign room glows and Ariadne stands at its desk](pixel-3d-visited-room.png)
+
 | Ariadne walking the thread (zoomed in) | Blast radius of `encoding.py` |
 |---|---|
 | ![Thread playing](pixel-3d-thread.png) | ![Blast radius](pixel-3d-blast-radius.png) |
@@ -41,6 +45,7 @@ It's an optional **3D view** next to the 2D graph, not a replacement. 2D stays t
 | Recent commits (hotspots) | Lit windows: the more often a file changed lately, the more windows glow cyan |
 | Import | Floor path between towers, drawn as Manhattan (right-angle) steps, pixel-style |
 | Stepping inside | Click a keep: the camera glides in, other keeps turn to ghosts, and the keep opens as a dollhouse cutaway: floors spread apart, a plaque per class, a room per function, and a side panel listing them |
+| Ariadne visits a room | Each thread step names a function. On arrival the windows of its floor (its class, or the ground floor for a top-level function) turn white and a plaque above the keep names it. Step inside a visited keep and that room's desk glows thread-red with a small Ariadne beside it |
 | Thread step | Keep turns the thread color; **Ariadne**, a small voxel figure with a ball of red thread, walks the floor path to the next one and the yarn appears behind her |
 | Blast radius | Root tower pulses; affected towers turn amber, fading with hops |
 
