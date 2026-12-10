@@ -27,6 +27,11 @@
   #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; background: var(--bg);
          border: 2px solid var(--ink); box-shadow: 2px 2px 0 #000; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; color: var(--muted); }
+  .hud.inside { top: auto; bottom: 12px; max-height: 42vh; overflow: auto; }
+  .hud h2 { margin: 0 0 4px; font-size: 16px; font-weight: 400; word-break: break-all; }
+  .floors { margin: 0 0 10px; padding-left: 18px; font-size: 12px; }
+  .floors li { margin-bottom: 6px; }
+  .floors span { color: var(--muted); }
   .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border: 1px solid #000; vertical-align: -1px; }
 </style>
 </head>
@@ -40,7 +45,7 @@
     <button id="blast">Blast radius</button>
     <button id="clear">Clear</button>
   </div>
-  <p id="status" aria-live="polite">Q: How does URLSafeTimedSerializer.loads verify a token? Press Play to watch Ariadne walk the thread, or click a tower to see what may be affected.</p>
+  <p id="status" aria-live="polite">Q: How does URLSafeTimedSerializer.loads verify a token? Press Play to watch Ariadne walk the thread, or click a building to step inside.</p>
   <div class="legend">
     <span><i class="sw" style="background: var(--thread)"></i>thread</span>
     <span><i class="sw" style="background: var(--impact)"></i>may be affected</span>
@@ -48,6 +53,15 @@
     <span><i class="sw" style="background: var(--glow)"></i>lit windows: recent commits</span>
   </div>
   <label style="margin-top: 10px">Pixel size <input id="px" type="range" min="1" max="6" step="1" value="3"> <span id="pxv">3</span></label>
+</div>
+<div class="hud inside" id="inside" role="region" aria-label="Inside a file" hidden>
+  <h2 id="in-title"></h2>
+  <p id="in-sub"></p>
+  <ol id="in-floors" class="floors" reversed></ol>
+  <div class="row">
+    <button id="in-back">Back to the map</button>
+    <button id="in-blast">Blast radius of this file</button>
+  </div>
 </div>
 <div id="tip" hidden></div>
 
@@ -77,6 +91,25 @@ const IMPORTS = {
   '__init__.py': ['encoding.py', 'exc.py', 'serializer.py', 'signer.py', 'timed.py', 'url_safe.py'],
 }
 const ENTRY = '__init__.py'  // the package's front door gets a spire
+// What's inside each file: [class, or null for top-level functions, [its functions]]. In the app this comes from the
+// parsed class / function nodes and their `contains` edges.
+const CONTENTS = {
+  'signer.py': [[null, ['_lazy_sha1', '_make_keys_list']], ['SigningAlgorithm', ['get_signature', 'verify_signature']],
+                ['NoneAlgorithm', ['get_signature']], ['HMACAlgorithm', ['__init__', 'get_signature']],
+                ['Signer', ['__init__', 'derive_key', 'get_signature', 'sign', 'verify_signature', 'unsign', 'validate']]],
+  'serializer.py': [[null, ['is_text_serializer']], ['Serializer', ['__init__', 'iter_unsigners', 'load_payload', 'dump_payload',
+                    'make_signer', 'dumps', 'dump', 'loads', 'load', 'loads_unsafe', 'load_unsafe']]],
+  'timed.py': [['TimestampSigner', ['get_timestamp', 'timestamp_to_datetime', 'sign', 'unsign', 'validate']],
+               ['TimedSerializer', ['iter_unsigners', 'loads', 'loads_unsafe']]],
+  'url_safe.py': [['URLSafeSerializerMixin', ['load_payload', 'dump_payload']], ['URLSafeSerializer', []], ['URLSafeTimedSerializer', []]],
+  'encoding.py': [[null, ['want_bytes', 'base64_encode', 'base64_decode', 'int_to_bytes', 'bytes_to_int']]],
+  'exc.py': [['BadData', ['__init__', '__str__']], ['BadSignature', ['__init__']], ['BadTimeSignature', ['__init__']],
+             ['SignatureExpired', []], ['BadHeader', ['__init__']], ['BadPayload', ['__init__']]],
+  '_json.py': [['_CompactJSON', ['loads', 'dumps']]],
+  '__init__.py': [[null, ['__getattr__']]],
+  'conf.py': [[null, []]],
+}
+const sections = (name) => CONTENTS[name] ?? [[null, []]]
 const CHANGES = { 'signer.py': 9, 'serializer.py': 6, 'timed.py': 4, 'encoding.py': 2, '__init__.py': 1 }  // commits touching each
 
 // ---- Palette (Sweetie 16, plus one skin tone for Ariadne) ------------------------------------------
@@ -131,7 +164,7 @@ function buildTower(name, lines, color) {
   const g = new THREE.Group()
   const body = toon(color)
   const trim = toon(C.stone)
-  const floors = Math.min(6, Math.max(1, Math.round(lines / 60)))  // one floor per ~60 lines
+  const floors = Math.min(7, sections(name).length)  // one floor per class (the ground floor: top-level functions)
   const top = 0.3 + floors * FLOOR_H
   g.add(block(2.1, 0.3, 2.1, trim, 0, 0.15, 0, true))  // plinth
 
@@ -202,24 +235,24 @@ function buildPlatform(w, d, cx, cz) {
 }
 
 // Folder names as little pixel signs (canvas text, nearest filtering, so it pixelates with the scene).
-function sign(text) {
+function sign(text, size = 28, unit = 56, bg = C.navy) {
   const c = document.createElement('canvas')
   const ctx = c.getContext('2d')
-  ctx.font = 'bold 28px monospace'
+  ctx.font = `bold ${size}px monospace`
   c.width = Math.ceil(ctx.measureText(text).width) + 24
-  c.height = 44
-  ctx.font = 'bold 28px monospace'
-  ctx.fillStyle = C.navy
+  c.height = Math.round(size * 1.6)
+  ctx.font = `bold ${size}px monospace`
+  ctx.fillStyle = bg
   ctx.fillRect(0, 0, c.width, c.height)
   ctx.strokeStyle = C.ink
   ctx.lineWidth = 4
   ctx.strokeRect(2, 2, c.width - 4, c.height - 4)
   ctx.fillStyle = C.ink
-  ctx.fillText(text, 12, 31)
+  ctx.fillText(text, 12, Math.round(size * 1.1))
   const tex = new THREE.CanvasTexture(c)
   tex.magFilter = tex.minFilter = THREE.NearestFilter
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }))
-  s.scale.set(c.width / 56, 44 / 56, 1)  // a plaque on the platform's edge, still readable after pixelation
+  s.scale.set(c.width / unit, c.height / unit, 1)  // readable after pixelation
   return s
 }
 
@@ -322,9 +355,10 @@ function towerAt(e) {
 }
 renderer.domElement.addEventListener('pointermove', (e) => {
   const name = towerAt(e)
-  if (!name) { tip.hidden = true; return }
+  const room = inside && roomAt(e)
+  if (!name && !room) { tip.hidden = true; return }
   const t = towers.get(name)
-  tip.textContent = `${t.path} · ${t.lines} lines · ${CHANGES[name] ?? 0} recent commits`
+  tip.textContent = room ? `${room}()` : `${t.path} · ${sections(name).length} floor(s) · ${CHANGES[name] ?? 0} recent commits`
   tip.style.left = `${e.clientX + 14}px`
   tip.style.top = `${e.clientY + 14}px`
   tip.hidden = false
@@ -388,6 +422,7 @@ function alongPath(pts, u) {
 }
 
 document.getElementById('play').addEventListener('click', () => {
+  exitTower()
   reset()
   if (reduced) {  // no animation: the whole thread at once, Ariadne at the end of it
     ariadne.g.position.copy(home(THREAD.at(-1)))
@@ -420,6 +455,7 @@ function blastFrom(root, maxHops = 3) {
 }
 
 function showBlast(root) {
+  exitTower()
   reset()
   const hops = blastFrom(root)
   const colors = new Map([...hops.keys()].map((n) => [n, n === root ? C.ink : C.impact]))  // the changed file in white
@@ -434,7 +470,8 @@ function showBlast(root) {
 document.getElementById('blast').addEventListener('click', () => showBlast('encoding.py'))
 document.getElementById('clear').addEventListener('click', () => {
   reset()
-  status.textContent = 'Cleared. Press Play, or click a tower to see what may be affected.'
+  exitTower()
+  status.textContent = 'Cleared. Press Play, or click a building to step inside.'
 })
 
 // Click (not drag) a tower to show its blast radius.
@@ -443,7 +480,129 @@ renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, 
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return
   const name = towerAt(e)
-  if (name) showBlast(name)
+  if (name) enterTower(name)
+})
+addEventListener('keydown', (e) => { if (e.key === 'Escape') exitTower() })
+
+// ---- Inside a file: a dollhouse cutaway, one floor per class, one room per function ----------------
+const ROOM_W = 1.15, ROOM_D = 1.4, IN_FLOOR = 2.0  // floors spread apart so you can see into each one
+let inside = null  // { name, g, rooms }
+const MAP_VIEW = new THREE.Vector3(30, 24.2, 30)  // camera offset from the target on the map
+const ROOM_VIEW = new THREE.Vector3(30, 11, 30)  // lower, to look into the floors of a cutaway
+const goal = { target: new THREE.Vector3(0, 1.8, 0), offset: MAP_VIEW.clone(), zoom: 1, moving: false }  // where the camera is heading
+
+function buildInterior(name) {
+  const g = new THREE.Group()
+  const rooms = []
+  const floors = sections(name)
+  const width = Math.max(3, ...floors.map(([, fns]) => Math.max(1, fns.length) * ROOM_W))
+  floors.forEach(([cls, fns], f) => {
+    const y = f * IN_FLOOR
+    g.add(block(width + 0.3, 0.14, ROOM_D + 0.3, toon(C.stone), 0, y, 0, true))  // floor
+    g.add(block(width + 0.3, 1.15, 0.12, toon(C.slate), 0, y + 0.64, -ROOM_D / 2 - 0.12))  // back wall
+    g.add(block(0.12, 1.15, ROOM_D + 0.3, toon(C.slate), -width / 2 - 0.12, y + 0.64, 0))  // side wall
+    const plaque = sign(cls ? `class ${cls}` : 'top-level functions', 24, 70, cls ? C.wine : C.teal)
+    plaque.position.set(-width / 2 - 0.3, y + 1.0, ROOM_D / 2 + 0.2)  // at the floor's front corner, clear of the rooms
+    plaque.center.set(1, 0.5)
+    g.add(plaque)
+    if (!fns.length) g.add(block(0.5, 0.2, 0.5, toon(C.light), 0, y + 0.17, 0, true))  // an empty room: just a crate
+    fns.forEach((fn, i) => {
+      const x = -width / 2 + ROOM_W * (i + 0.5)
+      if (i > 0) g.add(block(0.06, 0.7, ROOM_D, toon(C.light), x - ROOM_W / 2, y + 0.42, 0))  // partition
+      const tint = fn.startsWith('__') ? C.light : fn.startsWith('_') ? C.plum : C.blue  // dunder / private / public
+      const desk = block(0.6, 0.3, 0.42, toon(tint), x, y + 0.22, -0.15, true)
+      desk.userData.label = cls ? `${cls}.${fn}` : fn
+      rooms.push(desk)
+      g.add(desk)
+      g.add(block(0.14, 0.16, 0.14, flat(C.glow), x + 0.18, y + 0.45, -0.25))  // desk lamp
+      g.add(block(0.2, 0.34, 0.2, toon(C.slate), x - 0.12, y + 0.24, 0.2))  // chair: the names live in the panel and on hover
+    })
+  })
+  return { g, rooms, height: floors.length * IN_FLOOR }
+}
+
+function roomAt(e) {
+  const r = renderer.domElement.getBoundingClientRect()
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+  ray.setFromCamera(ndc, camera)
+  return ray.intersectObjects(inside.rooms, false)[0]?.object.userData.label ?? null
+}
+
+// Other buildings turn to ghosts while you're inside one.
+function fade(on) {
+  for (const [n, t] of towers) {
+    if (inside && n === inside.name) continue
+    t.group.traverse((o) => {
+      if (o.isLineSegments) o.visible = !on
+      else if (o.material) Object.assign(o.material, { transparent: on, opacity: on ? 0.12 : 1, needsUpdate: true })
+    })
+  }
+  for (const p of paths) p.line.visible = !on
+  ariadne.g.visible = !on
+}
+
+const panel = document.getElementById('inside')
+function fillPanel(name) {
+  const t = towers.get(name), floors = sections(name)
+  const count = floors.reduce((n, [, fns]) => n + fns.length, 0)
+  document.getElementById('in-title').textContent = t.path
+  document.getElementById('in-sub').textContent = `${floors.length} floor(s) · ${count} room(s). Hover a desk for its name; Esc to leave.`
+  const list = document.getElementById('in-floors')
+  list.replaceChildren(...[...floors].reverse().map(([cls, fns]) => {
+    const li = document.createElement('li')
+    const b = document.createElement('b')
+    b.textContent = cls ? `class ${cls}` : 'top-level functions'
+    const span = document.createElement('span')
+    span.textContent = fns.length ? ` ${fns.join(', ')}` : ' (no methods)'
+    li.append(b, span)
+    return li
+  }))
+  panel.hidden = false
+}
+
+function aim(target, zoom, offset) {
+  goal.target.copy(target)
+  goal.offset.copy(offset)
+  goal.zoom = zoom
+  goal.moving = true
+  controls.autoRotate = false
+}
+
+function enterTower(name) {
+  if (inside?.name === name) return
+  exitTower()
+  reset()
+  const t = towers.get(name)
+  const interior = buildInterior(name)
+  interior.g.position.set(t.x, 0.3, t.z)
+  interior.g.rotation.y = Math.PI / 4  // open side toward the camera, rooms running left to right on screen
+  world.add(interior.g)
+  t.group.visible = false
+  inside = { name, ...interior }
+  fade(true)
+  fillPanel(name)
+  aim(new THREE.Vector3(t.x, 0.3 + interior.height / 2, t.z).add(world.position), Math.min(2.4, 14 / Math.max(4, interior.height)), ROOM_VIEW)
+  status.textContent = `Inside ${t.path}. Each floor is a class, each room a function.`
+}
+
+function exitTower() {
+  if (!inside) return
+  world.remove(inside.g)
+  towers.get(inside.name).group.visible = true
+  fade(false)
+  inside = null
+  panel.hidden = true
+  aim(new THREE.Vector3(0, 1.8, 0), 1, MAP_VIEW)
+}
+
+document.getElementById('in-back').addEventListener('click', () => {
+  exitTower()
+  status.textContent = 'Back on the map. Click another building to step inside.'
+})
+document.getElementById('in-blast').addEventListener('click', () => {
+  const name = inside.name
+  exitTower()
+  showBlast(name)
 })
 
 // ---- Loop: walking, waving banners, flickering torches ---------------------------------------------
@@ -472,9 +631,20 @@ renderer.setAnimationLoop(() => {
     const s = 1 + 0.08 * Math.abs(Math.sin(t * 4))
     pulse.scale.set(s, 1, s)
   }
+  if (goal.moving) {  // glide the orbit target, camera angle and zoom toward the goal
+    const k = reduced ? 1 : 0.1
+    controls.target.lerp(goal.target, k)
+    camera.position.lerp(goal.target.clone().add(goal.offset), k)
+    camera.zoom += (goal.zoom - camera.zoom) * k
+    camera.updateProjectionMatrix()
+    if (controls.target.distanceTo(goal.target) < 1e-3 && Math.abs(goal.zoom - camera.zoom) < 1e-3) goal.moving = false
+  }
   controls.update()
   renderer.render(scene, camera)
 })
+
+// For demos and screenshots from the browser console: ariadneDemo.enterTower('signer.py').
+globalThis.ariadneDemo = { enterTower, exitTower, showBlast }
 </script>
 </body>
 </html>
