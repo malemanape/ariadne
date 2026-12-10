@@ -201,3 +201,40 @@ def test_read_node_splits_links(api, monkeypatch):
     assert client.get(f"/repos/{ID}/nodes/{n2}").status_code == 404
     other_repo = "22222222-2222-2222-2222-222222222222"
     assert client.get(f"/repos/{other_repo}/nodes/{n1}").status_code == 404
+
+
+def test_node_impact(api, monkeypatch):
+    client, _, _ = api
+    nid = "33333333-1111-1111-1111-111111111111"
+    monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID} if n == nid else None)
+    seen = {}
+
+    def for_node(repo_id, node_id, hops):
+        seen["args"] = (repo_id, node_id, hops)
+        return {"node_id": node_id, "affected": []}
+
+    monkeypatch.setattr(main.impact, "for_node", for_node)
+    assert client.get(f"/repos/{ID}/nodes/{nid}/impact").json() == {"node_id": nid, "affected": []}
+    assert seen["args"] == (ID, nid, main.impact.MAX_HOPS)
+    client.get(f"/repos/{ID}/nodes/{nid}/impact?hops=2")
+    assert seen["args"][2] == 2
+    assert client.get(f"/repos/{ID}/nodes/{nid}/impact?hops=9").status_code == 422
+    assert client.get(f"/repos/{ID}/nodes/{ID}/impact").status_code == 404
+
+
+def test_node_impact_explain_adds_reasons(api, monkeypatch):
+    client, _, _ = api
+    nid = "33333333-1111-1111-1111-111111111111"
+    monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID} if n == nid else None)
+    affected = [{"id": "g", "hops": 1}, {"id": "h", "hops": 2}]
+    monkeypatch.setattr(main.impact, "for_node", lambda r, n, h: {"node_id": n, "affected": [dict(a) for a in affected]})
+    monkeypatch.setattr(main.impact, "explain", lambda node, aff: {"g": "Calls it."})
+    r = client.get(f"/repos/{ID}/nodes/{nid}/impact?explain=true").json()
+    assert [a.get("reason") for a in r["affected"]] == ["Calls it.", None]
+    assert "reason" not in client.get(f"/repos/{ID}/nodes/{nid}/impact").json()["affected"][0]
+
+    def busy(node, aff):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(main.impact, "explain", busy)
+    assert client.get(f"/repos/{ID}/nodes/{nid}/impact?explain=true").status_code == 503

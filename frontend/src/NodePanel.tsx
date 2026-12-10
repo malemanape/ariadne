@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import BlastRadius from './BlastRadius'
+import type { Impact } from './Graph'
 
 type Link = { id: string; kind: string; name: string; path: string; edge: string }
 type NodeDetail = {
@@ -21,8 +23,9 @@ function Summary({ repoId, nodeId }: { repoId: string; nodeId: string }) {
   return <p className={summary ? 'text-neutral-800' : 'text-neutral-500'}>{summary ?? 'Summarizing…'}</p>
 }
 
-export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose }: {
+export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, onImpact }: {
   repoId: string; repoUrl: string; nodeId: string; onSelect: (id: string) => void; onClose: () => void
+  onImpact: (impact: Impact | null) => void
 }) {
   const [node, setNode] = useState<NodeDetail | null>(null)
   const [error, setError] = useState('')
@@ -54,6 +57,7 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose }
             </a>
           </p>
           <Summary repoId={repoId} nodeId={node.id} />
+          <BlastRadius repoId={repoId} root={{ id: node.id, path: node.path }} onSelect={onSelect} onShow={onImpact} />
           <pre className="max-h-72 overflow-auto rounded border border-neutral-200 bg-neutral-50 p-2 text-xs">{node.code}</pre>
           {groups.map(([label, links]) => (
             <section key={label}>

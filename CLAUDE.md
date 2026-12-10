@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** 5.2 — Blast radius (5.1 animate the thread is done). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
+**Current task:** 5.3 — Guided tour (5.1 animate the thread and 5.2 blast radius are done). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
 
 ## Workflow
 
@@ -41,6 +41,7 @@ backend/
     indexer.py      # fetch -> parse -> embed -> store, edges (contains/imports/calls), live PROGRESS
     retrieval.py    # top-k + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
     summaries.py    # lazy node summaries, cached in nodes.summary
+    impact.py       # blast radius: parsed edges walked backwards, optional one-call LLM reasons
     ratelimit.py    # per-IP sliding-window limits
   migrations/       # 001_init.sql, 002_call_edges.sql, 003_node_summaries.sql
   tests/

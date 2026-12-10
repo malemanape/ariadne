@@ -10,6 +10,7 @@ v1 indexes public **Python** repos.
 
 - **Explore the graph.** Files and their imports, or functions and their calls (Files / Functions toggle). The graph is laid out left to right.
 - **Open any node.** The side panel shows its path and lines, the code, a short AI summary (made the first time you open it, then cached), and what it imports / is imported by (or calls / is called by).
+- **See what a change may break.** In the side panel, "Show what may be affected" walks imports, calls and containment backwards from a node and highlights the blast radius on the graph in its own color; "Explain why" adds a one-line reason for the nearest ones (one LLM call). It says *may*: static analysis misses dynamic calls.
 - **Ask how something works.** The answer cites its steps as `[1]`, `[2]`, …; the same numbers appear on the graph, the path between them is drawn in the accent color, and everything else dims.
 - **Watch indexing happen.** Fetching → Parsing → Embedding (n/total) → Ready, streamed live.
 
@@ -37,6 +38,7 @@ Browser (React + React Flow + dagre)                                    │
   ├─ GET  /repos/{id}/events SSE progress                               │
   ├─ GET  /repos/{id}/graph  ?level=file|function  ◀────────────────────┤
   ├─ GET  /repos/{id}/nodes/{node}  (+ /summary, lazy LLM, cached) ◀────┤
+  ├─ GET  /repos/{id}/nodes/{node}/impact  blast radius (+ ?explain) ◀──┤
   └─ POST /repos/{id}/ask   embed question → top-k by similarity
                             → + 1 hop through edges → ask_llm() → cited steps = the thread
 ```
@@ -47,9 +49,10 @@ Browser (React + React Flow + dagre)                                    │
 | Fetch → parse → embed → store, live progress | `github.py`, `parser.py`, `indexer.py` |
 | Retrieval and the thread | `retrieval.py` |
 | Node summaries | `summaries.py` |
+| Blast radius | `impact.py` |
 | The only LLM call / the only embedding call | `llm.py::ask_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama; swappable via `.env`) |
 | DB access (Supabase REST) | `db.py`, `migrations/*.sql` |
-| UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `NodePanel.tsx`) |
+| UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `NodePanel.tsx`, `BlastRadius.tsx`, `ThreadPlayer.tsx`) |
 
 Stack: Python 3.12 · FastAPI · uv · tree-sitter · Supabase Postgres + pgvector · React + Vite + TypeScript · Tailwind · React Flow + dagre.
 

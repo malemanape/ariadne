@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
-import Graph, { type Level } from './Graph'
+import Graph, { type Impact, type Level } from './Graph'
 import NodePanel from './NodePanel'
 import ThreadPlayer from './ThreadPlayer'
 
@@ -52,6 +52,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>('file')
   const [shown, setShown] = useState<number | null>(null)  // turn whose thread is on the graph
+  const [impact, setImpact] = useState<Impact | null>(null)  // a blast radius replaces the thread while shown
 
   const active = shown === null ? undefined : turns[shown]
   const thread = active?.node_ids?.length ? active.sources ?? [] : []
@@ -89,6 +90,7 @@ export default function App() {
     setTurns([])
     setSelected(null)
     setShown(null)
+    setImpact(null)
     setProgress(null)
     try {
       setRepo(await api<Repo>('/repos', { url }))
@@ -107,6 +109,7 @@ export default function App() {
     try {
       const res = await api<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q })
       setShown(turns.length)
+      setImpact(null)
       setTurns((t) => [...t, { question: q, ...res }])
     } catch (err) {
       setTurns((t) => [...t, { question: q, error: (err as Error).message }])
@@ -163,11 +166,12 @@ export default function App() {
         <div className="flex flex-col gap-6 md:flex-row">
         <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden rounded border border-neutral-200 md:flex-3">
           <div className="min-w-0 flex-1">
-            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={thread} step={step} />
+            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={thread} step={step}
+              impact={impact} onClearImpact={() => setImpact(null)} />
           </div>
           {selected && (
             <div className="w-80 shrink-0">
-              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} />
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={setImpact} />
             </div>
           )}
         </section>
@@ -180,7 +184,7 @@ export default function App() {
                   <button
                     className="shrink-0 rounded border border-neutral-300 px-2 text-xs text-neutral-600 hover:bg-neutral-100"
                     aria-pressed={shown === i}
-                    onClick={() => setShown(shown === i ? null : i)}
+                    onClick={() => { setShown(shown === i ? null : i); setImpact(null) }}
                   >
                     {shown === i ? 'Hide thread' : 'Show thread'}
                   </button>
