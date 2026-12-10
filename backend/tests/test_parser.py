@@ -58,3 +58,64 @@ def test_calls_are_recorded_on_functions_only():
     nodes = {n.name: n for n in parse_file("c.py", src)}
     assert nodes["C.m"].calls == ["self.a", "g", "x.h", "cls.b"]
     assert nodes["C"].calls == [] and nodes["c.py"].calls == []
+
+
+ROUTES = """
+from fastapi import APIRouter, FastAPI
+from flask import Flask
+
+app = FastAPI()
+router = APIRouter()
+web = Flask(__name__)
+
+
+@app.get("/users")
+def list_users():
+    return []
+
+
+@router.post("/users/{user_id}/ban", status_code=204)
+async def ban(user_id: int):
+    ...
+
+
+@web.route("/login", methods=["GET", "POST"])
+def login():
+    ...
+
+
+@web.route("/")
+@cache.cached(timeout=60)
+def home():
+    ...
+
+
+@app.websocket("/ws")
+async def ws(socket):
+    ...
+
+
+@pytest.mark.parametrize("x", [1])
+@functools.lru_cache()
+def not_a_route(x):
+    requests.get("/also-not-a-route")
+
+
+class Views:
+    @router.delete("/items/{i}")
+    def remove(self, i):
+        ...
+"""
+
+
+def test_route_decorators_are_recorded_on_their_functions():
+    routes = {n.name: n.routes for n in parse_file("api.py", ROUTES) if n.kind == "function"}
+    assert routes == {
+        "list_users": [("GET", "/users")],
+        "ban": [("POST", "/users/{user_id}/ban")],
+        "login": [("GET", "/login"), ("POST", "/login")],
+        "home": [("GET", "/")],
+        "ws": [("WS", "/ws")],
+        "not_a_route": [],
+        "Views.remove": [("DELETE", "/items/{i}")],
+    }

@@ -169,12 +169,17 @@ def repo_hotspots(repo_id: UUID):
 
 @app.get("/repos/{repo_id}/graph")
 def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
-    """Files and the imports between them, or functions and the calls between them. Plain JSON for React Flow."""
+    """Files and the imports between them, or functions (plus the web routes they serve) and the calls between them.
+    Plain JSON for React Flow."""
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
-    edge_kind = "imports" if level == "file" else "calls"
-    return {"nodes": db.list_nodes(repo["id"], level), "edges": db.list_edges(repo["id"], edge_kind)}
+    if level == "file":
+        return {"nodes": db.list_nodes(repo["id"], "file"), "edges": db.list_edges(repo["id"], "imports")}
+    return {
+        "nodes": db.list_nodes(repo["id"], "route") + db.list_nodes(repo["id"], "function"),
+        "edges": db.list_edges(repo["id"], "handles") + db.list_edges(repo["id"], "calls"),
+    }
 
 
 def _node_or_404(repo_id: UUID, node_id: UUID) -> dict:

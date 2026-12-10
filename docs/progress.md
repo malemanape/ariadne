@@ -1,5 +1,21 @@
 # Progress
 
+## Summary (2026-12-10, second run): graph polish, 5.5 routes, detailed pixel 3D
+
+| Branch | Based on | What |
+|---|---|---|
+| `fix/graph-polish` | `feat/git-hotspots` | Edges leave nodes on the right and arrive on the left (matches the layout); the graph pans to the current tour / thread step and fits a blast radius; hotspot shades read out to screen readers |
+| `feat/routes` | `fix/graph-polish` | 5.5: parser reads FastAPI / Flask route decorators; `route` nodes ("GET /users") with `handles` edges to their handler (migration `004_routes.sql`, indexing still works without it); function graph and blast radius include routes; UI method chips |
+| `design/pixel-3d` | `main` | Detailed voxel keeps (floors, windows, doors, battlements, banners, a spire for the entry point), torch-lit checkered platforms with name plaques, lit windows for recent commits, and a voxel Ariadne who walks the thread |
+
+### Checks
+- Backend: 107 tests pass, `ruff check` clean. Routes checked on real repos: fastapi/full-stack-fastapi-template and miguelgrinberg/microblog (35 routes, all linked to handlers).
+- Frontend: typecheck, oxlint and build pass; the function view with routes, the tour panning and the hotspot legend were checked in a headless browser with sample data.
+
+### Needs you
+- Run `backend/migrations/004_routes.sql` in Supabase, then re-index a repo (delete its `repos` row) to get routes.
+- Router prefixes (`APIRouter(prefix=...)`, Blueprint `url_prefix`) are not applied: paths show as written on the decorator.
+
 ## Summary (2026-12-10): 5.2 → 5.4, plus a pixel 3D design exploration
 
 Built while the user was away, as small conventional commits on three stacked branches plus one design branch. Nothing is pushed.

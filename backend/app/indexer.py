@@ -13,6 +13,7 @@ log = logging.getLogger(__name__)
 
 # shortcut: long nodes (whole files) are cut for embedding; providers truncate anyway. Chunk them if retrieval on big files is poor.
 MAX_EMBED_CHARS = 8000
+OPTIONAL_EDGES = {"calls", "handles"}  # need migrations 002 / 004; indexing survives without them
 
 
 # Live stage per repo id, for GET /repos/{id}/events: fetching -> parsing -> embedding (done/total) -> ready | failed.
@@ -34,12 +35,18 @@ def index_repo(repo_id: str, url: str) -> None:
         for i in range(0, len(nodes), size):
             PROGRESS[repo_id] = {"stage": "embedding", "done": i, "total": len(nodes)}
             chunk = nodes[i : i + size]
-            texts = [f"{n.kind} {n.name} ({n.path})\n{n.code}"[:MAX_EMBED_CHARS] for n in chunk]
-            ids += db.insert_nodes(repo_id, chunk, embed(texts))
-        edges = build_edges(nodes, ids)
-        db.insert_edges(repo_id, [e for e in edges if e[2] != "calls"])
+            ids += db.insert_nodes(repo_id, chunk, embed(_texts(chunk)))
+        routes, route_ids = route_nodes(nodes), []
+        if routes:
+            try:  # one batch: a repo has far fewer routes than functions
+                route_ids = db.insert_nodes(repo_id, routes, embed(_texts(routes)))
+            except httpx.HTTPStatusError as e:  # DB without migrations/004: index everything else
+                log.warning("Skipped routes (run migrations/004_routes.sql?): %s", e)
+                routes = []
+        edges = build_edges(nodes + routes, ids + route_ids)
+        db.insert_edges(repo_id, [e for e in edges if e[2] not in OPTIONAL_EDGES])
         try:
-            db.insert_edges(repo_id, [e for e in edges if e[2] == "calls"])
+            db.insert_edges(repo_id, [e for e in edges if e[2] in OPTIONAL_EDGES])
         except httpx.HTTPStatusError as e:  # DB without migrations/002: keep the repo usable at file level
             log.warning("Skipped call edges (run migrations/002_call_edges.sql?): %s", e)
         db.set_status(repo_id, "ready")
@@ -51,9 +58,22 @@ def index_repo(repo_id: str, url: str) -> None:
         db.set_status(repo_id, "failed", error)
 
 
+def _texts(nodes: list[Node]) -> list[str]:
+    return [f"{n.kind} {n.name} ({n.path})\n{n.code}"[:MAX_EMBED_CHARS] for n in nodes]
+
+
+def route_nodes(nodes: list[Node]) -> list[Node]:
+    """One `route` node ("GET /users") per route a function's decorators register, carrying the handler's code."""
+    return [
+        Node("route", f"{method} {path}", n.path, n.start_line, n.end_line, n.code, handler=n.name)
+        for n in nodes if n.kind == "function"
+        for method, path in n.routes
+    ]
+
+
 def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]:
     """(source_id, target_id, kind): a file/class `contains` its direct children; a file `imports` repo files;
-    a function `calls` repo functions."""
+    a function `calls` repo functions; a route `handles` -> its handler function."""
     by_key = {(n.path, "" if n.kind == "file" else n.name): i for n, i in zip(nodes, ids)}
     modules = {_module_path(n.path): n.path for n in nodes if n.kind == "file"}
     imported: dict[str, set[str]] = {}  # file path -> repo files it imports
@@ -65,6 +85,10 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
                 if target and target != n.path:
                     edges.add((i, by_key[(target, "")], "imports"))
                     imported.setdefault(n.path, set()).add(target)
+        elif n.kind == "route":
+            edges.add((by_key[(n.path, "")], i, "contains"))
+            if handler := by_key.get((n.path, n.handler)):
+                edges.add((i, handler, "handles"))
         else:
             parent = n.name.rpartition(".")[0]  # "Greeter.greet" -> class "Greeter"; "greet" -> its file
             edges.add((by_key.get((n.path, parent)) or by_key[(n.path, "")], i, "contains"))
