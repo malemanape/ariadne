@@ -94,3 +94,19 @@ def test_graph_queries_skip_code_and_embedding(monkeypatch):
     nodes, edges = seen[0].url.params, seen[1].url.params
     assert nodes["kind"] == "eq.file" and "code" not in nodes["select"] and "embedding" not in nodes["select"]
     assert edges["kind"] == "eq.imports" and edges["repo_id"] == "eq.r1"
+
+
+def test_graph_queries_page_past_the_row_cap(monkeypatch):
+    seen = []
+    rows = [{"source_id": str(i), "target_id": "t", "kind": "imports"} for i in range(5)]
+
+    def handler(request: httpx.Request):
+        seen.append(request)
+        offset, limit = int(request.url.params["offset"]), int(request.url.params["limit"])
+        return httpx.Response(200, json=rows[offset : offset + limit])
+
+    monkeypatch.setattr(db, "_client", httpx.Client(base_url="http://sb/rest/v1", transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(db, "PAGE", 2)
+    assert db.list_edges("r1", "imports") == rows
+    assert [r.url.params["offset"] for r in seen] == ["0", "2", "4"]  # 2 + 2 + 1: the short page ends it
+    assert all(r.url.params["order"] == "source_id,target_id" for r in seen)

@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** Phase 5 done (5.1–5.5). Next: decide on the pixel-art 3D view (`docs/design/pixel-3d.md`) and wire it in as `Graph3D.tsx`. Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
+**Current task:** Phase 5 done (5.1–5.5) and the pixel-art 3D view is in (`Graph3D.tsx`, `src/three/`). Next: frontend tests. Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
 
 ## Workflow
 
@@ -42,6 +42,7 @@ backend/
     retrieval.py    # top-k + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
     summaries.py    # lazy node summaries, cached in nodes.summary
     impact.py       # blast radius: parsed edges walked backwards, optional one-call LLM reasons
+    repo_map.py     # files -> classes (floors) -> functions (rooms), for the 3D view
     tour.py         # guided tour: stops from the import graph, one-call LLM blurbs
     ratelimit.py    # per-IP sliding-window limits
   migrations/       # 001_init.sql, 002_call_edges.sql, 003_node_summaries.sql, 004_routes.sql

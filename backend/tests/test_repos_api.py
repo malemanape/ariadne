@@ -297,3 +297,14 @@ def test_hotspots_are_cached_and_failures_are_503(api, monkeypatch):
     monkeypatch.setattr(main.github, "recent_changes", limited)
     r = client.get(f"/repos/{ID}/hotspots")
     assert r.status_code == 503 and "GitHub" in r.json()["detail"]
+
+
+def test_map_builds_from_nodes_and_edges(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+    asked = []
+    monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: asked.append(kind) or [])
+    monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: asked.append(kind) or [])
+    monkeypatch.setattr(main.repo_map, "build", lambda *parts: {"files": [], "imports": [], "parts": len(parts)})
+    assert client.get(f"/repos/{ID}/map").json()["parts"] == 5
+    assert asked == ["file", "class", "function", "contains", "imports"]
