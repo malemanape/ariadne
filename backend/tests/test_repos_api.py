@@ -168,7 +168,9 @@ def test_graph(api, monkeypatch):
         "nodes": [{"id": "f1", "kind": "file"}],
         "edges": [{"source_id": "f1", "target_id": "f2", "kind": "imports"}],
     }
-    assert client.get(f"/repos/{ID}/graph?level=function").json()["edges"][0]["kind"] == "calls"
+    functions = client.get(f"/repos/{ID}/graph?level=function").json()
+    assert [n["kind"] for n in functions["nodes"]] == ["route", "function"]  # routes first, so they lead the layout
+    assert [e["kind"] for e in functions["edges"]] == ["handles", "calls"]
     assert client.get(f"/repos/{ID}/graph?level=class").status_code == 422
 
 

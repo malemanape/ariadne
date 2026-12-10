@@ -14,7 +14,7 @@ from app.llm import ask_llm
 
 MAX_HOPS = 3
 MAX_AFFECTED = 50  # keeps the graph highlight and any LLM prompt small
-EDGE_KINDS = ("imports", "calls", "contains")
+EDGE_KINDS = ("imports", "calls", "contains", "handles")  # handles: a route reaches its handler
 EXPLAIN_MAX = 15  # only the nearest nodes get an LLM reason: one call, small prompt
 EXPLAIN_CODE_CHARS = 3000
 EXPLAIN_SYSTEM = (
