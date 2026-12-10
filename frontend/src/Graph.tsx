@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Background, Controls, MarkerType, Panel, ReactFlow, type Edge, type Node } from '@xyflow/react'
+import { Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge, type Node } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
@@ -94,6 +94,9 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       return {
         id: n.id,
         position: { x: n.x, y: n.y },
+        // The layout runs left to right, so edges leave from the right side and arrive on the left.
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
         selected: n.id === selectedId,
         data: {
           label: badge ? (
