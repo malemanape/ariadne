@@ -5,12 +5,22 @@ order you'd reach them following imports). The LLM only writes the blurbs, in on
 """
 
 import posixpath
+import re
 from collections import Counter, deque
+
+from app.llm import ask_llm
 
 MAX_STOPS = 6
 ENTRY_NAMES = {"__main__.py", "main.py", "app.py", "cli.py", "manage.py", "server.py", "wsgi.py", "asgi.py"}
 SKIP_NAMES = {"setup.py", "conf.py", "noxfile.py", "conftest.py"}
 SKIP_DIRS = ("docs/", "examples/", "scripts/")
+BLURB_CODE_CHARS = 1500  # the top of a file (imports, docstring, first defs) says most of what a tour needs
+BLURB_SYSTEM = (
+    "You give a newcomer a guided tour of a codebase, one stop per file, in the order given. "
+    "For each numbered stop, write 1-2 plain sentences: what the file is for, and how it connects to the "
+    "stops before it when it does. Reply only with lines like `2: text`."
+)
+BLURB_LINE = re.compile(r"^\s*\[?(\d+)\]?\s*[:.)-]\s*(.+?)\s*$", re.MULTILINE)
 
 
 def _skipped(path: str) -> bool:
@@ -52,3 +62,18 @@ def pick_stops(files: list[dict], imports: list[dict], max_stops: int = MAX_STOP
                 queue.append(nxt)
     far = len(files) + 1
     return sorted(picked, key=lambda f: (distance.get(f["id"], far), -score[f["id"]], f["path"]))
+
+
+def blurbs(stops: list[dict]) -> dict[str, str]:
+    """One LLM call -> {node id: blurb} for stops that carry `code`."""
+    if not stops:
+        return {}
+    listing = "\n\n".join(
+        f"{i}. {s['path']}\n```python\n{s['code'][:BLURB_CODE_CHARS]}\n```" for i, s in enumerate(stops, 1)
+    )
+    out = {}
+    for m in BLURB_LINE.finditer(ask_llm(f"Tour stops:\n\n{listing}", BLURB_SYSTEM)):
+        n = int(m.group(1))
+        if 1 <= n <= len(stops):
+            out.setdefault(stops[n - 1]["id"], m.group(2))
+    return out

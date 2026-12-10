@@ -41,3 +41,21 @@ def test_caps_stops_keeping_the_most_connected():
 def test_no_entry_point_still_tours_by_connections():
     files = [f("a.py"), f("b.py"), f("c.py")]
     assert tour.pick_stops(files, [imp("a.py", "b.py"), imp("c.py", "b.py")])[0]["path"] == "b.py"
+
+
+def test_blurbs_map_numbered_lines(monkeypatch):
+    seen = {}
+
+    def llm(prompt, system):
+        seen["prompt"] = prompt
+        return "1: The public API.\n2) Core logic, used by the API.\n7: nope"
+
+    monkeypatch.setattr(tour, "ask_llm", llm)
+    stops = [{"id": "a", "path": "pkg/__init__.py", "code": "from .core import x"}, {"id": "b", "path": "pkg/core.py", "code": "y" * 5000}]
+    assert tour.blurbs(stops) == {"a": "The public API.", "b": "Core logic, used by the API."}
+    assert "1. pkg/__init__.py" in seen["prompt"] and "y" * (tour.BLURB_CODE_CHARS + 1) not in seen["prompt"]
+
+
+def test_blurbs_skip_the_llm_without_stops(monkeypatch):
+    monkeypatch.setattr(tour, "ask_llm", lambda p, s: 1 / 0)
+    assert tour.blurbs([]) == {}
