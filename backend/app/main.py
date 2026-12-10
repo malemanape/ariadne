@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import db, impact, indexer, ratelimit, retrieval, summaries, tour
+from app import db, github, impact, indexer, ratelimit, retrieval, summaries, tour
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
@@ -28,6 +28,8 @@ ANSWERS: OrderedDict[tuple[str, str], dict] = OrderedDict()
 MAX_CACHED_ANSWERS = 500
 # shortcut: one tour per repo, kept in process memory like the answer cache.
 TOURS: dict[str, dict] = {}
+# shortcut: hotspots too; they cost ~30 GitHub API calls per repo, so compute once per process.
+HOTSPOTS: dict[str, dict] = {}
 
 
 class RepoIn(BaseModel):
@@ -147,6 +149,21 @@ def repo_tour(repo_id: UUID, request: Request):
         for s in stops
     ]}
     TOURS[repo["id"]] = result
+    return result
+
+
+@app.get("/repos/{repo_id}/hotspots")
+def repo_hotspots(repo_id: UUID):
+    """How many of the latest commits touched each file (from the GitHub API). Cached per repo."""
+    repo = _repo_or_404(repo_id)
+    if (cached := HOTSPOTS.get(repo["id"])) is not None:
+        return cached
+    try:
+        result = github.recent_changes(repo["owner"], repo["name"])
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning("Hotspots for %s failed: %s", repo["url"], e)
+        raise HTTPException(503, "Couldn't read commit history from GitHub; it may be rate-limiting. Try again later.") from None
+    HOTSPOTS[repo["id"]] = result
     return result
 
 
