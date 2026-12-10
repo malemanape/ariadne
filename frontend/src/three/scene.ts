@@ -2,7 +2,7 @@
 // Renders at a fraction of the screen resolution and scales up with `image-rendering: pixelated`.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { buildAriadne, buildInterior, buildKeep, buildPlatform, C, plaque, type Keep, type Section } from './voxels'
+import { buildAriadne, buildInterior, buildKeep, buildPlatform, C, lightWindows, plaque, type Keep, type Section } from './voxels'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
 export type RepoMap = { files: MapFile[]; imports: { source_id: string; target_id: string }[] }
@@ -204,6 +204,58 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     opts.onInside?.(id)
   }
 
+  // ---- The thread: red yarn between steps, and Ariadne walking to the newest one -------------------
+  const yarn = new THREE.Group()
+  world.add(yarn)
+  const WALK_S = 1.1
+  let shown: string[] = []
+  let walk: { pts: THREE.Vector3[]; start: number } | null = null
+  function yarnAlong(pts: THREE.Vector3[]) {
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i]
+      if (a.distanceTo(b) < 0.01) continue
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(b.x - a.x) + 0.3, 0.14, Math.abs(b.z - a.z) + 0.3), new THREE.MeshBasicMaterial({ color: C.thread }))
+      seg.position.copy(a).add(b).multiplyScalar(0.5)
+      yarn.add(seg)
+    }
+  }
+  function alongPath(pts: THREE.Vector3[], u: number) {
+    const lengths = pts.slice(1).map((p, i) => pts[i].distanceTo(p))
+    let d = u * lengths.reduce((a, b) => a + b, 0)
+    for (let i = 0; i < lengths.length; i++) {
+      if (d <= lengths[i] || i === lengths.length - 1) return pts[i].clone().lerp(pts[i + 1], lengths[i] ? Math.min(1, d / lengths[i]) : 1)
+      d -= lengths[i]
+    }
+    return pts[0].clone()
+  }
+  // Show the thread so far (file ids, in order). One step more than before: Ariadne walks it.
+  function setThread(ids: string[]) {
+    const steps = ids.filter((id) => placed.has(id))
+    const grew = steps.length === shown.length + 1 && shown.every((id, i) => steps[i] === id)
+    yarn.clear()
+    for (let i = 1; i < steps.length; i++) yarnAlong(floorPath(placed.get(steps[i - 1])!, placed.get(steps[i])!, 0.1))
+    const last = placed.get(steps[steps.length - 1] ?? '')
+    if (grew && shown.length && !opts.reduced) {
+      walk = { pts: floorPath(placed.get(shown[shown.length - 1])!, last!, 0), start: clock.getElapsedTime() }
+    } else if (last) {
+      walk = null
+      ariadne.group.position.set(last.x, 0, last.z + 1.3)
+    }
+    shown = steps
+  }
+
+  // Recent commits light a keep's windows: the busiest file glows on every floor.
+  function setHeat(counts: Map<string, number> | null) {
+    const busiest = Math.max(0, ...(counts?.values() ?? []))
+    for (const [id, p] of placed) lightWindows(p.keep, busiest ? (counts?.get(id) ?? 0) / busiest : 0)
+  }
+
+  let pulsing: THREE.Group | null = null
+  function pulse(id: string | null) {
+    pulsing?.scale.set(1, 1, 1)
+    pulsing = id ? placed.get(id)?.keep.group ?? null : null
+  }
+
   // ---- Loop ---------------------------------------------------------------------------------------
   const clock = new THREE.Clock()
   renderer.setAnimationLoop(() => {
@@ -212,6 +264,22 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       for (const p of placed.values()) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
       torches.forEach((f, i) => { f.scale.y = 1 + 0.35 * Math.abs(Math.sin(t * 9 + i * 1.7)) })
       ariadne.spool.rotation.y = t * 2
+    }
+    if (walk) {
+      const u = Math.min(1, (t - walk.start) / WALK_S)
+      const here = alongPath(walk.pts, u), ahead = alongPath(walk.pts, Math.min(1, u + 0.02))
+      ariadne.group.position.set(here.x, Math.abs(Math.sin(u * Math.PI * 6)) * 0.08, here.z)
+      if (ahead.distanceTo(here) > 1e-4) ariadne.group.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z)
+      const swing = Math.sin(u * Math.PI * 6) * 0.6
+      ariadne.legs[0].rotation.x = swing
+      ariadne.legs[1].rotation.x = -swing
+      ariadne.arms[0].rotation.x = -swing * 0.7
+      ariadne.arms[1].rotation.x = swing * 0.4
+      if (u === 1) walk = null
+    }
+    if (pulsing && !opts.reduced) {
+      const k = 1 + 0.08 * Math.abs(Math.sin(t * 4))
+      pulsing.scale.set(k, 1, k)
     }
     if (goal.moving) {  // glide the target, camera angle and zoom toward the goal
       const k = opts.reduced ? 1 : 0.1
@@ -228,6 +296,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   return {
     enter,
     exit,
+    setThread,
+    setHeat,
+    pulse,
     // Color keeps (file id -> color); paths between two colored keeps take `pathColor`. Everything else
     // keeps its own color, or dims when `dim` is set.
     paint(colors: Map<string, string>, dim: boolean, pathColor?: string) {
