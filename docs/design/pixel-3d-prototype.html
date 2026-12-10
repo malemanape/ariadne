@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariadne · pixel 3D prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+  /* Sweetie 16 palette; see pixel-3d.md */
+  :root { --bg: #1a1c2c; --panel: #29366f; --ink: #f4f4f4; --muted: #94b0c2; --thread: #ef7d57; --impact: #ffcd75; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Silkscreen', monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .hud { position: fixed; top: 12px; left: 12px; max-width: 340px; padding: 12px; background: var(--panel);
+         border: 2px solid var(--ink); box-shadow: 4px 4px 0 #000; }
+  .hud h1 { margin: 0 0 4px; font-size: 22px; font-weight: 400; letter-spacing: 1px; }
+  .hud p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  .hud label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  button { font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 2px solid var(--ink);
+           box-shadow: 2px 2px 0 #000; padding: 6px 10px; cursor: pointer; }
+  button:hover { background: #333c57; }
+  button:active { transform: translate(2px, 2px); box-shadow: none; }
+  button:focus-visible, input:focus-visible { outline: 2px dashed var(--impact); outline-offset: 2px; }
+  #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; background: var(--bg);
+         border: 2px solid var(--ink); box-shadow: 2px 2px 0 #000; }
+  .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+  .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border: 1px solid #000; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<div id="stage" aria-hidden="true"></div>
+<div class="hud" role="region" aria-label="Prototype controls">
+  <h1>Ariadne</h1>
+  <p>Pixel 3D prototype. Sample data: pallets/itsdangerous. Drag to orbit, scroll to zoom, hover a tower.</p>
+  <label>Pixel size <input id="px" type="range" min="1" max="6" step="1" value="3"> <span id="pxv">3</span></label>
+</div>
+<div id="tip" hidden></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+
+// ---- Sample data (what GET /repos/{id}/graph would give, plus line counts) -------------------------
+const FOLDERS = [
+  { name: 'src/itsdangerous', cols: 4, files: [
+    ['__init__.py', 30], ['_json.py', 20], ['encoding.py', 55], ['exc.py', 105],
+    ['serializer.py', 400], ['signer.py', 260], ['timed.py', 230], ['url_safe.py', 85],
+  ] },
+  { name: 'docs', cols: 1, files: [['conf.py', 45]] },
+]
+const IMPORTS = {
+  'signer.py': ['encoding.py', 'exc.py'],
+  'serializer.py': ['_json.py', 'encoding.py', 'exc.py', 'signer.py'],
+  'timed.py': ['encoding.py', 'exc.py', 'serializer.py', 'signer.py'],
+  'url_safe.py': ['_json.py', 'encoding.py', 'exc.py', 'serializer.py', 'timed.py'],
+  '__init__.py': ['encoding.py', 'exc.py', 'serializer.py', 'signer.py', 'timed.py', 'url_safe.py'],
+}
+
+// ---- Palette (Sweetie 16) -------------------------------------------------------------------------
+const C = { bg: '#1a1c2c', slate: '#333c57', stone: '#566c86', light: '#94b0c2', blue: '#3b5dc9', sky: '#41a6f6',
+            navy: '#29366f', thread: '#ef7d57', impact: '#ffcd75', ink: '#f4f4f4' }
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// ---- Renderer: draw small, scale up crisp ---------------------------------------------------------
+const stage = document.getElementById('stage')
+const renderer = new THREE.WebGLRenderer({ antialias: false })
+renderer.setClearColor(C.bg)
+stage.appendChild(renderer.domElement)
+
+const scene = new THREE.Scene()
+const camera = new THREE.OrthographicCamera()
+camera.position.set(30, 26, 30)  // isometric-ish angle
+const controls = new OrbitControls(camera, renderer.domElement)
+controls.enableDamping = true
+controls.enablePan = false
+controls.minZoom = 0.5
+controls.maxZoom = 3
+controls.autoRotate = !reduced
+controls.autoRotateSpeed = 0.5
+controls.addEventListener('start', () => { controls.autoRotate = false })
+
+// Toon shading in 3 hard bands.
+const bands = new THREE.DataTexture(new Uint8Array([60, 150, 255]), 3, 1, THREE.RedFormat)
+bands.minFilter = bands.magFilter = THREE.NearestFilter
+bands.needsUpdate = true
+const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: bands })
+
+scene.add(new THREE.AmbientLight('#ffffff', 0.45))
+const sun = new THREE.DirectionalLight('#ffffff', 2.6)
+sun.position.set(12, 24, 6)
+scene.add(sun)
+
+// ---- Build the labyrinth --------------------------------------------------------------------------
+const GAP = 4
+const world = new THREE.Group()
+scene.add(world)
+const towers = new Map()  // file name -> { mesh, x, z, h, path, lines, base }
+let offsetX = 0
+for (const folder of FOLDERS) {
+  const rows = Math.ceil(folder.files.length / folder.cols)
+  const w = folder.cols * GAP, d = rows * GAP
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, d), toon(C.slate))
+  slab.position.set(offsetX + w / 2 - GAP / 2, -0.3, d / 2 - GAP / 2)
+  world.add(slab)
+  folder.files.forEach(([name, lines], i) => {
+    const x = offsetX + (i % folder.cols) * GAP, z = Math.floor(i / folder.cols) * GAP
+    const h = Math.min(6, Math.max(1, Math.round(lines / 60)))  // one block per ~60 lines, capped so big files don't tower
+    const geo = new THREE.BoxGeometry(1.8, h, 1.8)
+    const base = folder.name === 'docs' ? C.stone : C.blue
+    const mesh = new THREE.Mesh(geo, toon(base))
+    mesh.position.set(x, h / 2, z)
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#000000' })))
+    mesh.userData.name = name
+    world.add(mesh)
+    towers.set(name, { mesh, x, z, h, path: `${folder.name}/${name}`, lines, base })
+  })
+  offsetX += w + GAP
+}
+
+// Imports as right-angle floor paths: from importer to imported.
+const floorPath = (a, b, y) => [new THREE.Vector3(a.x, y, a.z), new THREE.Vector3(b.x, y, a.z), new THREE.Vector3(b.x, y, b.z)]
+const paths = []
+let k = 0
+for (const [from, tos] of Object.entries(IMPORTS)) {
+  for (const to of tos) {
+    const a = towers.get(from), b = towers.get(to)
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(floorPath(a, b, 0.02 + k++ * 0.002)),
+                                new THREE.LineBasicMaterial({ color: C.sky }))
+    world.add(line)
+    paths.push({ from, to, line })
+  }
+}
+
+// Center the whole thing on the orbit target.
+const box = new THREE.Box3().setFromObject(world)
+world.position.sub(box.getCenter(new THREE.Vector3()).setY(0))
+controls.target.set(0, 1.5, 0)
+
+// ---- Pixel size & resize ---------------------------------------------------------------------------
+const px = document.getElementById('px'), pxv = document.getElementById('pxv')
+function resize() {
+  const p = Number(px.value), w = innerWidth, h = innerHeight, view = 11, aspect = w / h
+  pxv.textContent = p
+  renderer.setPixelRatio(1)
+  renderer.setSize(Math.max(1, Math.floor(w / p)), Math.max(1, Math.floor(h / p)), false)
+  Object.assign(camera, { left: -view * aspect, right: view * aspect, top: view, bottom: -view, near: -100, far: 200 })
+  camera.updateProjectionMatrix()
+}
+px.addEventListener('input', resize)
+addEventListener('resize', resize)
+resize()
+
+// ---- Hover tooltip ---------------------------------------------------------------------------------
+const tip = document.getElementById('tip')
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2()
+const meshes = [...towers.values()].map((t) => t.mesh)
+renderer.domElement.addEventListener('pointermove', (e) => {
+  const r = renderer.domElement.getBoundingClientRect()
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+  ray.setFromCamera(ndc, camera)
+  const hit = ray.intersectObjects(meshes, false)[0]
+  if (!hit) { tip.hidden = true; return }
+  const t = towers.get(hit.object.userData.name)
+  tip.textContent = `${t.path} · ${t.lines} lines`
+  tip.style.left = `${e.clientX + 14}px`
+  tip.style.top = `${e.clientY + 14}px`
+  tip.hidden = false
+})
+renderer.domElement.addEventListener('pointerleave', () => { tip.hidden = true })
+
+// ---- Loop ------------------------------------------------------------------------------------------
+const clock = new THREE.Clock()
+const frameHooks = []  // per-frame updates added by the thread / blast radius layer
+renderer.setAnimationLoop(() => {
+  const t = clock.getElapsedTime()
+  frameHooks.forEach((f) => f(t))
+  controls.update()
+  renderer.render(scene, camera)
+})
+</script>
+</body>
+</html>
