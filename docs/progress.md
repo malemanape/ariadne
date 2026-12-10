@@ -1,5 +1,25 @@
 # Progress
 
+## Summary (2026-12-10, third run): route prefixes, robustness, 3D view in the app
+
+| Branch | Based on | What |
+|---|---|---|
+| `feat/route-prefixes` | `docs/readme-showcase` | Same-file `APIRouter(prefix=...)` / Blueprint `url_prefix` applied to route paths (checked on the FastAPI template: `GET /items/{id}`) |
+| `feat/indexing-robustness` | `feat/route-prefixes` | Repo files download 8 at a time (microblog: 24 files in ~1 s); graph queries page past Supabase's 1,000-row cap |
+| `feat/graph-3d` | `feat/indexing-robustness` | `GET /repos/{id}/map`; `three` added; `src/three/voxels.ts` + `scene.ts` (keeps, platforms, imports, Ariadne, inside view, yarn, hotspot windows, pulse); `Graph3D.tsx`; 2D / 3D toggle |
+
+### Needs you
+- **Run `npm install` in `frontend/`** once: `three` and `@types/three` were added to package.json and the lockfile only.
+- Then try: index a repo, press **3D**, toggle **Hotspots**, take the tour (Ariadne walks it), click a keep to step inside, "Show what may be affected" from the side panel.
+
+### Checks
+- Backend: 113 tests pass, ruff clean. Frontend: typecheck, oxlint, build pass with `three` installed; the 3D view was driven in a headless browser (city with hotspots, tour walking, inside view, blast radius) with no console errors.
+
+### Known limits (3D)
+- Big repos: every keep is real geometry (no instancing), so hundreds of files will be slow; fine for the small/medium repos v1 targets.
+- Keeps show up to 7 floors; a file with more classes is capped at 7 (the inside view shows all of them).
+- Thread steps light the step's file; walking into the exact room is prototyped in `docs/design/` but not in the app yet.
+
 ## Summary (2026-12-10, second run): graph polish, 5.5 routes, detailed pixel 3D
 
 | Branch | Based on | What |
