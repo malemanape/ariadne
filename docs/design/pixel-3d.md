@@ -4,7 +4,9 @@ Status: exploration. A standalone prototype lives next to this note (`pixel-3d-p
 
 Open `pixel-3d-prototype.html` in a browser (it loads three.js from a CDN, so it needs internet). Drag to orbit, scroll to zoom, hover a tower, press **Play thread**, or click a tower to see its blast radius. It uses sample data, not the API.
 
-| Thread playing | Blast radius of `encoding.py` |
+![Overview](pixel-3d-overview.png)
+
+| Ariadne walking the thread (zoomed in) | Blast radius of `encoding.py` |
 |---|---|
 | ![Thread playing](pixel-3d-thread.png) | ![Blast radius](pixel-3d-blast-radius.png) |
 
@@ -29,11 +31,13 @@ It's an optional **3D view** next to the 2D graph, not a replacement. 2D stays t
 
 | Code | Scene |
 |---|---|
-| Folder | Platform (stone slab) |
-| File | Voxel tower; height = lines of code (1 block per ~40 lines) |
+| Folder | Checkered stone platform with torches at the corners and a name plaque |
+| File | Voxel keep: one floor per ~60 lines, windows on every floor, a door, battlements and a banner |
+| Entry point (`__init__.py`, `main.py`, …) | Keep with a spire instead of battlements: the repo's front door |
+| Recent commits (hotspots) | Lit windows: the more often a file changed lately, the more windows glow cyan |
 | Import | Floor path between towers, drawn as Manhattan (right-angle) steps, pixel-style |
 | Function / class | Later: small blocks on a tower's roof, shown when zoomed in |
-| Thread step | Tower lights up in the thread color; a spark travels along the floor path to the next one |
+| Thread step | Keep turns the thread color; **Ariadne**, a small voxel figure with a ball of red thread, walks the floor path to the next one and the yarn appears behind her |
 | Blast radius | Root tower pulses; affected towers turn amber, fading with hops |
 
 ## Interactions
