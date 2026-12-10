@@ -43,11 +43,12 @@ function hopsByNode(nodes: GraphNode[], impact: Impact) {
   return hops
 }
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact, onClearImpact }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
   impact?: Impact | null  // a blast radius to show instead of the thread
+  onClearImpact?: () => void
 }) {
   const [graph, setGraph] = useState<ReturnType<typeof layout> | null>(null)
   const [error, setError] = useState('')
@@ -136,6 +137,11 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     >
       <Panel position="top-left" className="flex items-center gap-2">
         {toggle}
+        {impact && onClearImpact && (
+          <button className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100" onClick={onClearImpact}>
+            Clear blast radius
+          </button>
+        )}
         {level === 'function' && view.edges.length === 0 && (
           <span className="text-xs text-neutral-500">No call edges stored for this repo yet; re-index it.</span>
         )}
