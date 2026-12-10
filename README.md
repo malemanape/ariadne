@@ -6,6 +6,16 @@ Ariadne helps you understand an unfamiliar codebase in minutes instead of hours.
 
 v1 indexes public **Python** repos.
 
+## A look around
+
+| Blast radius, with reasons | Guided tour |
+|---|---|
+| ![Blast radius of encoding.py with one-line reasons](docs/screenshots/blast-radius.png) | ![Guided tour at stop 4 of 6](docs/screenshots/guided-tour.png) |
+| **Hotspots** | **Routes and their handlers** |
+| ![Files shaded by recent commits](docs/screenshots/hotspots.png) | ![FastAPI / Flask routes leading into their handlers](docs/screenshots/routes.png) |
+
+Screens are from the real UI, rendered with sample data. A pixel-art 3D view is in the works: see [`docs/design/pixel-3d.md`](docs/design/pixel-3d.md).
+
 ## What you can do
 
 - **Explore the graph.** Files and their imports, or functions and their calls (Files / Functions toggle). The graph is laid out left to right.
