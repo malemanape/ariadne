@@ -35,7 +35,18 @@
 <div class="hud" role="region" aria-label="Prototype controls">
   <h1>Ariadne</h1>
   <p>Pixel 3D prototype. Sample data: pallets/itsdangerous. Drag to orbit, scroll to zoom, hover a tower.</p>
-  <label>Pixel size <input id="px" type="range" min="1" max="6" step="1" value="3"> <span id="pxv">3</span></label>
+  <div class="row">
+    <button id="play">Play thread</button>
+    <button id="blast">Blast radius</button>
+    <button id="clear">Clear</button>
+  </div>
+  <p id="status" aria-live="polite">Q: How does URLSafeTimedSerializer.loads verify a token? Press Play, or click a tower to see what may be affected.</p>
+  <div class="legend">
+    <span><i class="sw" style="background: var(--thread)"></i>thread</span>
+    <span><i class="sw" style="background: var(--impact)"></i>may be affected</span>
+    <span><i class="sw" style="background: var(--ink)"></i>changed</span>
+  </div>
+  <label style="margin-top: 10px">Pixel size <input id="px" type="range" min="1" max="6" step="1" value="3"> <span id="pxv">3</span></label>
 </div>
 <div id="tip" hidden></div>
 
@@ -152,7 +163,8 @@ function resize() {
   pxv.textContent = p
   renderer.setPixelRatio(1)
   renderer.setSize(Math.max(1, Math.floor(w / p)), Math.max(1, Math.floor(h / p)), false)
-  Object.assign(camera, { left: -view * aspect, right: view * aspect, top: view, bottom: -view, near: -100, far: 200 })
+  const shift = w > 800 ? 0.25 : 0  // nudge the scene right, clear of the HUD panel
+  Object.assign(camera, { left: -view * aspect * (1 + shift), right: view * aspect * (1 - shift), top: view, bottom: -view, near: -100, far: 200 })
   camera.updateProjectionMatrix()
 }
 px.addEventListener('input', resize)
@@ -185,6 +197,136 @@ renderer.setAnimationLoop(() => {
   frameHooks.forEach((f) => f(t))
   controls.update()
   renderer.render(scene, camera)
+})
+
+// ---- The thread: a sample answer's path, played step by step ---------------------------------------
+const THREAD = ['url_safe.py', 'timed.py', 'serializer.py', 'signer.py', 'encoding.py']
+const status = document.getElementById('status')
+const yarn = new THREE.Group()
+world.add(yarn)
+const spark = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ color: C.ink }))
+spark.visible = false
+world.add(spark)
+let timer = null, sparkPath = null, sparkStart = 0, pulse = null, run = 0  // run: ignore timeouts from a cleared play
+
+function paint(towerColors, pathColor, dim) {
+  for (const [name, t] of towers) t.mesh.material.color.set(towerColors.get(name) ?? (dim ? C.navy : t.base))
+  for (const p of paths) p.line.material.color.set(pathColor(p) ?? (dim ? C.slate : C.sky))
+}
+
+function reset() {
+  run++
+  clearInterval(timer)
+  timer = null
+  yarn.clear()
+  spark.visible = false
+  sparkPath = null
+  pulse?.scale.set(1, 1, 1)
+  pulse = null
+  paint(new Map(), () => null, false)
+}
+
+// Thick, flat yarn along a right-angle floor path, so it stays visible after pixelation.
+function yarnAlong(pts) {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i]
+    if (a.distanceTo(b) < 0.01) continue
+    const seg = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.abs(b.x - a.x) + 0.35, 0.2, Math.abs(b.z - a.z) + 0.35),
+      new THREE.MeshBasicMaterial({ color: C.thread }),
+    )
+    seg.position.copy(a).add(b).multiplyScalar(0.5)
+    yarn.add(seg)
+  }
+}
+
+function showThread(step) {
+  paint(new Map(THREAD.slice(0, step).map((n) => [n, C.thread])), () => null, true)
+  yarn.clear()
+  for (let i = 1; i < step; i++) yarnAlong(floorPath(towers.get(THREAD[i - 1]), towers.get(THREAD[i]), 0.15))
+  status.textContent = `Thread step ${step} of ${THREAD.length}: ${towers.get(THREAD[step - 1]).path}`
+}
+
+function alongPath(pts, u) {
+  const lengths = pts.slice(1).map((p, i) => pts[i].distanceTo(p))
+  let d = u * lengths.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < lengths.length; i++) {
+    if (d <= lengths[i] || i === lengths.length - 1) return pts[i].clone().lerp(pts[i + 1], lengths[i] ? Math.min(1, d / lengths[i]) : 1)
+    d -= lengths[i]
+  }
+  return pts[0].clone()
+}
+
+document.getElementById('play').addEventListener('click', () => {
+  reset()
+  if (reduced) return showThread(THREAD.length)  // no animation: the whole thread at once
+  let step = 1
+  const mine = run
+  showThread(step)
+  timer = setInterval(() => {
+    if (++step > THREAD.length) return clearInterval(timer)
+    sparkPath = floorPath(towers.get(THREAD[step - 2]), towers.get(THREAD[step - 1]), 0.6)
+    sparkStart = clock.getElapsedTime()
+    const s = step
+    setTimeout(() => mine === run && showThread(s), 700)  // the yarn lands once the spark arrives
+  }, 1400)
+})
+
+// ---- Blast radius: walk imports backwards from a tower ---------------------------------------------
+const importers = {}
+for (const [from, tos] of Object.entries(IMPORTS)) for (const to of tos) (importers[to] ??= []).push(from)
+
+function blastFrom(root, maxHops = 3) {
+  const hops = new Map([[root, 0]])
+  const queue = [root]
+  while (queue.length) {
+    const n = queue.shift()
+    if (hops.get(n) === maxHops) continue
+    for (const m of importers[n] ?? []) if (!hops.has(m)) { hops.set(m, hops.get(n) + 1); queue.push(m) }
+  }
+  return hops
+}
+
+function showBlast(root) {
+  reset()
+  const hops = blastFrom(root)
+  const colors = new Map([...hops.keys()].map((n) => [n, n === root ? C.ink : C.impact]))  // the changed file in white
+  paint(colors, (p) => (hops.has(p.from) && hops.has(p.to) ? C.impact : null), true)
+  pulse = reduced ? null : towers.get(root).mesh
+  const n = hops.size - 1
+  status.textContent = n
+    ? `Changing ${towers.get(root).path} may affect ${n} file${n > 1 ? 's' : ''}.`
+    : `Nothing imports ${towers.get(root).path}.`
+}
+
+document.getElementById('blast').addEventListener('click', () => showBlast('encoding.py'))
+document.getElementById('clear').addEventListener('click', () => {
+  reset()
+  status.textContent = 'Cleared. Press Play, or click a tower to see what may be affected.'
+})
+
+// Click (not drag) a tower to show its blast radius.
+let down = null
+renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY] })
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return
+  const r = renderer.domElement.getBoundingClientRect()
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+  ray.setFromCamera(ndc, camera)
+  const hit = ray.intersectObjects(meshes, false)[0]
+  if (hit) showBlast(hit.object.userData.name)
+})
+
+frameHooks.push((t) => {
+  if (sparkPath) {
+    const u = Math.min(1, (t - sparkStart) / 0.7)
+    spark.visible = u < 1
+    spark.position.copy(alongPath(sparkPath, u))
+  }
+  if (pulse) {
+    const s = 1 + 0.12 * Math.abs(Math.sin(t * 4))
+    pulse.scale.set(s, 1, s)
+  }
 })
 </script>
 </body>
