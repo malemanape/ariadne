@@ -7,12 +7,12 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import db, indexer, ratelimit, retrieval, summaries
+from app import db, impact, indexer, ratelimit, retrieval, summaries
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
@@ -149,6 +149,13 @@ def node_summary(repo_id: UUID, node_id: UUID):
     node = _node_or_404(repo_id, node_id)
     with _ai_errors_as_503("Summary"):
         return {"summary": summaries.summarize(node)}
+
+
+@app.get("/repos/{repo_id}/nodes/{node_id}/impact")
+def node_impact(repo_id: UUID, node_id: UUID, hops: int = Query(impact.MAX_HOPS, ge=1, le=5)):
+    """Blast radius: nodes that may be affected if this one changes, from parsed edges only (no LLM)."""
+    node = _node_or_404(repo_id, node_id)
+    return impact.for_node(node["repo_id"], node["id"], hops)
 
 
 @app.get("/repos/{repo_id}/nodes/{node_id}")
