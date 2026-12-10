@@ -105,6 +105,16 @@ def get_nodes(node_ids: list[str]) -> list[dict]:
     )
 
 
+def get_nodes_brief(node_ids: list[str]) -> list[dict]:
+    """Several nodes without code or embedding, in no particular order."""
+    if not node_ids:
+        return []
+    return _send(
+        "GET", "/nodes",
+        params={"id": f"in.({','.join(node_ids)})", "select": "id,kind,name,path,start_line,end_line"},
+    )
+
+
 def edges_touching(node_ids: list[str]) -> list[dict]:
     """All edges (any kind) with either end in node_ids."""
     if not node_ids:

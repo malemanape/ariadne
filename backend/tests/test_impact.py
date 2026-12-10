@@ -40,3 +40,17 @@ def test_stops_at_limit():
 def test_cycles_terminate_and_skip_start():
     cyclic = [edge("x", "y", "imports"), edge("y", "x", "imports")]
     assert [n["id"] for n in impact.blast_radius("x", cyclic)] == ["y"]
+
+
+def test_for_node_adds_node_details(monkeypatch):
+    monkeypatch.setattr(impact.db, "list_edges", lambda repo_id, kind: [e for e in EDGES if e["kind"] == kind])
+    names = {"a.py": "a.py", "g": "g", "b.py": "b.py", "c.py": "c.py"}
+    monkeypatch.setattr(
+        impact.db, "get_nodes_brief",
+        lambda ids: [{"id": i, "kind": "file" if i.endswith(".py") else "function", "name": names[i], "path": "x.py"} for i in ids],
+    )
+    out = impact.for_node("r1", "f", max_hops=2)
+    assert out["node_id"] == "f" and out["max_hops"] == 2 and out["truncated"] is False
+    assert [(n["id"], n["kind"], n["hops"]) for n in out["affected"]] == [
+        ("a.py", "file", 1), ("g", "function", 1), ("b.py", "file", 2),
+    ]

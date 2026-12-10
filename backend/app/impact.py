@@ -8,8 +8,11 @@ Static analysis misses dynamic calls, so this is "may be affected", not "will br
 
 from collections import deque
 
+from app import db
+
 MAX_HOPS = 3
 MAX_AFFECTED = 50  # keeps the graph highlight and any LLM prompt small
+EDGE_KINDS = ("imports", "calls", "contains")
 
 
 def blast_radius(start: str, edges: list[dict], max_hops: int = MAX_HOPS, limit: int = MAX_AFFECTED) -> list[dict]:
@@ -25,7 +28,7 @@ def blast_radius(start: str, edges: list[dict], max_hops: int = MAX_HOPS, limit:
         node, hops = queue.popleft()
         if hops == max_hops:
             continue
-        for other, kind in reached_from.get(node, []):
+        for other, kind in sorted(reached_from.get(node, [])):  # stable order whatever order the DB returns edges in
             if other in seen:
                 continue
             seen.add(other)
@@ -34,3 +37,12 @@ def blast_radius(start: str, edges: list[dict], max_hops: int = MAX_HOPS, limit:
                 break
             queue.append((other, hops + 1))
     return found
+
+
+def for_node(repo_id: str, node_id: str, max_hops: int = MAX_HOPS) -> dict:
+    """Blast radius of one node, each affected node with its kind, name and location."""
+    edges = [e for kind in EDGE_KINDS for e in db.list_edges(repo_id, kind)]
+    found = blast_radius(node_id, edges, max_hops)
+    info = {n["id"]: n for n in db.get_nodes_brief([f["id"] for f in found])}
+    affected = [info[f["id"]] | f for f in found if f["id"] in info]
+    return {"node_id": node_id, "max_hops": max_hops, "affected": affected, "truncated": len(found) == MAX_AFFECTED}
