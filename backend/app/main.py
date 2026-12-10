@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import db, impact, indexer, ratelimit, retrieval, summaries
+from app import db, impact, indexer, ratelimit, retrieval, summaries, tour
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
@@ -26,6 +26,8 @@ ASK_LIMIT = (6, 60)
 # shortcut: answer cache lives in process memory (lost on restart, per worker); a DB table would share it.
 ANSWERS: OrderedDict[tuple[str, str], dict] = OrderedDict()
 MAX_CACHED_ANSWERS = 500
+# shortcut: one tour per repo, kept in process memory like the answer cache.
+TOURS: dict[str, dict] = {}
 
 
 class RepoIn(BaseModel):
@@ -124,6 +126,28 @@ def _ai_errors_as_503(what: str):
     except httpx.TransportError as e:
         log.warning("%s failed: %r", what, e)
         raise HTTPException(503, "Can't reach the AI provider. Try again in a minute.") from None
+
+
+@app.get("/repos/{repo_id}/tour")
+def repo_tour(repo_id: UUID, request: Request):
+    """A guided tour: key files in reading order (from the import graph), each with an LLM blurb. Cached per repo."""
+    repo = _repo_or_404(repo_id)
+    if repo["status"] != "ready":
+        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    if (cached := TOURS.get(repo["id"])) is not None:
+        return cached
+    stops = tour.pick_stops(db.list_nodes(repo["id"], "file"), db.list_edges(repo["id"], "imports"))
+    code = {n["id"]: n for n in db.get_nodes([s["id"] for s in stops])}
+    stops = [s | {"code": code[s["id"]]["code"]} for s in stops if s["id"] in code]
+    ratelimit.check(request, "ask", *ASK_LIMIT)
+    with _ai_errors_as_503("Tour"):
+        text = tour.blurbs(stops)
+    result = {"stops": [
+        {"node_id": s["id"], "file_path": s["path"], "start_line": s["start_line"], "blurb": text.get(s["id"])}
+        for s in stops
+    ]}
+    TOURS[repo["id"]] = result
+    return result
 
 
 @app.get("/repos/{repo_id}/graph")
