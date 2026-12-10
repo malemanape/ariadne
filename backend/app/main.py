@@ -12,7 +12,17 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import db, github, impact, indexer, ratelimit, retrieval, summaries, tour
+from app import (
+    db,
+    github,
+    impact,
+    indexer,
+    ratelimit,
+    repo_map,
+    retrieval,
+    summaries,
+    tour,
+)
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
@@ -165,6 +175,19 @@ def repo_hotspots(repo_id: UUID):
         raise HTTPException(503, "Couldn't read commit history from GitHub; it may be rate-limiting. Try again later.") from None
     HOTSPOTS[repo["id"]] = result
     return result
+
+
+@app.get("/repos/{repo_id}/map")
+def repo_map_view(repo_id: UUID):
+    """Files with their classes and functions, plus imports: what the 3D view builds its city from."""
+    repo = _repo_or_404(repo_id)
+    if repo["status"] != "ready":
+        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    rid = repo["id"]
+    return repo_map.build(
+        db.list_nodes(rid, "file"), db.list_nodes(rid, "class"), db.list_nodes(rid, "function"),
+        db.list_edges(rid, "contains"), db.list_edges(rid, "imports"),
+    )
 
 
 @app.get("/repos/{repo_id}/graph")
