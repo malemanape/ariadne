@@ -104,8 +104,35 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
 - ✅ **5.5 Framework-specific parsing:** tree-sitter rules for common frameworks (FastAPI / Flask routes, Django URLconf → view) that add route nodes and edges, still parse-only.
   **Done when:** a FastAPI repo shows `GET /path` route nodes linked to their handler functions.
 
+## Phase 6 — Every repo gets a city (languages and docs)
+Today only `.py` files are fetched, so a docs-only or skills repo indexes nothing. Same rule as always: structure comes from parsing, never the LLM.
+- **6.1 Plain files:** fetch any text file (extension allow-list, size cap); chunk by size and embed; node kind `file` with its language. No floors, no edges.
+  **Done when:** a markdown-only repo indexes, shows its files, and answers questions about them.
+- **6.2 One spec per language:** refactor `parser.py` so each language is a spec (definitions, calls, imports, resolver). No behaviour change.
+  **Done when:** all Python tests pass unchanged.
+- **6.3 Markdown:** headings become `section` nodes (top level = floors, nested = rooms); `[text](x.md)` links become `links` edges, images `embeds`, backtick mentions of known paths or symbols `mentions`. Chunk by section.
+  **Done when:** a docs repo shows sections and link edges, and answers cite sections.
+- **6.4 Skills:** `SKILL.md` frontmatter becomes a `skill` node (name, description); files in its folder get `uses` edges.
+  **Done when:** a skills repo shows one compound per skill with its description on hover.
+- **6.5 Many languages at once:** classes and functions for every grammar that ships a tags query (tree-sitter-language-pack).
+  **Done when:** a JS repo and a Go repo show their classes and functions.
+- **6.6 Imports, one language at a time:** JS/TS, then Java, Go, Rust, C/C++. Each its own small resolver with tests.
+  **Done when:** each language's sample repo shows correct import edges.
+- **6.7 Other shapes:** config files (`.yaml`, `.json`, `.toml`: top-level keys), notebooks (cells as floors), binaries as sealed markers.
+
+## Phase 7 — The archipelago (3D)
+Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth pixel 3D".
+- **7.1 Smooth pixel style:** the pixel pass (palette, Bayer dither, depth outlines; pixel size 2; screen scaling), smooth builders replace `voxels.ts`, a pixel-size control (1–4).
+- **7.2 Moods per mode:** golden hour (map, tour, thread), night (hotspots), dusk (blast radius).
+- **7.3 Islands:** folders are islands; subfolders are islands up to 2 levels deep, deeper ones are walled districts; single-child folder chains collapse into one island (`src/main/java/com/acme`); the front-door file (`__init__.py`, `index.js`, `README.md`) is the island's centre; zoomed out, islands become labelled shapes.
+- **7.4 Bridges and roads:** imports within a folder are roads; imports across folders are bridges, sturdier with more imports (rope 1, wood 2–9, stone 10+).
+- **7.5 Building types:** keep (code), library (docs), library with banner (skill), workshop (config), house (other text), crate (binary), ferry dock (submodule).
+- **7.6 Interiors:** keep (floors = classes, rooms = functions, desks); library (floors = headings, alcoves = sections, links as doorways).
+- **7.7 Characters:** Ariadne (shrinking yarn ball, lantern, reactions), the Minotaur (blast origin, double axe), Daedalus (builds the city while indexing), critters (birds, fireflies).
+- **7.8 Motion:** flow beads along the thread (caller to callee), arrival pulse, blast ring wave, hotspots that breathe; reduced motion turns all of it into steady highlights.
+
 ## Later
-Hover-to-focus, search, 2D/3D toggle, more languages.
+Hover-to-focus, search.
 
 ## Cost rules
 1. LLM and embeddings are swappable (one function each)
