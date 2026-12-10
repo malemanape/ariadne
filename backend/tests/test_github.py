@@ -129,3 +129,25 @@ def test_recent_changes_counts_commits_per_file(fake_github):
 def test_recent_changes_respects_the_commit_cap(fake_github):
     out = github.recent_changes("octo", "hello", max_commits=1)
     assert out["commits"] == 1 and out["files"] == {"pkg/core.py": 1, "README.md": 1}
+
+
+def test_fetch_repo_downloads_in_parallel_and_keeps_paths_matched(fake_github, monkeypatch):
+    import threading
+    import time
+
+    active, peak, lock = [0], [0], threading.Lock()
+    real = github.download_file
+
+    def slow_download(owner, repo, branch, path):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.05)
+        with lock:
+            active[0] -= 1
+        return real(owner, repo, branch, path)
+
+    monkeypatch.setattr(github, "download_file", slow_download)
+    _, files = github.fetch_repo("https://github.com/octo/hello")
+    assert peak[0] > 1  # more than one download at a time
+    assert all(src == f"# /octo/hello/dev/{path}" for path, src in files.items())
