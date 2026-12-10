@@ -1,0 +1,36 @@
+"""Blast radius: what *may* be affected if a node changes or breaks.
+
+Built only from parsed edges, never by the LLM: walk them backwards from the node.
+If A imports or calls B, a change to B may reach A. If a file or class contains B,
+the container is reached too, so on the next hop so are the files that import it.
+Static analysis misses dynamic calls, so this is "may be affected", not "will break".
+"""
+
+from collections import deque
+
+MAX_HOPS = 3
+MAX_AFFECTED = 50  # keeps the graph highlight and any LLM prompt small
+
+
+def blast_radius(start: str, edges: list[dict], max_hops: int = MAX_HOPS, limit: int = MAX_AFFECTED) -> list[dict]:
+    """Nodes reached from `start` against edge direction, closest first: [{id, hops, via, from}]."""
+    reached_from: dict[str, list[tuple[str, str]]] = {}
+    for e in edges:  # every kind points from the dependent (or container) to what it depends on
+        reached_from.setdefault(e["target_id"], []).append((e["source_id"], e["kind"]))
+
+    seen = {start}
+    found: list[dict] = []
+    queue = deque([(start, 0)])
+    while queue and len(found) < limit:
+        node, hops = queue.popleft()
+        if hops == max_hops:
+            continue
+        for other, kind in reached_from.get(node, []):
+            if other in seen:
+                continue
+            seen.add(other)
+            found.append({"id": other, "hops": hops + 1, "via": kind, "from": node})
+            if len(found) == limit:
+                break
+            queue.append((other, hops + 1))
+    return found
