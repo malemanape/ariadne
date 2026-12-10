@@ -12,6 +12,7 @@ v1 indexes public **Python** repos.
 - **Open any node.** The side panel shows its path and lines, the code, a short AI summary (made the first time you open it, then cached), and what it imports / is imported by (or calls / is called by).
 - **See what a change may break.** In the side panel, "Show what may be affected" walks imports, calls and containment backwards from a node and highlights the blast radius on the graph in its own color; "Explain why" adds a one-line reason for the nearest ones (one LLM call). It says *may*: static analysis misses dynamic calls.
 - **Take the tour.** "Take the tour" walks you through a repo's key files in reading order (entry points first, then the most-imported files, following imports), one stop at a time with a short blurb each. Stops come from the parsed graph; the blurbs are one LLM call, cached per repo.
+- **Spot the hotspots.** The Hotspots toggle shades files by how many of the latest 30 commits changed them (read from the GitHub API once per repo), so you see where work and risk concentrate.
 - **Ask how something works.** The answer cites its steps as `[1]`, `[2]`, …; the same numbers appear on the graph, the path between them is drawn in the accent color, and everything else dims.
 - **Watch indexing happen.** Fetching → Parsing → Embedding (n/total) → Ready, streamed live.
 
@@ -41,6 +42,7 @@ Browser (React + React Flow + dagre)                                    │
   ├─ GET  /repos/{id}/nodes/{node}  (+ /summary, lazy LLM, cached) ◀────┤
   ├─ GET  /repos/{id}/nodes/{node}/impact  blast radius (+ ?explain) ◀──┤
   ├─ GET  /repos/{id}/tour   guided tour stops + blurbs (cached) ◀───────┤
+  ├─ GET  /repos/{id}/hotspots  changes per file, latest commits (GitHub)
   └─ POST /repos/{id}/ask   embed question → top-k by similarity
                             → + 1 hop through edges → ask_llm() → cited steps = the thread
 ```

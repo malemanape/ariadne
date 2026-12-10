@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** 5.4 — Git hotspots (5.1 animate the thread, 5.2 blast radius and 5.3 guided tour are done). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
+**Current task:** 5.5 — Framework-specific parsing (5.1–5.4 are done; a pixel-art 3D view is being explored in `docs/design/`). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
 
 ## Workflow
 

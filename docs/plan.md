@@ -99,7 +99,7 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
   **Done when:** selecting `want_bytes` in itsdangerous highlights its callers and their importers, each with a one-line reason.
 - ✅ **5.3 Guided tour:** an ordered walk through a repo's key nodes (entry points, then the most-connected files), with an LLM-written blurb per stop; reuses the thread UI.
   **Done when:** a fresh repo offers "Take the tour" and walks 5–8 stops with next / back.
-- **5.4 Git hotspots:** color nodes by recent change frequency (commits per file from the GitHub API) to show where work and risk concentrate.
+- ✅ **5.4 Git hotspots:** color nodes by recent change frequency (commits per file from the GitHub API) to show where work and risk concentrate.
   **Done when:** a hotspot toggle shades files by commit count over a recent window, with a legend.
 - **5.5 Framework-specific parsing:** tree-sitter rules for common frameworks (FastAPI / Flask routes, Django URLconf → view) that add route nodes and edges, still parse-only.
   **Done when:** a FastAPI repo shows `GET /path` route nodes linked to their handler functions.

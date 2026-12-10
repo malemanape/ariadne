@@ -1,5 +1,28 @@
 # Progress
 
+## Summary (2026-12-10): 5.2 → 5.4, plus a pixel 3D design exploration
+
+Built while the user was away, as small conventional commits on three stacked branches plus one design branch. Nothing is pushed.
+
+| Branch | Based on | What |
+|---|---|---|
+| `feat/blast-radius` | `main` | 5.2: `impact.py` (edges walked backwards, max 3 hops / 50 nodes), `GET /nodes/{id}/impact` (+ `?explain=true`, one LLM call, rate-limited like /ask), amber highlight on the graph, side-panel section with "Explain why" |
+| `feat/guided-tour` | `feat/blast-radius` | 5.3: `tour.py` (entry points, then most-imported files, in import order; skips docs/setup), `GET /tour` (one LLM call for blurbs, cached in memory), tour card driving the graph like a thread |
+| `feat/git-hotspots` | `feat/guided-tour` | 5.4: `github.recent_changes` (latest 30 commits, ~31 GitHub API calls, cached in memory), `GET /hotspots`, Hotspots toggle with a violet ramp and legend |
+| `design/pixel-3d` | `main` | Design note + standalone three.js prototype + screenshots in `docs/design/` (not wired into the app) |
+
+### Checks
+- Backend: 103 tests pass, `ruff check` clean.
+- Frontend: typecheck, oxlint and `vite build` pass.
+- UI: the built app was driven in a headless browser against sample API data (itsdangerous-shaped): hotspots shading, blast radius + explanations, and the tour all render with no console errors.
+- Live: blast radius on the real itsdangerous source (parsed offline) reaches 35 nodes from `want_bytes`; tour picks `__init__ → exc → encoding → serializer → signer → timed`; hotspots read real commits from GitHub. Supabase and Gemini were not reachable from the build machine, so nothing was checked end to end against your database.
+
+### Known limits
+- Tours and hotspots are cached in process memory (lost on restart), like the answer cache.
+- Hotspots count the latest 30 commits, not a date window: quiet repos still show something, but "recent" may mean months.
+- The blast radius root node can sit behind the side panel; the highlight is still there when you close the panel.
+- Graph edges attach at the top/bottom of nodes even though the layout runs left to right (pre-existing).
+
 ## Summary (2026-12-07): tasks 2.3 → 4d
 
 **Status:** every task in the run is built, its checks pass, and each one is in its own open PR: 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4a (summaries), 4b (examples), 4c (rate limits + cache) and 4d (README). No test kept failing, and Gemini sent no 429s or 503s during live checks. **Nothing is merged.** Two features need a migration before they work fully, and none of the UI has been looked at in a browser yet (see "What needs you").
