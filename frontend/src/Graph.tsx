@@ -38,6 +38,17 @@ const onNode = (s: ThreadStep, n: GraphNode) => s.node_id === n.id || (n.kind ==
 
 export type Level = 'file' | 'function'
 
+// "GET /users" -> a method chip and the path, so routes stand out among functions.
+export function RouteLabel({ name }: { name: string }) {
+  const [method, ...path] = name.split(' ')
+  return (
+    <>
+      <span className="mr-1 rounded bg-neutral-800 px-1 font-mono text-[0.7em] font-semibold text-white">{method}</span>
+      <span className="font-mono">{path.join(' ')}</span>
+    </>
+  )
+}
+
 type Place = { id: string; path: string }
 export type Impact = { root: Place; affected: (Place & { hops: number })[] }
 
@@ -90,7 +101,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     const nodes: Node[] = graph.nodes.map((n) => {
       const steps = shown.flatMap((s, i) => (onNode(s, n) ? [i + 1] : []))
       const hop = blast?.get(n.id)
-      const label = n.kind === 'file' ? n.path : n.name
+      const label = n.kind === 'file' ? n.path : n.kind === 'route' ? <RouteLabel name={n.name} /> : n.name
       const badge = steps.length ? steps.join('·') : hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
       const color = steps.length ? THREAD : hop !== undefined ? IMPACT : null
       const shade = changes ? heatColor(changes[n.path], busiest) : undefined

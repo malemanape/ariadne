@@ -6,7 +6,7 @@ type Affected = { id: string; kind: string; name: string; path: string; hops: nu
 type ImpactResult = { node_id: string; max_hops: number; affected: Affected[]; truncated: boolean }
 
 // "via" is how the affected place links to the one before it, read from its side.
-const VIA: Record<string, string> = { calls: 'calls it', imports: 'imports it', contains: 'contains it' }
+const VIA: Record<string, string> = { calls: 'calls it', imports: 'imports it', contains: 'contains it', handles: 'is served by it' }
 const BTN = 'rounded border border-neutral-300 px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-40'
 
 // What may be affected if this node changes: parsed edges walked backwards (no LLM), with optional
