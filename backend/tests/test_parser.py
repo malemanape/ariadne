@@ -119,3 +119,50 @@ def test_route_decorators_are_recorded_on_their_functions():
         "not_a_route": [],
         "Views.remove": [("DELETE", "/items/{i}")],
     }
+
+
+PREFIXED = """
+from fastapi import APIRouter
+from flask import Blueprint
+import fastapi
+
+items = APIRouter(prefix="/items", tags=["items"])
+auth = Blueprint("auth", __name__, url_prefix="/auth/")
+plain = fastapi.APIRouter()
+
+
+@items.get("/{item_id}")
+def read_item(item_id): ...
+
+
+@items.post("")
+def create_item(): ...
+
+
+@auth.route("/login", methods=["POST"])
+def login(): ...
+
+
+@auth.route("/")
+def auth_home(): ...
+
+
+@plain.get("/health")
+def health(): ...
+
+
+@other.get("/x")
+def unknown_router(): ...
+"""
+
+
+def test_router_prefixes_are_applied_like_each_framework_does():
+    routes = {n.name: n.routes for n in parse_file("api.py", PREFIXED) if n.kind == "function"}
+    assert routes == {
+        "read_item": [("GET", "/items/{item_id}")],
+        "create_item": [("POST", "/items")],  # FastAPI: prefix + "" is the prefix itself
+        "login": [("POST", "/auth/login")],  # Flask: joins with exactly one slash
+        "auth_home": [("GET", "/auth/")],
+        "health": [("GET", "/health")],  # no prefix
+        "unknown_router": [("GET", "/x")],  # router defined elsewhere: path as written
+    }

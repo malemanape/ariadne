@@ -31,10 +31,10 @@ def parse_file(path: str, source: str) -> list[Node]:
     data = source.encode()
     root = _parser.parse(data).root_node
     file_node = Node("file", path, path, 1, max(1, len(source.splitlines())), source, _imports(root))
-    return [file_node, *_definitions(root, path, data, prefix="")]
+    return [file_node, *_definitions(root, path, data, prefix="", routers=_routers(root))]
 
 
-def _definitions(block, path: str, data: bytes, prefix: str):
+def _definitions(block, path: str, data: bytes, prefix: str, routers: dict[str, tuple[str, str]]):
     # shortcut: only module-level and class-body defs; ones nested in functions/if/try are skipped, add when edges need them.
     for child in block.children:
         d = child.child_by_field_name("definition") if child.type == "decorated_definition" else child
@@ -47,15 +47,47 @@ def _definitions(block, path: str, data: bytes, prefix: str):
             child.start_point.row + 1, child.end_point.row + 1,
             data[child.start_byte : child.end_byte].decode(errors="replace"),
             calls=_calls(d.child_by_field_name("body")) if kind == "function" else [],
-            routes=_routes(child) if kind == "function" and child is not d else [],
+            routes=_routes(child, routers) if kind == "function" and child is not d else [],
         )
         if kind == "class":
-            yield from _definitions(d.child_by_field_name("body"), path, data, prefix=name + ".")
+            yield from _definitions(d.child_by_field_name("body"), path, data, prefix=name + ".", routers=routers)
 
 
-def _routes(decorated) -> list[tuple[str, str]]:
-    """(METHOD, path) for each FastAPI / Flask-style route decorator: `@<any>.get("/x")`, `@<any>.route("/x", methods=[...])`."""
-    # shortcut: router prefixes (APIRouter(prefix=...), Blueprint url_prefix) aren't applied; paths are as written.
+def _routers(root) -> dict[str, tuple[str, str]]:
+    """Module-level `name = APIRouter(prefix="/x")` / `name = Blueprint(..., url_prefix="/x")` -> {name: (kind, prefix)}."""
+    # shortcut: same-file only; prefixes added elsewhere (app.include_router(r, prefix=...), register_blueprint) aren't seen.
+    out = {}
+    for stmt in root.children:
+        # Grammar versions differ: an assignment may sit directly under the module or in an expression_statement.
+        a = stmt.named_children[0] if stmt.type == "expression_statement" and stmt.named_children else stmt
+        if a is None or a.type != "assignment" or a.child_by_field_name("left").type != "identifier":
+            continue
+        call = a.child_by_field_name("right")
+        if call is None or call.type != "call":
+            continue
+        kind = call.child_by_field_name("function").text.decode().rpartition(".")[2]
+        key = {"APIRouter": "prefix", "Blueprint": "url_prefix"}.get(kind)
+        for kw in call.child_by_field_name("arguments").named_children if key else []:
+            if kw.type == "keyword_argument" and kw.child_by_field_name("name").text.decode() == key:
+                value = _literal(kw.child_by_field_name("value"))
+                if isinstance(value, str):
+                    out[a.child_by_field_name("left").text.decode()] = (kind, value)
+    return out
+
+
+def _join(router: tuple[str, str] | None, path: str) -> str:
+    """Router prefix + decorator path, the way each framework joins them."""
+    if not router or not router[1]:
+        return path
+    kind, prefix = router
+    if kind == "Blueprint":  # Flask: "/".join((url_prefix.rstrip("/"), rule.lstrip("/")))
+        return prefix.rstrip("/") + "/" + path.lstrip("/")
+    return prefix + path  # FastAPI: plain concatenation
+
+
+def _routes(decorated, routers: dict[str, tuple[str, str]] | None = None) -> list[tuple[str, str]]:
+    """(METHOD, path) for each FastAPI / Flask-style route decorator: `@<any>.get("/x")`, `@<any>.route("/x", methods=[...])`,
+    with a same-file router's prefix applied."""
     out = []
     for dec in decorated.children:
         call = next((c for c in dec.children if c.type == "call"), None) if dec.type == "decorator" else None
@@ -66,8 +98,11 @@ def _routes(decorated) -> list[tuple[str, str]]:
         args = call.child_by_field_name("arguments").named_children
         first = next((a for a in args if a.type not in ("keyword_argument", "comment")), None)
         path = _literal(first) if first is not None and first.type == "string" else None
-        if not isinstance(path, str) or not path.startswith("/"):
+        router = (routers or {}).get(f.child_by_field_name("object").text.decode())
+        # A prefixed router may use "" for its root ("/items" + "" -> "/items").
+        if not isinstance(path, str) or not (path.startswith("/") or (path == "" and router and router[1])):
             continue
+        path = _join(router, path)
         if verb in HTTP_VERBS:
             out.append((verb.upper(), path))
         elif verb in ROUTE_VERBS:
