@@ -11,6 +11,7 @@ export type ThreadStep = { node_id: string; file_path: string }
 const W = 180
 const H = 36
 const THREAD = 'var(--color-thread)'
+const IMPACT = 'var(--color-impact)'
 
 function layout(nodes: GraphNode[], edges: GraphEdge[]) {
   const g = new dagre.graphlib.Graph()
@@ -27,50 +28,73 @@ const onNode = (s: ThreadStep, n: GraphNode) => s.node_id === n.id || (n.kind ==
 
 export type Level = 'file' | 'function'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step }: {
+type Place = { id: string; path: string }
+export type Impact = { root: Place; affected: (Place & { hops: number })[] }
+
+// Nearest hop per graph node (0 = the changed node). Like the thread, an affected function lands on its file
+// when the graph shows files only.
+function hopsByNode(nodes: GraphNode[], impact: Impact) {
+  const at = (n: GraphNode, p: Place) => p.id === n.id || (n.kind === 'file' && p.path === n.path)
+  const hops = new Map<string, number>()
+  for (const n of nodes) {
+    const near = at(n, impact.root) ? 0 : Math.min(...impact.affected.filter((a) => at(n, a)).map((a) => a.hops))
+    if (Number.isFinite(near)) hops.set(n.id, near)
+  }
+  return hops
+}
+
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
+  impact?: Impact | null  // a blast radius to show instead of the thread
 }) {
   const [graph, setGraph] = useState<ReturnType<typeof layout> | null>(null)
   const [error, setError] = useState('')
 
   const view = useMemo(() => {
     if (!graph) return null
-    const active = thread.length > 0
-    const lit = step === undefined ? thread : thread.slice(0, step)
+    // A blast radius takes over the graph while shown; otherwise the thread (if any) does.
+    const blast = impact ? hopsByNode(graph.nodes, impact) : null
+    const active = blast !== null || thread.length > 0
+    const lit = blast || step === undefined ? thread : thread.slice(0, step)
+    const shown = blast ? [] : lit
     // Graph node each step lands on, so consecutive steps can light up the edge between them.
-    const path = lit.map((s) => graph.nodes.find((n) => onNode(s, n))?.id)
+    const path = shown.map((s) => graph.nodes.find((n) => onNode(s, n))?.id)
     const hops = new Set(path.slice(1).map((t, i) => `${path[i]}->${t}`))
     const nodes: Node[] = graph.nodes.map((n) => {
-      const steps = lit.flatMap((s, i) => (onNode(s, n) ? [i + 1] : []))
+      const steps = shown.flatMap((s, i) => (onNode(s, n) ? [i + 1] : []))
+      const hop = blast?.get(n.id)
       const label = n.kind === 'file' ? n.path : n.name
+      const badge = steps.length ? steps.join('·') : hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
+      const color = steps.length ? THREAD : hop !== undefined ? IMPACT : null
       return {
         id: n.id,
         position: { x: n.x, y: n.y },
         selected: n.id === selectedId,
         data: {
-          label: steps.length ? (
-            <><span className="mr-1 rounded-full bg-thread px-1.5 font-semibold text-white">{steps.join('·')}</span>{label}</>
+          label: badge ? (
+            <><span className="mr-1 rounded-full px-1.5 font-semibold text-white" style={{ background: color ?? undefined }}>{badge}</span>{label}</>
           ) : label,
         },
-        style: { width: W, ...(steps.length ? { borderColor: THREAD, borderWidth: 2 } : active ? { opacity: 0.3 } : {}) },
+        style: { width: W, ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : active ? { opacity: 0.3 } : {}) },
       }
     })
     const edges: Edge[] = graph.edges.map((e) => {
-      const on = hops.has(`${e.source_id}->${e.target_id}`) || hops.has(`${e.target_id}->${e.source_id}`)
-      const color = on ? THREAD : undefined
+      const onThread = hops.has(`${e.source_id}->${e.target_id}`) || hops.has(`${e.target_id}->${e.source_id}`)
+      const onBlast = blast !== null && blast.has(e.source_id) && blast.has(e.target_id)
+      const color = onThread ? THREAD : onBlast ? IMPACT : undefined
       return {
         id: `${e.source_id}->${e.target_id}`,
         source: e.source_id,
         target: e.target_id,
         markerEnd: { type: MarkerType.ArrowClosed, color },
-        style: on ? { stroke: THREAD, strokeWidth: 2 } : active ? { opacity: 0.15 } : undefined,
-        zIndex: on ? 1 : 0,
+        style: color ? { stroke: color, strokeWidth: 2 } : active ? { opacity: 0.15 } : undefined,
+        zIndex: color ? 1 : 0,
       }
     })
     return { nodes, edges }
-  }, [graph, thread, step, selectedId])
+  }, [graph, thread, step, impact, selectedId])
 
   useEffect(() => {
     api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph?level=${level}`).then(

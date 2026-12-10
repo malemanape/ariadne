@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
-/* The one accent color: reserved for "the thread" (an answer's highlighted path). Everything else is neutral gray. */
+/* Two accents, each with one job: "the thread" (an answer's highlighted path) and a blast radius ("may be affected").
+   Everything else is neutral gray. */
 @theme {
   --color-thread: oklch(0.58 0.2 32);
+  --color-impact: oklch(0.7 0.16 70);
 }
