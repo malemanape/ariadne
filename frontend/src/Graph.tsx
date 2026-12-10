@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Background, Controls, MarkerType, Panel, ReactFlow, type Edge, type Node } from '@xyflow/react'
+import { Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
+import { useReducedMotion } from './useReducedMotion'
 
 type GraphNode = { id: string; kind: string; name: string; path: string }
 type GraphEdge = { source_id: string; target_id: string }
@@ -64,6 +65,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const [heatOn, setHeatOn] = useState(false)
   const [heat, setHeat] = useState<Hotspots | null>(null)
   const [heatError, setHeatError] = useState('')
+  const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
+  const reduced = useReducedMotion()
 
   function toggleHeat() {
     setHeatOn(!heatOn)
@@ -94,11 +97,18 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       return {
         id: n.id,
         position: { x: n.x, y: n.y },
+        // The layout runs left to right, so edges leave from the right side and arrive on the left.
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
         selected: n.id === selectedId,
         data: {
-          label: badge ? (
-            <><span className="mr-1 rounded-full px-1.5 font-semibold text-white" style={{ background: color ?? undefined }}>{badge}</span>{label}</>
-          ) : label,
+          label: (
+            <>
+              {badge && <span className="mr-1 rounded-full px-1.5 font-semibold text-white" style={{ background: color ?? undefined }}>{badge}</span>}
+              {label}
+              {shade && <span className="sr-only">, changed in {changes?.[n.path]} of the latest {heat?.commits} commits</span>}
+            </>
+          ),
         },
         style: {
           width: W,
@@ -120,8 +130,21 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         zIndex: color ? 1 : 0,
       }
     })
-    return { nodes, edges }
+    // What to bring into view: the whole blast radius, or the thread / tour step being played.
+    const focus = blast ? [...blast.keys()] : step !== undefined ? path.slice(-1).filter((id): id is string => !!id) : []
+    return { nodes, edges, focus }
   }, [graph, thread, step, impact, heatOn, heat, selectedId])
+
+  const focusKey = view?.focus.join(',') ?? ''
+  useEffect(() => {
+    if (!flow || !focusKey || !graph) return
+    const ids = focusKey.split(',')
+    const duration = reduced ? 0 : 400
+    const one = ids.length === 1 && graph.nodes.find((n) => n.id === ids[0])
+    // One step: pan to it at the current zoom. A blast radius: fit all of it.
+    if (one) flow.setCenter(one.x + W / 2, one.y + H / 2, { zoom: flow.getZoom(), duration })
+    else flow.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.3, maxZoom: 1, duration })
+  }, [flow, focusKey, graph, reduced])
 
   useEffect(() => {
     api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph?level=${level}`).then(
@@ -159,6 +182,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       nodesDraggable={false}
       nodesConnectable={false}
       onNodeClick={(_, n) => onSelect(n.id)}
+      onInit={setFlow}
       fitView
     >
       <Panel position="top-left" className="flex flex-wrap items-center gap-2">
