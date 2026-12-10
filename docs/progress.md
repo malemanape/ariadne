@@ -14,7 +14,7 @@
 
 ### Needs you
 - Run `backend/migrations/004_routes.sql` in Supabase, then re-index a repo (delete its `repos` row) to get routes.
-- Router prefixes (`APIRouter(prefix=...)`, Blueprint `url_prefix`) are not applied: paths show as written on the decorator.
+- Router prefixes are applied when the router is created in the same file (`feat/route-prefixes`); prefixes added elsewhere (`app.include_router(r, prefix=...)`, `register_blueprint(bp, url_prefix=...)`) are not.
 
 ## Summary (2026-12-10): 5.2 → 5.4, plus a pixel 3D design exploration
 
