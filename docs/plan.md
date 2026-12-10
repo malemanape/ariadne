@@ -127,7 +127,10 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 - **7.3 Islands:** folders are islands; subfolders are islands up to 2 levels deep, deeper ones are walled districts; single-child folder chains collapse into one island (`src/main/java/com/acme`); the front-door file (`__init__.py`, `index.js`, `README.md`) is the island's centre; zoomed out, islands become labelled shapes.
 - **7.4 Bridges and roads:** imports within a folder are roads; imports across folders are bridges, sturdier with more imports (rope 1, wood 2–9, stone 10+).
 - **7.5 Building types:** keep (code), library (docs), library with banner (skill), workshop (config), house (other text), crate (binary), ferry dock (submodule).
-- **7.6 Interiors:** keep (floors = classes, rooms = functions, desks); library (floors = headings, alcoves = sections, links as doorways).
+- **7.6 Interiors:** cutaways that show structure, not just decoration. Each interior has a key that says what every detail means.
+  - Keep (code): floors = classes, desks = functions; gold staircases = inheritance (parent floor to child floor); white strings between desks = calls; curtains = private functions (`_name`); a banner and rug in each class's colour; windows show the current mood's sky.
+  - Library (docs): floors = headings, tables = sections, doorways = links; locked chests = code blocks; framed paintings = embedded images; banners, rugs and windows as in keeps.
+  **Done when:** inside `signer.py`, the stairs from `SigningAlgorithm` to `NoneAlgorithm` and `HMACAlgorithm` and the call strings from `Signer.unsign` are visible and named in the key.
 - **7.7 Characters:** Ariadne (shrinking yarn ball, lantern, reactions), the Minotaur (blast origin, double axe), Daedalus (builds the city while indexing), critters (birds, fireflies).
 - **7.8 Motion:** flow beads along the thread (caller to callee), arrival pulse, blast ring wave, hotspots that breathe; reduced motion turns all of it into steady highlights.
 
