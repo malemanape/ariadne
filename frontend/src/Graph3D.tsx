@@ -82,7 +82,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect }
       <div ref={box} className="h-full w-full" aria-label="3D view of the repo: each file is a building, each folder a platform" role="img" />
       {!map && <p className="absolute inset-0 grid place-items-center text-sm text-neutral-300">{error || 'Building the city…'}</p>}
       {inside && (
-        <div className="absolute right-2 top-2 max-w-64 border-2 border-neutral-100 bg-[#29366f] p-2 font-mono text-xs text-neutral-100 shadow-[3px_3px_0_#000]">
+        <div className="absolute bottom-2 right-2 max-w-64 border-2 border-neutral-100 bg-[#29366f] p-2 font-mono text-xs text-neutral-100 shadow-[3px_3px_0_#000]">
           <p className="mb-1 break-all">Inside {inside.path}</p>
           <p className="mb-2 text-[#94b0c2]">Floors are classes, rooms are functions. Click a desk to open it.</p>
           <button className="border-2 border-neutral-100 bg-[#1a1c2c] px-2 py-0.5 hover:bg-[#333c57]" onClick={() => city?.exit()}>

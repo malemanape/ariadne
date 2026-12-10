@@ -166,7 +166,7 @@ export function buildInterior(sections: Section[]) {
     g.add(block(width + 0.3, 0.14, ROOM_D + 0.3, toon(C.stone), 0, y, 0, true))  // floor
     g.add(block(width + 0.3, 1.15, 0.12, toon(C.slate), 0, y + 0.64, -ROOM_D / 2 - 0.12))  // back wall
     g.add(block(0.12, 1.15, ROOM_D + 0.3, toon(C.slate), -width / 2 - 0.12, y + 0.64, 0))  // side wall
-    const sign = plaque(s.class ? `class ${s.class.name}` : 'top-level functions', 24, 70, s.class ? C.wine : C.teal)
+    const sign = plaque(s.class ? `class ${s.class.name}` : 'top-level functions', 24, 120, s.class ? C.wine : C.teal)
     sign.position.set(-width / 2 - 0.3, y + 1.0, ROOM_D / 2 + 0.2)
     sign.center.set(1, 0.5)
     g.add(sign)

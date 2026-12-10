@@ -98,8 +98,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
 
   const ariadne = buildAriadne()
   world.add(ariadne.group)
-  const first = placed.values().next().value
-  if (first) ariadne.group.position.set(first.x, 0, first.z + 1.3)
+  const start = [...placed.values()].find((p) => entries.has(p.file.id)) ?? placed.values().next().value  // by the front door
+  if (start) ariadne.group.position.set(start.x, 0, start.z + 1.3)
 
   const box = new THREE.Box3().setFromObject(world)
   world.position.sub(box.getCenter(new THREE.Vector3()).setY(0))
@@ -200,7 +200,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     inside = { id, group: room.group, desks: room.desks }
     fade(true)
     const center = new THREE.Vector3(p.x, 0.3 + room.height / 2, p.z).add(world.position)
-    aim(center, Math.min(2.4, 14 / Math.max(4, room.height)) * (16 / Math.max(16, span)), ROOM_VIEW)
+    aim(center, Math.min(1.6, 10 / Math.max(4, room.height)) * (16 / Math.max(16, span)), ROOM_VIEW)
     opts.onInside?.(id)
   }
 
