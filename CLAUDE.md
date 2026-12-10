@@ -73,4 +73,5 @@ cd backend; uv run pytest tests/test_parser.py::test_name     # single test
 # Frontend
 cd frontend; npm install
 cd frontend; npm run dev                                      # http://localhost:5173
+cd frontend; npm test                                         # component tests (Vitest + Testing Library)
 ```
