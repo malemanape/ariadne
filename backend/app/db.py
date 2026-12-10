@@ -12,6 +12,8 @@ _headers = {"apikey": _key} | ({"Authorization": f"Bearer {_key}"} if _key.start
 _client = httpx.Client(base_url=f"{settings.supabase_url.rstrip('/')}/rest/v1", headers=_headers, timeout=30)
 
 _RETURN = {"Prefer": "return=representation"}
+# Node fields the parser fills that only become edges, never columns.
+NOT_STORED = {"calls", "routes", "handler"}
 
 
 def _send(method: str, path: str, **kwargs):
@@ -52,7 +54,7 @@ def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]])
     # Ids made here, so we never rely on the order Supabase returns rows in.
     ids = [str(uuid4()) for _ in nodes]
     rows = [
-        {k: v for k, v in asdict(n).items() if k != "calls"} | {"id": i, "repo_id": repo_id, "embedding": e}
+        {k: v for k, v in asdict(n).items() if k not in NOT_STORED} | {"id": i, "repo_id": repo_id, "embedding": e}
         for i, n, e in zip(ids, nodes, embeddings)
     ]
     r = _client.post("/nodes", json=rows)

@@ -1,9 +1,12 @@
+import ast
 from dataclasses import dataclass, field
 from typing import Literal
 
 from tree_sitter_language_pack import get_parser
 
 _parser = get_parser("python")
+HTTP_VERBS = {"get", "post", "put", "patch", "delete", "head", "options"}  # @app.get("/x"), @router.post("/x")
+ROUTE_VERBS = {"route", "api_route"}  # @app.route("/x", methods=[...]) (Flask), @router.api_route(...) (FastAPI)
 
 
 @dataclass
@@ -18,6 +21,8 @@ class Node:
     # Function nodes only: callees as written, reduced to "f", "self.f" / "cls.f", or "x.f" for any other x.f(...).
     # Not stored on the node row; only turned into `calls` edges.
     calls: list[str] = field(default_factory=list)
+    # Function nodes only: web routes its decorators register, as (method, path). Also not stored on the row.
+    routes: list[tuple[str, str]] = field(default_factory=list)
 
 
 def parse_file(path: str, source: str) -> list[Node]:
@@ -41,9 +46,46 @@ def _definitions(block, path: str, data: bytes, prefix: str):
             child.start_point.row + 1, child.end_point.row + 1,
             data[child.start_byte : child.end_byte].decode(errors="replace"),
             calls=_calls(d.child_by_field_name("body")) if kind == "function" else [],
+            routes=_routes(child) if kind == "function" and child is not d else [],
         )
         if kind == "class":
             yield from _definitions(d.child_by_field_name("body"), path, data, prefix=name + ".")
+
+
+def _routes(decorated) -> list[tuple[str, str]]:
+    """(METHOD, path) for each FastAPI / Flask-style route decorator: `@<any>.get("/x")`, `@<any>.route("/x", methods=[...])`."""
+    # shortcut: router prefixes (APIRouter(prefix=...), Blueprint url_prefix) aren't applied; paths are as written.
+    out = []
+    for dec in decorated.children:
+        call = next((c for c in dec.children if c.type == "call"), None) if dec.type == "decorator" else None
+        f = call.child_by_field_name("function") if call else None
+        if f is None or f.type != "attribute":
+            continue
+        verb = f.child_by_field_name("attribute").text.decode()
+        args = call.child_by_field_name("arguments").named_children
+        first = next((a for a in args if a.type not in ("keyword_argument", "comment")), None)
+        path = _literal(first) if first is not None and first.type == "string" else None
+        if not isinstance(path, str) or not path.startswith("/"):
+            continue
+        if verb in HTTP_VERBS:
+            out.append((verb.upper(), path))
+        elif verb in ROUTE_VERBS:
+            methods = ["GET"]
+            for kw in (a for a in args if a.type == "keyword_argument"):
+                value = _literal(kw.child_by_field_name("value"))
+                if kw.child_by_field_name("name").text == b"methods" and isinstance(value, (list, tuple, set)):
+                    methods = [str(m).upper() for m in value]
+            out += [(m, path) for m in methods]
+        elif verb == "websocket":
+            out.append(("WS", path))
+    return list(dict.fromkeys(out))
+
+
+def _literal(node):
+    try:
+        return ast.literal_eval(node.text.decode())
+    except (ValueError, SyntaxError):
+        return None
 
 
 def _calls(body) -> list[str]:
