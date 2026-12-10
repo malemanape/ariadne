@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge, type Node } from '@xyflow/react'
+import { Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
+import { useReducedMotion } from './useReducedMotion'
 
 type GraphNode = { id: string; kind: string; name: string; path: string }
 type GraphEdge = { source_id: string; target_id: string }
@@ -64,6 +65,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const [heatOn, setHeatOn] = useState(false)
   const [heat, setHeat] = useState<Hotspots | null>(null)
   const [heatError, setHeatError] = useState('')
+  const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
+  const reduced = useReducedMotion()
 
   function toggleHeat() {
     setHeatOn(!heatOn)
@@ -123,8 +126,16 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         zIndex: color ? 1 : 0,
       }
     })
-    return { nodes, edges }
+    // What to bring into view: the whole blast radius, or the thread / tour step being played.
+    const focus = blast ? [...blast.keys()] : step !== undefined ? path.slice(-1).filter((id): id is string => !!id) : []
+    return { nodes, edges, focus }
   }, [graph, thread, step, impact, heatOn, heat, selectedId])
+
+  const focusKey = view?.focus.join(',') ?? ''
+  useEffect(() => {
+    if (!flow || !focusKey) return
+    flow.fitView({ nodes: focusKey.split(',').map((id) => ({ id })), padding: 0.6, maxZoom: 1.5, duration: reduced ? 0 : 400 })
+  }, [flow, focusKey, reduced])
 
   useEffect(() => {
     api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph?level=${level}`).then(
@@ -162,6 +173,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       nodesDraggable={false}
       nodesConnectable={false}
       onNodeClick={(_, n) => onSelect(n.id)}
+      onInit={setFlow}
       fitView
     >
       <Panel position="top-left" className="flex flex-wrap items-center gap-2">
