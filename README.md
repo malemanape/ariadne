@@ -9,6 +9,7 @@ v1 indexes public **Python** repos.
 ## What you can do
 
 - **Explore the graph.** Files and their imports, or functions and their calls (Files / Functions toggle). The graph is laid out left to right.
+- **See the web routes.** FastAPI and Flask route decorators (`@app.get("/users")`, `@bp.route("/login", methods=[...])`) become route nodes like `GET /users`, linked to the function that handles them, in the Functions view, in answers and in the blast radius. Parsed, not guessed: needs migration `004_routes.sql`.
 - **Open any node.** The side panel shows its path and lines, the code, a short AI summary (made the first time you open it, then cached), and what it imports / is imported by (or calls / is called by).
 - **See what a change may break.** In the side panel, "Show what may be affected" walks imports, calls and containment backwards from a node and highlights the blast radius on the graph in its own color; "Explain why" adds a one-line reason for the nearest ones (one LLM call). It says *may*: static analysis misses dynamic calls.
 - **Take the tour.** "Take the tour" walks you through a repo's key files in reading order (entry points first, then the most-imported files, following imports), one stop at a time with a short blurb each. Stops come from the parsed graph; the blurbs are one LLM call, cached per repo.

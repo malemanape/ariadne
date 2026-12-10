@@ -11,7 +11,7 @@ and ask questions whose answers light up "the thread" — a numbered path throug
 
 Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current task there before starting.
 
-**Current task:** 5.5 — Framework-specific parsing (5.1–5.4 are done; a pixel-art 3D view is being explored in `docs/design/`). Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
+**Current task:** Phase 5 done (5.1–5.5). Next: decide on the pixel-art 3D view (`docs/design/pixel-3d.md`) and wire it in as `Graph3D.tsx`. Deployment (Phase 4) is postponed: Ariadne runs locally only for now.
 
 ## Workflow
 
@@ -36,7 +36,7 @@ backend/
     embeddings.py   # embed(texts) — batched
     retry.py        # 429/503 retry with Retry-After, shared by llm and embeddings
     github.py       # URL -> owner/repo, file tree, download .py files
-    parser.py       # tree-sitter -> file/class/function nodes + imports + calls
+    parser.py       # tree-sitter -> file/class/function nodes + imports + calls + route decorators
     db.py           # insert/query helpers
     indexer.py      # fetch -> parse -> embed -> store, edges (contains/imports/calls), live PROGRESS
     retrieval.py    # top-k + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
@@ -44,7 +44,7 @@ backend/
     impact.py       # blast radius: parsed edges walked backwards, optional one-call LLM reasons
     tour.py         # guided tour: stops from the import graph, one-call LLM blurbs
     ratelimit.py    # per-IP sliding-window limits
-  migrations/       # 001_init.sql, 002_call_edges.sql, 003_node_summaries.sql
+  migrations/       # 001_init.sql, 002_call_edges.sql, 003_node_summaries.sql, 004_routes.sql
   tests/
 frontend/           # Vite + React + TS
 .env.example
