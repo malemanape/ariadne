@@ -133,9 +133,14 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
 
   const focusKey = view?.focus.join(',') ?? ''
   useEffect(() => {
-    if (!flow || !focusKey) return
-    flow.fitView({ nodes: focusKey.split(',').map((id) => ({ id })), padding: 0.6, maxZoom: 1.5, duration: reduced ? 0 : 400 })
-  }, [flow, focusKey, reduced])
+    if (!flow || !focusKey || !graph) return
+    const ids = focusKey.split(',')
+    const duration = reduced ? 0 : 400
+    const one = ids.length === 1 && graph.nodes.find((n) => n.id === ids[0])
+    // One step: pan to it at the current zoom. A blast radius: fit all of it.
+    if (one) flow.setCenter(one.x + W / 2, one.y + H / 2, { zoom: flow.getZoom(), duration })
+    else flow.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.3, maxZoom: 1, duration })
+  }, [flow, focusKey, graph, reduced])
 
   useEffect(() => {
     api<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/repos/${repoId}/graph?level=${level}`).then(
