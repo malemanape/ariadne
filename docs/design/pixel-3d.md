@@ -2,9 +2,11 @@
 
 Status: exploration. A standalone prototype lives next to this note (`pixel-3d-prototype.html`); nothing here is wired into the app yet.
 
-Open `pixel-3d-prototype.html` in a browser (it loads three.js from a CDN, so it needs internet). Drag to orbit, scroll to zoom, hover a tower, press **Play thread**, or click a tower to see its blast radius. It uses sample data, not the API.
+Open `pixel-3d-prototype.html` in a browser (it loads three.js from a CDN, so it needs internet). Drag to orbit, scroll to zoom, hover a building, press **Play thread**, or **click a building to step inside** (Esc or "Back to the map" to leave; "Blast radius of this file" from there). It uses sample data, not the API.
 
 ![Overview](pixel-3d-overview.png)
+
+![Inside signer.py: one floor per class, one room per function](pixel-3d-inside.png)
 
 | Ariadne walking the thread (zoomed in) | Blast radius of `encoding.py` |
 |---|---|
@@ -32,11 +34,13 @@ It's an optional **3D view** next to the 2D graph, not a replacement. 2D stays t
 | Code | Scene |
 |---|---|
 | Folder | Checkered stone platform with torches at the corners and a name plaque |
-| File | Voxel keep: one floor per ~60 lines, windows on every floor, a door, battlements and a banner |
+| File | Voxel keep with windows on every floor, a door, battlements and a banner |
+| Class | A **floor** of its file's keep (the ground floor holds the file's top-level functions) |
+| Function / method | A **room** on its class's floor: a desk with a lamp (blue: public, plum: `_private`, grey: `__dunder__`) |
 | Entry point (`__init__.py`, `main.py`, …) | Keep with a spire instead of battlements: the repo's front door |
 | Recent commits (hotspots) | Lit windows: the more often a file changed lately, the more windows glow cyan |
 | Import | Floor path between towers, drawn as Manhattan (right-angle) steps, pixel-style |
-| Function / class | Later: small blocks on a tower's roof, shown when zoomed in |
+| Stepping inside | Click a keep: the camera glides in, other keeps turn to ghosts, and the keep opens as a dollhouse cutaway: floors spread apart, a plaque per class, a room per function, and a side panel listing them |
 | Thread step | Keep turns the thread color; **Ariadne**, a small voxel figure with a ball of red thread, walks the floor path to the next one and the yarn appears behind her |
 | Blast radius | Root tower pulses; affected towers turn amber, fading with hops |
 
