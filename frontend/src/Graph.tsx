@@ -3,6 +3,7 @@ import { Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
+import Graph3D from './Graph3D'
 import { useReducedMotion } from './useReducedMotion'
 
 type GraphNode = { id: string; kind: string; name: string; path: string }
@@ -76,6 +77,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const [heatOn, setHeatOn] = useState(false)
   const [heat, setHeat] = useState<Hotspots | null>(null)
   const [heatError, setHeatError] = useState('')
+  const [threeD, setThreeD] = useState(false)
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
   const reduced = useReducedMotion()
 
@@ -178,6 +180,53 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       ))}
     </div>
   )
+  const tools = (
+    <>
+      {!threeD && toggle}
+      <button
+        aria-pressed={threeD}
+        onClick={() => setThreeD(!threeD)}
+        className={`rounded border border-neutral-300 px-2 py-1 text-xs ${threeD ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-600 hover:bg-neutral-100'}`}
+        title="Pixel-art 3D view: files as buildings, folders as platforms"
+      >
+        3D
+      </button>
+      <button
+        aria-pressed={heatOn}
+        onClick={toggleHeat}
+        className={`rounded border border-neutral-300 px-2 py-1 text-xs ${heatOn ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-600 hover:bg-neutral-100'}`}
+      >
+        Hotspots
+      </button>
+      {heatOn && (
+        <span className="flex items-center gap-1 rounded bg-white/90 px-1 text-xs text-neutral-600">
+          {heatError ? <span className="text-red-700">{heatError}</span> : !heat ? 'Reading commit history…' : (
+            <>
+              Changed in the latest {heat.commits} commits{heat.since && ` (${heat.since.slice(0, 10)} to ${heat.until?.slice(0, 10)})`}:
+              {HEAT.map((c, i) => <i key={c} aria-label={['some', 'more', 'most'][i]} className="inline-block h-3 w-3 rounded-sm border border-neutral-300" style={{ background: c }} />)}
+            </>
+          )}
+        </span>
+      )}
+      {impact && onClearImpact && (
+        <button className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100" onClick={onClearImpact}>
+          Clear blast radius
+        </button>
+      )}
+      {!threeD && level === 'function' && view?.edges.length === 0 && (
+        <span className="text-xs text-neutral-500">No call edges stored for this repo yet; re-index it.</span>
+      )}
+    </>
+  )
+
+  if (threeD) {
+    return (
+      <div className="relative h-full">
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heatOn && heat ? heat : null} onSelect={onSelect} />
+        <div className="absolute left-2 top-2 flex flex-wrap items-center gap-2">{tools}</div>
+      </div>
+    )
+  }
   if (error || !view || view.nodes.length === 0) {
     return (
       <div className="flex flex-col items-start gap-2 p-3">
@@ -197,32 +246,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       fitView
     >
       <Panel position="top-left" className="flex flex-wrap items-center gap-2">
-        {toggle}
-        <button
-          aria-pressed={heatOn}
-          onClick={toggleHeat}
-          className={`rounded border border-neutral-300 px-2 py-1 text-xs ${heatOn ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-600 hover:bg-neutral-100'}`}
-        >
-          Hotspots
-        </button>
-        {heatOn && (
-          <span className="flex items-center gap-1 rounded bg-white/90 px-1 text-xs text-neutral-600">
-            {heatError ? <span className="text-red-700">{heatError}</span> : !heat ? 'Reading commit history…' : (
-              <>
-                Changed in the latest {heat.commits} commits{heat.since && ` (${heat.since.slice(0, 10)} to ${heat.until?.slice(0, 10)})`}:
-                {HEAT.map((c, i) => <i key={c} aria-label={['some', 'more', 'most'][i]} className="inline-block h-3 w-3 rounded-sm border border-neutral-300" style={{ background: c }} />)}
-              </>
-            )}
-          </span>
-        )}
-        {impact && onClearImpact && (
-          <button className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100" onClick={onClearImpact}>
-            Clear blast radius
-          </button>
-        )}
-        {level === 'function' && view.edges.length === 0 && (
-          <span className="text-xs text-neutral-500">No call edges stored for this repo yet; re-index it.</span>
-        )}
+        {tools}
       </Panel>
       <Background />
       <Controls showInteractive={false} />
