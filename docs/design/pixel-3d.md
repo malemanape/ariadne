@@ -69,6 +69,22 @@ It's an optional **3D view** next to the 2D graph, not a replacement. 2D stays t
 - A 2D / 3D toggle next to Files / Functions.
 - Layout: group files by folder into platforms, grid inside each platform. No physics, so it stays stable between visits.
 
+## Test: smooth shapes instead of cubes
+
+`pixel-smooth-test.html` tries the look from pixel-art explainer videos: build objects from round shapes (cylinders, cones, spheres, lathe curves), light them properly, then turn the render into pixels. It shows `signer.py` and `encoding.py` with Ariadne and her thread at golden hour.
+
+![Voxel prototype vs the smooth test, both at pixel size 2](voxel-vs-smooth.png)
+
+How the pixel look is made, all in code:
+
+1. **Light.** A warm, low sun from the front left, a cool rim light from behind, soft sky light, and hard-edged shadows.
+2. **Draw small.** The scene renders into a target at 1/2 of the screen size (pixel size 2).
+3. **Palette and dither.** A shader rounds every pixel to a 26-colour palette (Sweetie 16 plus warm ramps), nudged by a 4x4 Bayer pattern so gradients become dithered steps instead of flat bands.
+4. **Outlines.** Pixels where the depth jumps (an object in front of something farther away) turn dark.
+5. **Scale up crisp** with `image-rendering: pixelated`.
+
+The richness comes from the shading, not from smaller pixels: a round wall gets 4 or 5 shades where a cube face gets one. If this wins, the same builders and pass can replace `frontend/src/three/voxels.ts` while the layout, picking, thread and interiors stay.
+
 ## Open questions
 
 1. Isometric (orthographic) or a perspective camera with a low FOV?
