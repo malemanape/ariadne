@@ -11,8 +11,8 @@ ROUTE_VERBS = {"route", "api_route"}  # @app.route("/x", methods=[...]) (Flask),
 
 @dataclass
 class Node:
-    kind: Literal["file", "class", "function"]
-    name: str  # file: its path; class/function: qualified, e.g. "Greeter.greet"
+    kind: Literal["file", "class", "function", "route"]
+    name: str  # file: its path; class/function: qualified, e.g. "Greeter.greet"; route: "GET /users"
     path: str
     start_line: int  # 1-based, inclusive; decorators included
     end_line: int
@@ -23,6 +23,7 @@ class Node:
     calls: list[str] = field(default_factory=list)
     # Function nodes only: web routes its decorators register, as (method, path). Also not stored on the row.
     routes: list[tuple[str, str]] = field(default_factory=list)
+    handler: str = ""  # route nodes only: the qualified name of the function that serves it
 
 
 def parse_file(path: str, source: str) -> list[Node]:
