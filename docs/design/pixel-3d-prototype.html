@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
 <style>
   /* Sweetie 16 palette; see pixel-3d.md */
-  :root { --bg: #1a1c2c; --panel: #29366f; --ink: #f4f4f4; --muted: #94b0c2; --thread: #ef7d57; --impact: #ffcd75; }
+  :root { --bg: #1a1c2c; --panel: #29366f; --ink: #f4f4f4; --muted: #94b0c2; --thread: #ef7d57; --impact: #ffcd75; --glow: #73eff7; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Silkscreen', monospace; overflow: hidden; }
   #stage { position: fixed; inset: 0; }
@@ -26,7 +26,7 @@
   button:focus-visible, input:focus-visible { outline: 2px dashed var(--impact); outline-offset: 2px; }
   #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; background: var(--bg);
          border: 2px solid var(--ink); box-shadow: 2px 2px 0 #000; }
-  .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; color: var(--muted); }
   .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border: 1px solid #000; vertical-align: -1px; }
 </style>
 </head>
@@ -40,11 +40,12 @@
     <button id="blast">Blast radius</button>
     <button id="clear">Clear</button>
   </div>
-  <p id="status" aria-live="polite">Q: How does URLSafeTimedSerializer.loads verify a token? Press Play, or click a tower to see what may be affected.</p>
+  <p id="status" aria-live="polite">Q: How does URLSafeTimedSerializer.loads verify a token? Press Play to watch Ariadne walk the thread, or click a tower to see what may be affected.</p>
   <div class="legend">
     <span><i class="sw" style="background: var(--thread)"></i>thread</span>
     <span><i class="sw" style="background: var(--impact)"></i>may be affected</span>
     <span><i class="sw" style="background: var(--ink)"></i>changed</span>
+    <span><i class="sw" style="background: var(--glow)"></i>lit windows: recent commits</span>
   </div>
   <label style="margin-top: 10px">Pixel size <input id="px" type="range" min="1" max="6" step="1" value="3"> <span id="pxv">3</span></label>
 </div>
@@ -60,7 +61,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
-// ---- Sample data (what GET /repos/{id}/graph would give, plus line counts) -------------------------
+// ---- Sample data (what GET /repos/{id}/graph and /hotspots would give, plus line counts) -----------
 const FOLDERS = [
   { name: 'src/itsdangerous', cols: 4, files: [
     ['__init__.py', 30], ['_json.py', 20], ['encoding.py', 55], ['exc.py', 105],
@@ -75,10 +76,13 @@ const IMPORTS = {
   'url_safe.py': ['_json.py', 'encoding.py', 'exc.py', 'serializer.py', 'timed.py'],
   '__init__.py': ['encoding.py', 'exc.py', 'serializer.py', 'signer.py', 'timed.py', 'url_safe.py'],
 }
+const ENTRY = '__init__.py'  // the package's front door gets a spire
+const CHANGES = { 'signer.py': 9, 'serializer.py': 6, 'timed.py': 4, 'encoding.py': 2, '__init__.py': 1 }  // commits touching each
 
-// ---- Palette (Sweetie 16) -------------------------------------------------------------------------
+// ---- Palette (Sweetie 16, plus one skin tone for Ariadne) ------------------------------------------
 const C = { bg: '#1a1c2c', slate: '#333c57', stone: '#566c86', light: '#94b0c2', blue: '#3b5dc9', sky: '#41a6f6',
-            navy: '#29366f', thread: '#ef7d57', impact: '#ffcd75', ink: '#f4f4f4' }
+            navy: '#29366f', thread: '#ef7d57', impact: '#ffcd75', ink: '#f4f4f4', glow: '#73eff7', wine: '#b13e53',
+            plum: '#5d275d', lime: '#a7f070', teal: '#257179', skin: '#e8b796' }
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // ---- Renderer: draw small, scale up crisp ---------------------------------------------------------
@@ -94,7 +98,7 @@ const controls = new OrbitControls(camera, renderer.domElement)
 controls.enableDamping = true
 controls.enablePan = false
 controls.minZoom = 0.5
-controls.maxZoom = 3
+controls.maxZoom = 4
 controls.autoRotate = !reduced
 controls.autoRotateSpeed = 0.5
 controls.addEventListener('start', () => { controls.autoRotate = false })
@@ -104,57 +108,190 @@ const bands = new THREE.DataTexture(new Uint8Array([60, 150, 255]), 3, 1, THREE.
 bands.minFilter = bands.magFilter = THREE.NearestFilter
 bands.needsUpdate = true
 const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: bands })
+const flat = (color) => new THREE.MeshBasicMaterial({ color })  // unlit: glowing windows, flames
+const EDGE = new THREE.LineBasicMaterial({ color: '#000000' })
+
+function block(w, h, d, material, x = 0, y = 0, z = 0, outlined = false) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material)
+  m.position.set(x, y, z)
+  if (outlined) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), EDGE))
+  return m
+}
 
 scene.add(new THREE.AmbientLight('#ffffff', 0.45))
 const sun = new THREE.DirectionalLight('#ffffff', 2.6)
 sun.position.set(12, 24, 6)
 scene.add(sun)
 
+// ---- Towers: voxel keeps with floors, windows, a door, battlements and a banner --------------------
+const FLOOR_H = 0.9
+const busiest = Math.max(...Object.values(CHANGES))
+
+function buildTower(name, lines, color) {
+  const g = new THREE.Group()
+  const body = toon(color)
+  const trim = toon(C.stone)
+  const floors = Math.min(6, Math.max(1, Math.round(lines / 60)))  // one floor per ~60 lines
+  const top = 0.3 + floors * FLOOR_H
+  g.add(block(2.1, 0.3, 2.1, trim, 0, 0.15, 0, true))  // plinth
+
+  // Windows light up with recent commits: the busiest file glows on every floor.
+  const lit = Math.round(((CHANGES[name] ?? 0) / busiest) * floors * 8)
+  const windows = []
+  for (let f = 0; f < floors; f++) {
+    const y = 0.3 + f * FLOOR_H
+    g.add(block(1.6, FLOOR_H, 1.6, body, 0, y + FLOOR_H / 2, 0, true))
+    g.add(block(1.74, 0.1, 1.74, trim, 0, y + FLOOR_H - 0.05, 0))  // floor band
+    for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      for (const off of [-0.38, 0.38]) {
+        if (f === 0 && nz === 1) continue  // ground floor front: the door goes here
+        const w = block(nx ? 0.06 : 0.26, 0.36, nz ? 0.06 : 0.26, flat(C.bg),
+                        nx * 0.81 + (nz ? off : 0), y + 0.45, nz * 0.81 + (nx ? off : 0))
+        windows.push(w)
+        g.add(w)
+      }
+    }
+  }
+  windows.forEach((w, i) => w.material.color.set(i % 8 < lit / floors ? C.glow : C.bg))
+  g.add(block(0.5, 0.62, 0.08, flat(C.bg), 0, 0.61, 0.82))  // door
+  g.add(block(0.62, 0.08, 0.1, trim, 0, 0.96, 0.82))  // lintel
+
+  if (name === ENTRY) {
+    // Front door of the package: a spire instead of battlements.
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.25, 1.6, 4), toon(C.wine))
+    spire.rotation.y = Math.PI / 4
+    spire.position.y = top + 0.8
+    g.add(spire)
+  } else {
+    g.add(block(1.9, 0.16, 1.9, trim, 0, top + 0.08, 0, true))  // roof
+    for (const x of [-0.75, 0, 0.75]) for (const z of [-0.75, 0, 0.75]) {
+      if (x === 0 && z === 0) continue
+      g.add(block(0.38, 0.34, 0.38, trim, x, top + 0.33, z, true))  // merlons
+    }
+  }
+  g.add(block(0.07, 1.3, 0.07, toon(C.slate), 0.75, top + 0.65, -0.75))  // flag pole
+  const flag = block(0.6, 0.34, 0.05, toon(C.wine), 0.75 + 0.33, top + 1.1, -0.75)
+  flag.geometry.translate(0.0, 0, 0)
+  g.add(flag)
+  return { group: g, body, flag, height: top }
+}
+
+// ---- Platforms: checkered stone with torches -------------------------------------------------------
+const torches = []
+function buildPlatform(w, d, cx, cz) {
+  const g = new THREE.Group()
+  g.add(block(w + 0.4, 0.5, d + 0.4, toon(C.slate), cx, -0.35, cz, true))
+  const cols = Math.round(w), rows = Math.round(d)
+  const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.94, 0.1, 0.94), toon('#ffffff'), cols * rows)
+  const m = new THREE.Matrix4()
+  let i = 0
+  for (let a = 0; a < cols; a++) for (let b = 0; b < rows; b++) {
+    m.makeTranslation(cx - w / 2 + 0.5 + a, -0.05, cz - d / 2 + 0.5 + b)
+    tiles.setMatrixAt(i, m)
+    tiles.setColorAt(i++, new THREE.Color((a + b) % 2 ? C.stone : '#4b5d77'))
+  }
+  g.add(tiles)
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const x = cx + sx * (w / 2 - 0.2), z = cz + sz * (d / 2 - 0.2)
+    g.add(block(0.14, 0.9, 0.14, toon(C.plum), x, 0.45, z))
+    const flame = block(0.26, 0.3, 0.26, flat(C.lime), x, 1.05, z)
+    torches.push(flame)
+    g.add(flame)
+  }
+  return g
+}
+
+// Folder names as little pixel signs (canvas text, nearest filtering, so it pixelates with the scene).
+function sign(text) {
+  const c = document.createElement('canvas')
+  const ctx = c.getContext('2d')
+  ctx.font = 'bold 28px monospace'
+  c.width = Math.ceil(ctx.measureText(text).width) + 24
+  c.height = 44
+  ctx.font = 'bold 28px monospace'
+  ctx.fillStyle = C.navy
+  ctx.fillRect(0, 0, c.width, c.height)
+  ctx.strokeStyle = C.ink
+  ctx.lineWidth = 4
+  ctx.strokeRect(2, 2, c.width - 4, c.height - 4)
+  ctx.fillStyle = C.ink
+  ctx.fillText(text, 12, 31)
+  const tex = new THREE.CanvasTexture(c)
+  tex.magFilter = tex.minFilter = THREE.NearestFilter
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }))
+  s.scale.set(c.width / 56, 44 / 56, 1)  // a plaque on the platform's edge, still readable after pixelation
+  return s
+}
+
 // ---- Build the labyrinth --------------------------------------------------------------------------
 const GAP = 4
 const world = new THREE.Group()
 scene.add(world)
-const towers = new Map()  // file name -> { mesh, x, z, h, path, lines, base }
+const towers = new Map()  // file name -> { group, body, flag, x, z, height, path, lines, base }
 let offsetX = 0
 for (const folder of FOLDERS) {
   const rows = Math.ceil(folder.files.length / folder.cols)
   const w = folder.cols * GAP, d = rows * GAP
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, d), toon(C.slate))
-  slab.position.set(offsetX + w / 2 - GAP / 2, -0.3, d / 2 - GAP / 2)
-  world.add(slab)
+  const cx = offsetX + w / 2 - GAP / 2, cz = d / 2 - GAP / 2
+  world.add(buildPlatform(w, d, cx, cz))
+  const label = sign(folder.name)
+  label.position.set(cx, 0.15, cz + d / 2 + 0.45)
+  world.add(label)
   folder.files.forEach(([name, lines], i) => {
     const x = offsetX + (i % folder.cols) * GAP, z = Math.floor(i / folder.cols) * GAP
-    const h = Math.min(6, Math.max(1, Math.round(lines / 60)))  // one block per ~60 lines, capped so big files don't tower
-    const geo = new THREE.BoxGeometry(1.8, h, 1.8)
     const base = folder.name === 'docs' ? C.stone : C.blue
-    const mesh = new THREE.Mesh(geo, toon(base))
-    mesh.position.set(x, h / 2, z)
-    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#000000' })))
-    mesh.userData.name = name
-    world.add(mesh)
-    towers.set(name, { mesh, x, z, h, path: `${folder.name}/${name}`, lines, base })
+    const t = buildTower(name, lines, base)
+    t.group.position.set(x, 0, z)
+    t.group.userData.name = name
+    world.add(t.group)
+    towers.set(name, { ...t, x, z, path: `${folder.name}/${name}`, lines, base })
   })
   offsetX += w + GAP
 }
 
 // Imports as right-angle floor paths: from importer to imported.
-const floorPath = (a, b, y) => [new THREE.Vector3(a.x, y, a.z), new THREE.Vector3(b.x, y, a.z), new THREE.Vector3(b.x, y, b.z)]
+const floorPath = (a, b, y) => [new THREE.Vector3(a.x, y, a.z + 1.3), new THREE.Vector3(b.x, y, a.z + 1.3), new THREE.Vector3(b.x, y, b.z + 1.3)]
 const paths = []
 let k = 0
 for (const [from, tos] of Object.entries(IMPORTS)) {
   for (const to of tos) {
     const a = towers.get(from), b = towers.get(to)
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(floorPath(a, b, 0.02 + k++ * 0.002)),
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(floorPath(a, b, 0.03 + k++ * 0.002)),
                                 new THREE.LineBasicMaterial({ color: C.sky }))
     world.add(line)
     paths.push({ from, to, line })
   }
 }
 
+// ---- Ariadne: a small voxel figure who walks the thread --------------------------------------------
+function buildAriadne() {
+  const g = new THREE.Group()
+  const part = (w, h, d, color, x, y, z) => block(w, h, d, toon(color), x, y, z)
+  const legs = [part(0.13, 0.26, 0.13, C.slate, -0.09, 0.13, 0), part(0.13, 0.26, 0.13, C.slate, 0.09, 0.13, 0)]
+  legs.forEach((l) => { l.geometry.translate(0, -0.13, 0); l.position.y = 0.26; g.add(l) })  // pivot at the hip
+  g.add(part(0.54, 0.16, 0.4, C.ink, 0, 0.3, 0))  // hem of the dress
+  g.add(part(0.44, 0.34, 0.32, C.ink, 0, 0.52, 0))  // dress
+  g.add(part(0.46, 0.07, 0.34, C.thread, 0, 0.62, 0))  // sash, in thread red
+  const arms = [part(0.11, 0.32, 0.11, C.skin, -0.29, 0.52, 0), part(0.11, 0.32, 0.11, C.skin, 0.29, 0.52, 0)]
+  arms.forEach((a) => { a.geometry.translate(0, -0.13, 0); a.position.y = 0.65; g.add(a) })
+  g.add(part(0.34, 0.32, 0.32, C.skin, 0, 0.88, 0))  // head
+  g.add(part(0.38, 0.12, 0.36, C.plum, 0, 1.08, -0.01))  // hair, top
+  g.add(part(0.38, 0.4, 0.1, C.plum, 0, 0.86, -0.15))  // hair, back
+  for (const x of [-0.08, 0.08]) g.add(block(0.05, 0.06, 0.02, flat(C.bg), x, 0.9, 0.165))  // eyes
+  const spool = part(0.16, 0.16, 0.16, C.thread, 0.31, 0.32, 0.1)  // the ball of thread
+  g.add(spool)
+  g.scale.setScalar(1.3)
+  return { g, legs, arms, spool }
+}
+const ariadne = buildAriadne()
+world.add(ariadne.g)
+const home = (name) => { const t = towers.get(name); return new THREE.Vector3(t.x, 0, t.z + 1.3) }
+ariadne.g.position.copy(home('url_safe.py'))
+
 // Center the whole thing on the orbit target.
 const box = new THREE.Box3().setFromObject(world)
 world.position.sub(box.getCenter(new THREE.Vector3()).setY(0))
-controls.target.set(0, 1.5, 0)
+controls.target.set(0, 1.8, 0)
 
 // ---- Pixel size & resize ---------------------------------------------------------------------------
 const px = document.getElementById('px'), pxv = document.getElementById('pxv')
@@ -171,46 +308,39 @@ px.addEventListener('input', resize)
 addEventListener('resize', resize)
 resize()
 
-// ---- Hover tooltip ---------------------------------------------------------------------------------
+// ---- Picking a tower (any of its parts) ------------------------------------------------------------
 const tip = document.getElementById('tip')
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2()
-const meshes = [...towers.values()].map((t) => t.mesh)
-renderer.domElement.addEventListener('pointermove', (e) => {
+const groups = [...towers.values()].map((t) => t.group)
+function towerAt(e) {
   const r = renderer.domElement.getBoundingClientRect()
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
   ray.setFromCamera(ndc, camera)
-  const hit = ray.intersectObjects(meshes, false)[0]
-  if (!hit) { tip.hidden = true; return }
-  const t = towers.get(hit.object.userData.name)
-  tip.textContent = `${t.path} · ${t.lines} lines`
+  let o = ray.intersectObjects(groups, true)[0]?.object
+  while (o && !o.userData.name) o = o.parent
+  return o ? o.userData.name : null
+}
+renderer.domElement.addEventListener('pointermove', (e) => {
+  const name = towerAt(e)
+  if (!name) { tip.hidden = true; return }
+  const t = towers.get(name)
+  tip.textContent = `${t.path} · ${t.lines} lines · ${CHANGES[name] ?? 0} recent commits`
   tip.style.left = `${e.clientX + 14}px`
   tip.style.top = `${e.clientY + 14}px`
   tip.hidden = false
 })
 renderer.domElement.addEventListener('pointerleave', () => { tip.hidden = true })
 
-// ---- Loop ------------------------------------------------------------------------------------------
-const clock = new THREE.Clock()
-const frameHooks = []  // per-frame updates added by the thread / blast radius layer
-renderer.setAnimationLoop(() => {
-  const t = clock.getElapsedTime()
-  frameHooks.forEach((f) => f(t))
-  controls.update()
-  renderer.render(scene, camera)
-})
-
-// ---- The thread: a sample answer's path, played step by step ---------------------------------------
+// ---- The thread: Ariadne walks a sample answer's path, step by step --------------------------------
 const THREAD = ['url_safe.py', 'timed.py', 'serializer.py', 'signer.py', 'encoding.py']
 const status = document.getElementById('status')
 const yarn = new THREE.Group()
 world.add(yarn)
-const spark = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ color: C.ink }))
-spark.visible = false
-world.add(spark)
-let timer = null, sparkPath = null, sparkStart = 0, pulse = null, run = 0  // run: ignore timeouts from a cleared play
+let timer = null, walk = null, pulse = null, run = 0  // run: ignore timeouts from a cleared play
+const WALK_S = 1.1
 
 function paint(towerColors, pathColor, dim) {
-  for (const [name, t] of towers) t.mesh.material.color.set(towerColors.get(name) ?? (dim ? C.navy : t.base))
+  for (const [name, t] of towers) t.body.color.set(towerColors.get(name) ?? (dim ? C.navy : t.base))
   for (const p of paths) p.line.material.color.set(pathColor(p) ?? (dim ? C.slate : C.sky))
 }
 
@@ -219,10 +349,10 @@ function reset() {
   clearInterval(timer)
   timer = null
   yarn.clear()
-  spark.visible = false
-  sparkPath = null
+  walk = null
   pulse?.scale.set(1, 1, 1)
   pulse = null
+  ariadne.g.position.copy(home(THREAD[0]))
   paint(new Map(), () => null, false)
 }
 
@@ -232,7 +362,7 @@ function yarnAlong(pts) {
     const a = pts[i - 1], b = pts[i]
     if (a.distanceTo(b) < 0.01) continue
     const seg = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.abs(b.x - a.x) + 0.35, 0.2, Math.abs(b.z - a.z) + 0.35),
+      new THREE.BoxGeometry(Math.abs(b.x - a.x) + 0.3, 0.14, Math.abs(b.z - a.z) + 0.3),
       new THREE.MeshBasicMaterial({ color: C.thread }),
     )
     seg.position.copy(a).add(b).multiplyScalar(0.5)
@@ -243,7 +373,7 @@ function yarnAlong(pts) {
 function showThread(step) {
   paint(new Map(THREAD.slice(0, step).map((n) => [n, C.thread])), () => null, true)
   yarn.clear()
-  for (let i = 1; i < step; i++) yarnAlong(floorPath(towers.get(THREAD[i - 1]), towers.get(THREAD[i]), 0.15))
+  for (let i = 1; i < step; i++) yarnAlong(floorPath(towers.get(THREAD[i - 1]), towers.get(THREAD[i]), 0.1))
   status.textContent = `Thread step ${step} of ${THREAD.length}: ${towers.get(THREAD[step - 1]).path}`
 }
 
@@ -259,17 +389,19 @@ function alongPath(pts, u) {
 
 document.getElementById('play').addEventListener('click', () => {
   reset()
-  if (reduced) return showThread(THREAD.length)  // no animation: the whole thread at once
+  if (reduced) {  // no animation: the whole thread at once, Ariadne at the end of it
+    ariadne.g.position.copy(home(THREAD.at(-1)))
+    return showThread(THREAD.length)
+  }
   let step = 1
   const mine = run
   showThread(step)
   timer = setInterval(() => {
     if (++step > THREAD.length) return clearInterval(timer)
-    sparkPath = floorPath(towers.get(THREAD[step - 2]), towers.get(THREAD[step - 1]), 0.6)
-    sparkStart = clock.getElapsedTime()
+    walk = { pts: floorPath(towers.get(THREAD[step - 2]), towers.get(THREAD[step - 1]), 0), start: clock.getElapsedTime() }
     const s = step
-    setTimeout(() => mine === run && showThread(s), 700)  // the yarn lands once the spark arrives
-  }, 1400)
+    setTimeout(() => mine === run && showThread(s), WALK_S * 1000)  // the yarn lands when she arrives
+  }, WALK_S * 1000 + 500)
 })
 
 // ---- Blast radius: walk imports backwards from a tower ---------------------------------------------
@@ -292,7 +424,7 @@ function showBlast(root) {
   const hops = blastFrom(root)
   const colors = new Map([...hops.keys()].map((n) => [n, n === root ? C.ink : C.impact]))  // the changed file in white
   paint(colors, (p) => (hops.has(p.from) && hops.has(p.to) ? C.impact : null), true)
-  pulse = reduced ? null : towers.get(root).mesh
+  pulse = reduced ? null : towers.get(root).group
   const n = hops.size - 1
   status.textContent = n
     ? `Changing ${towers.get(root).path} may affect ${n} file${n > 1 ? 's' : ''}.`
@@ -310,23 +442,38 @@ let down = null
 renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY] })
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return
-  const r = renderer.domElement.getBoundingClientRect()
-  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
-  ray.setFromCamera(ndc, camera)
-  const hit = ray.intersectObjects(meshes, false)[0]
-  if (hit) showBlast(hit.object.userData.name)
+  const name = towerAt(e)
+  if (name) showBlast(name)
 })
 
-frameHooks.push((t) => {
-  if (sparkPath) {
-    const u = Math.min(1, (t - sparkStart) / 0.7)
-    spark.visible = u < 1
-    spark.position.copy(alongPath(sparkPath, u))
+// ---- Loop: walking, waving banners, flickering torches ---------------------------------------------
+const clock = new THREE.Clock()
+renderer.setAnimationLoop(() => {
+  const t = clock.getElapsedTime()
+  if (walk) {
+    const u = Math.min(1, (t - walk.start) / WALK_S)
+    const here = alongPath(walk.pts, u), ahead = alongPath(walk.pts, Math.min(1, u + 0.02))
+    ariadne.g.position.set(here.x, Math.abs(Math.sin(u * Math.PI * 6)) * 0.08, here.z)
+    if (ahead.distanceTo(here) > 1e-4) ariadne.g.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z)
+    const swing = Math.sin(u * Math.PI * 6) * 0.6
+    ariadne.legs[0].rotation.x = swing
+    ariadne.legs[1].rotation.x = -swing
+    ariadne.arms[0].rotation.x = -swing * 0.7
+    ariadne.arms[1].rotation.x = swing * 0.4
+    if (u === 1) walk = null
+  } else if (!reduced) {
+    ariadne.spool.rotation.y = t * 2  // idle: she spins the ball of thread
+  }
+  if (!reduced) {
+    for (const tw of towers.values()) tw.flag.rotation.y = Math.sin(t * 3 + tw.x) * 0.35
+    torches.forEach((f, i) => { f.scale.y = 1 + 0.35 * Math.abs(Math.sin(t * 9 + i * 1.7)) })
   }
   if (pulse) {
-    const s = 1 + 0.12 * Math.abs(Math.sin(t * 4))
+    const s = 1 + 0.08 * Math.abs(Math.sin(t * 4))
     pulse.scale.set(s, 1, s)
   }
+  controls.update()
+  renderer.render(scene, camera)
 })
 </script>
 </body>
