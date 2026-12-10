@@ -97,7 +97,7 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
   **Done when:** an answer's thread can be played and stepped through, and with reduced motion it shows all steps at once.
 - ✅ **5.2 Blast radius:** pick a node to highlight what "may be affected": follow reverse edges (`imported by`, `called by`) a few hops out. The LLM explains, from the code, why each may be affected; the set itself comes from the parsed edges.
   **Done when:** selecting `want_bytes` in itsdangerous highlights its callers and their importers, each with a one-line reason.
-- **5.3 Guided tour:** an ordered walk through a repo's key nodes (entry points, then the most-connected files), with an LLM-written blurb per stop; reuses the thread UI.
+- ✅ **5.3 Guided tour:** an ordered walk through a repo's key nodes (entry points, then the most-connected files), with an LLM-written blurb per stop; reuses the thread UI.
   **Done when:** a fresh repo offers "Take the tour" and walks 5–8 stops with next / back.
 - **5.4 Git hotspots:** color nodes by recent change frequency (commits per file from the GitHub API) to show where work and risk concentrate.
   **Done when:** a hotspot toggle shades files by commit count over a recent window, with a legend.

@@ -25,6 +25,7 @@ def api(monkeypatch):
     # Fresh limiter and answer cache per test.
     monkeypatch.setattr(main.ratelimit, "_hits", defaultdict(deque))
     monkeypatch.setattr(main, "ANSWERS", OrderedDict())
+    monkeypatch.setattr(main, "TOURS", {})
     return TestClient(main.app), calls, state
 
 
@@ -238,3 +239,39 @@ def test_node_impact_explain_adds_reasons(api, monkeypatch):
 
     monkeypatch.setattr(main.impact, "explain", busy)
     assert client.get(f"/repos/{ID}/nodes/{nid}/impact?explain=true").status_code == 503
+
+
+def test_tour_is_built_once_and_cached(api, monkeypatch):
+    client, _, _ = api
+    status = {"value": "indexing"}
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": status["value"]})
+    assert client.get(f"/repos/{ID}/tour").status_code == 409
+    status["value"] = "ready"
+    files = [{"id": "f1", "path": "pkg/__init__.py", "start_line": 1}, {"id": "f2", "path": "pkg/core.py", "start_line": 1}]
+    monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: files)
+    monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: [{"source_id": "f1", "target_id": "f2", "kind": "imports"}])
+    monkeypatch.setattr(main.db, "get_nodes", lambda ids: [{"id": i, "code": f"# {i}"} for i in ids])
+    calls = []
+    monkeypatch.setattr(main.tour, "blurbs", lambda stops: calls.append(stops) or {"f1": "The API."})
+    r = client.get(f"/repos/{ID}/tour").json()
+    assert r == {"stops": [
+        {"node_id": "f1", "file_path": "pkg/__init__.py", "start_line": 1, "blurb": "The API."},
+        {"node_id": "f2", "file_path": "pkg/core.py", "start_line": 1, "blurb": None},
+    ]}
+    assert calls[0][1]["code"] == "# f2"
+    assert client.get(f"/repos/{ID}/tour").json() == r and len(calls) == 1  # cached: no second LLM call
+
+
+def test_tour_provider_failure_is_503_and_not_cached(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+    monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: [{"id": "f1", "path": "a.py", "start_line": 1}])
+    monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: [])
+    monkeypatch.setattr(main.db, "get_nodes", lambda ids: [{"id": "f1", "code": ""}])
+
+    def busy(stops):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(main.tour, "blurbs", busy)
+    assert client.get(f"/repos/{ID}/tour").status_code == 503
+    assert main.TOURS == {}
