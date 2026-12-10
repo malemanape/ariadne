@@ -96,3 +96,44 @@ def test_build_edges_resolves_imports():
         ("src/pkg/sub/deep.py", "src/pkg/util.py"),  # from ..util
         ("src/pkg/sub/deep.py", "src/pkg/__init__.py"),  # import pkg
     }
+
+
+ROUTES_SRC = (
+    "from fastapi import APIRouter\nrouter = APIRouter()\n\n"
+    "@router.get(\"/users\")\ndef list_users():\n    return load()\n\n"
+    "def load():\n    return []\n"
+)
+
+
+def test_route_nodes_and_handles_edges():
+    nodes = parse_file("api.py", ROUTES_SRC)
+    routes = indexer.route_nodes(nodes)
+    assert [(r.kind, r.name, r.handler, r.start_line) for r in routes] == [("route", "GET /users", "list_users", 4)]
+    edges = indexer.build_edges(nodes + routes, [f"{n.kind}:{n.name}" for n in nodes + routes])
+    assert ("route:GET /users", "function:list_users", "handles") in edges
+    assert ("file:api.py", "route:GET /users", "contains") in edges
+    assert ("function:list_users", "function:load", "calls") in edges
+
+
+def test_index_repo_inserts_routes_after_other_nodes(monkeypatch):
+    statuses, inserted, edges = fake(monkeypatch, lambda url: ("main", {"api.py": ROUTES_SRC}))
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1] == ("ready", None)
+    assert [n.kind for n in inserted[-1][0]] == ["route"]
+    assert ("GET /users", "list_users", "handles") in edges
+
+
+def test_index_repo_survives_db_without_routes(monkeypatch):
+    statuses, _, edges = fake(monkeypatch, lambda url: ("main", {"api.py": ROUTES_SRC}))
+    real = indexer.db.insert_nodes
+
+    def insert_nodes(rid, nodes, embs):
+        if any(n.kind == "route" for n in nodes):
+            req = httpx.Request("POST", "http://sb/nodes")
+            raise httpx.HTTPStatusError("400", request=req, response=httpx.Response(400, request=req))
+        return real(rid, nodes, embs)
+
+    monkeypatch.setattr(indexer.db, "insert_nodes", insert_nodes)
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1] == ("ready", None)
+    assert not any(k == "handles" for _, _, k in edges)
