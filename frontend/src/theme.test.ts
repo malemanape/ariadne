@@ -21,7 +21,7 @@ const PAIRS = [
   ['ink', 'bg'], ['light', 'bg'], ['mid', 'bg'], ['error', 'bg'],
   ['ink', 'navy'], ['soft', 'navy'], ['light', 'navy'], ['error', 'navy'], ['lime', 'navy'],
   ['ink', 'slate'], ['ink', 'stone'], ['bg', 'ink'], ['bg', 'thread'], ['bg', 'impact'],
-  ['ink', 'heat-1'], ['ink', 'heat-2'], ['ink', 'heat-3'],
+  ['ink', 'heat-1'], ['ink', 'plum'], ['light', 'plum'], ['ink', 'heat-2'], ['ink', 'heat-3'],
 ]
 
 test.each(PAIRS)('%s text on %s meets 4.5:1', (text, bg) => {

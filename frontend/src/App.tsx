@@ -7,7 +7,7 @@ import Tour, { type TourStop } from './Tour'
 import { Indexing, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
-type Source = { node_id: string; file_path: string; start_line: number }
+type Source = { node_id: string; file_path: string; start_line: number; end_line?: number }
 type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; error?: string }
 
 // "[2]" / "[1, 3]" in an answer -> accent badges matching the numbered steps on the graph.
@@ -38,6 +38,8 @@ export default function App() {
   // Player position, tied to the turn it was set for so switching threads starts from "all steps".
   const [play, setPlay] = useState<{ turn: number; step: number | undefined } | null>(null)
   const step = play && play.turn === shown ? play.step : undefined
+  // "Play the thread" in the code panel: remount the player already playing (cleared when the thread changes).
+  const [autoplay, setAutoplay] = useState(0)
   const onStep = useCallback((s: number | undefined) => setPlay(shown === null ? null : { turn: shown, step: s }), [shown])
   // A guided tour drives the graph like an answer's thread, one stop at a time.
   const [tour, setTour] = useState<{ stops: TourStop[]; step: number } | null>(null)
@@ -120,6 +122,7 @@ export default function App() {
     try {
       const res = await api<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q })
       setShown(turns.length)
+      setAutoplay(0)
       setImpact(null)
       setTour(null)
       setTurns((t) => [...t, { question: q, ...res }])
@@ -153,7 +156,8 @@ export default function App() {
           </div>
           {selected && (
             <div className="w-80 shrink-0">
-              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={setImpact} />
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={setImpact}
+                thread={graphThread} onPlay={!tour && thread.length > 1 ? () => { onStep(1); setAutoplay((n) => n + 1) } : undefined} />
             </div>
           )}
         </section>
@@ -177,13 +181,13 @@ export default function App() {
                   <button
                     className="btn shrink-0"
                     aria-pressed={shown === i}
-                    onClick={() => { setShown(shown === i ? null : i); setImpact(null); setTour(null) }}
+                    onClick={() => { setShown(shown === i ? null : i); setImpact(null); setTour(null); setAutoplay(0) }}
                   >
                     {shown === i ? 'Hide thread' : 'Show thread'}
                   </button>
                 )}
               </div>
-              {shown === i && thread.length > 1 && <ThreadPlayer total={thread.length} step={step} onStep={onStep} />}
+              {shown === i && thread.length > 1 && <ThreadPlayer key={autoplay} autoplay={autoplay > 0} total={thread.length} step={step} onStep={onStep} />}
               {t.error && <p className="text-error">{t.error}</p>}
               {t.answer && <Answer text={t.answer} />}
               {t.sources && t.sources.length > 0 && (
