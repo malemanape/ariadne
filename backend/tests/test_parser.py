@@ -170,8 +170,8 @@ def test_router_prefixes_are_applied_like_each_framework_does():
 
 
 def test_plain_file_is_one_node_with_no_structure():
-    [node] = parse_file("docs/intro.md", "# Intro\n\nHello [x](y.md)\n")
-    assert (node.kind, node.name, node.start_line, node.end_line, node.imports) == ("file", "docs/intro.md", 1, 3, [])
+    [node] = parse_file("docs/intro.txt", "Intro\n\nHello [x](y.md)\n")
+    assert (node.kind, node.name, node.start_line, node.end_line, node.refs) == ("file", "docs/intro.txt", 1, 3, [])
 
 
 def test_long_plain_file_is_chunked_by_lines(monkeypatch):
