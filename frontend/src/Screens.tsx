@@ -38,7 +38,7 @@ export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: strin
   return (
     <Scene image="start">
       <h2 className="text-2xl">Understand any codebase</h2>
-      <p className="text-soft">Paste a public Python repo on GitHub. Ariadne builds it into a city you can explore, then answers questions by lighting up the thread through the code.</p>
+      <p className="text-soft">Paste a public repo on GitHub: code, docs or skills. Ariadne builds it into a city you can explore, then answers questions by lighting up the thread through the code.</p>
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="url" className="sr-only">GitHub repo link</label>
         <input id="url" className="field min-h-11 flex-1" placeholder="https://github.com/owner/repo" value={url} onChange={(e) => onUrl(e.target.value)} required />
@@ -50,7 +50,7 @@ export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: strin
 }
 
 const STEPS = [
-  ['fetching', 'Fetch', 'Download the Python files from GitHub'],
+  ['fetching', 'Fetch', 'Download the code and text files from GitHub'],
   ['parsing', 'Parse', 'Read every file into classes and functions'],
   ['embedding', 'Embed', 'Index the code so questions can find it'],
   ['linking', 'Link', 'Connect imports, calls and routes'],
@@ -93,7 +93,7 @@ export function Indexing({ repo, progress }: { repo: string; progress: Progress 
 // One clear sentence per problem the backend reports; anything else falls through with its own message.
 const PROBLEMS: [RegExp, string][] = [
   [/not found|missing or private/i, "We couldn't find that repo on GitHub. It may be private, or the link may have a typo."],
-  [/no python files/i, "There's nothing Ariadne can read here yet: this repo has no Python files."],
+  [/no readable text files/i, "There's nothing Ariadne can read here: this repo has no code or text files."],
   [/not a github repo url/i, "That doesn't look like a GitHub repo link."],
   [/too many requests/i, "Too many new repos just now. Wait a little and try again, or open an example."],
 ]
@@ -112,7 +112,7 @@ export function Problem({ error, onRetry, onExample }: { error: string; onRetry:
         <ul className="list-disc space-y-0.5 pl-5">
           <li>The repo is private (Ariadne reads public repos only)</li>
           <li>The owner or repo name has a typo</li>
-          <li>The repo isn't Python (other languages come later)</li>
+          <li>The repo holds only binaries (images, archives, builds)</li>
         </ul>
         <p className="mt-2 font-mono text-xs break-all">Details: {error}</p>
       </div>
