@@ -124,7 +124,7 @@ Today only `.py` files are fetched, so a docs-only or skills repo indexes nothin
 - ✅ **6.6 Imports, one language at a time:** JS/TS, then Java, Go, Rust, C/C++. Each its own small resolver with tests.
   **Done when:** each language's sample repo shows correct import edges.
   `app/lang/imports.py`; checked on ky (TS), javapoet, chi, anyhow, cJSON. Gaps: Java same-package references (no import), a Go module's root package (needs go.mod), TS path aliases.
-- **6.7 Other shapes:** config files (`.yaml`, `.json`, `.toml`: top-level keys), notebooks (cells as floors), binaries as sealed markers.
+- ✅ **6.7 Other shapes:** config files (`.yaml`, `.json`, `.toml`: top-level keys), notebooks (cells as floors), binaries as sealed markers.
 
 ## Phase 7 — The archipelago (3D)
 Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth pixel 3D".

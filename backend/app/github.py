@@ -51,7 +51,8 @@ def get_default_branch(owner: str, repo: str) -> str:
 
 
 def list_files(owner: str, repo: str, branch: str) -> list[str]:
-    """Paths of indexable text files (languages.py), filtered and capped; Python first, so code wins the cap."""
+    """Paths of indexable files (languages.py), filtered and capped; Python first and binaries last, so code wins
+    the cap."""
     # shortcut: if GitHub truncates the tree (very large repos) we index what came back; fine under the 300-file cap.
     tree = _get(f"{API}/repos/{owner}/{repo}/git/trees/{quote(branch, safe='')}?recursive=1").json()["tree"]
     paths = sorted(
@@ -62,7 +63,7 @@ def list_files(owner: str, repo: str, branch: str) -> list[str]:
         and item.get("size", 0) <= MAX_FILE_BYTES
         and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
         and not TEST_FILE.search(item["path"].rpartition("/")[2])),
-        key=lambda p: (language_of(p) != "python", p),
+        key=lambda p: (language_of(p) != "python", language_of(p) == "binary", p),  # code, other text, binaries
     )
     return paths[:MAX_FILES]
 
@@ -78,7 +79,8 @@ def fetch_repo(url: str) -> tuple[str, dict[str, str]]:
     branch = get_default_branch(owner, repo)
     paths = list_files(owner, repo, branch)
     with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:  # httpx.Client is safe to share across threads
-        sources = pool.map(lambda p: download_file(owner, repo, branch, p), paths)
+        # Binaries are markers only: listed, never downloaded.
+        sources = pool.map(lambda p: "" if language_of(p) == "binary" else download_file(owner, repo, branch, p), paths)
     return branch, dict(zip(paths, sources))
 
 

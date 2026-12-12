@@ -48,7 +48,8 @@ TREE = [
     blob("pkg/test_core.py"),
     blob("pkg/testing.py"),  # only "test_" files are skipped; kept
     blob("docs/guide.md"),
-    blob("logo.png"),  # not text
+    blob("logo.png"),  # a binary: listed last, as a marker
+    blob("tool.exe"),  # unknown: skipped
     blob("package-lock.json"),  # generated
     blob("web/app.min.js"),  # generated
     blob("Dockerfile"),
@@ -96,6 +97,7 @@ def test_list_files_filters_and_puts_python_first(fake_github):
         "README.md",
         "docs/guide.md",
         "web/latest.ts",
+        "logo.png",
     ]
 
 
@@ -108,7 +110,9 @@ def test_fetch_repo(fake_github):
     branch, files = github.fetch_repo("https://github.com/octo/hello")
     assert branch == "dev"
     assert files["pkg/core.py"] == "# /octo/hello/dev/pkg/core.py"
-    assert len(files) == 9
+    assert len(files) == 10
+    assert files["logo.png"] == ""  # never downloaded
+    assert not any("logo.png" in str(r.url) for r in fake_github)
 
 
 def test_token_sent_when_set(fake_github, monkeypatch):
@@ -163,4 +167,4 @@ def test_fetch_repo_downloads_in_parallel_and_keeps_paths_matched(fake_github, m
     monkeypatch.setattr(github, "download_file", slow_download)
     _, files = github.fetch_repo("https://github.com/octo/hello")
     assert peak[0] > 1  # more than one download at a time
-    assert all(src == f"# /octo/hello/dev/{path}" for path, src in files.items())
+    assert all(src == f"# /octo/hello/dev/{path}" for path, src in files.items() if path != "logo.png")
