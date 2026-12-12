@@ -12,6 +12,8 @@ type NodeDetail = {
 // Edge kind -> [label for outgoing, label for incoming].
 const LABELS: Record<string, [string, string]> = {
   imports: ['Imports', 'Imported by'], calls: ['Calls', 'Called by'], handles: ['Handled by', 'Serves routes'],
+  contains: ['Contains', 'Inside'], links: ['Links to', 'Linked from'], embeds: ['Embeds', 'Embedded in'],
+  mentions: ['Mentions', 'Mentioned in'],
 }
 
 // Made by the LLM on first open, then cached server-side; loads after the code so the panel never waits on it.
