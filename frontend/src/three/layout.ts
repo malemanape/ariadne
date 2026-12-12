@@ -1,0 +1,129 @@
+// Where everything goes in the archipelago, from file paths alone (no three.js, so it is testable).
+// Folders are islands; subfolders are islands up to 2 levels deep, deeper ones walled districts on their island;
+// single-child folder chains collapse into one island; each island's front-door file stands at its centre.
+// Positions are deterministic, so a repo always looks the same.
+
+export type FileRef = { id: string; path: string }
+export type Spot = { id: string; path: string; x: number; z: number }  // x, z relative to the island centre
+export type District = { name: string; x: number; z: number; r: number; files: Spot[] }
+export type Island = {
+  path: string  // folder ('' for the repo root)
+  name: string  // label: the folder path, or the repo root's "/"
+  parent: string | null  // the island this one hangs off (its folder's parent island)
+  x: number; z: number; r: number
+  frontDoor: string | null  // file id at the centre
+  files: Spot[]
+  districts: District[]
+}
+
+export const SLOT = 1.7  // a building's footprint radius
+const GAP = 0.5  // between buildings
+const SEA = 5  // between islands: room for a bridge
+const RIM = 1.3  // plaza edge to the island's rim
+const MAX_DEPTH = 2  // deeper folders become districts
+
+// Front doors, best first: the file a folder is entered through.
+const DOORS = ['__init__.py', 'index.ts', 'index.tsx', 'index.js', 'index.jsx', 'index.mjs', 'mod.rs', 'lib.rs', 'main.rs', 'main.go', 'main.py', 'readme.md', 'readme', 'index.md']
+export const doorRank = (path: string) => {
+  const i = DOORS.indexOf(path.slice(path.lastIndexOf('/') + 1).toLowerCase())
+  return i < 0 ? DOORS.length : i
+}
+
+type Folder = { path: string; files: FileRef[]; kids: Map<string, Folder> }
+
+function tree(files: FileRef[]) {
+  const root: Folder = { path: '', files: [], kids: new Map() }
+  for (const f of files) {
+    const parts = f.path.split('/')
+    let node = root
+    for (const part of parts.slice(0, -1)) {
+      if (!node.kids.has(part)) node.kids.set(part, { path: node.path ? `${node.path}/${part}` : part, files: [], kids: new Map() })
+      node = node.kids.get(part)!
+    }
+    node.files.push(f)
+  }
+  return root
+}
+
+// A folder with no files of its own and one subfolder is the same place as that subfolder.
+function collapse(f: Folder): Folder {
+  while (!f.files.length && f.kids.size === 1) f = [...f.kids.values()][0]
+  return f
+}
+const kids = (f: Folder) => [...f.kids.values()].map(collapse).sort((a, b) => a.path.localeCompare(b.path))
+const everyFile = (f: Folder): FileRef[] => [...f.files, ...kids(f).flatMap(everyFile)]
+
+// Golden-angle spiral packing: each circle takes the first spot, spiralling out from `from`, that clears the others.
+function place(r: number, taken: { x: number; z: number; r: number }[], gap: number, step: number, from = { x: 0, z: 0 }) {
+  for (let i = 0; i < 20000; i++) {
+    const a = i * 2.399963, d = step * Math.sqrt(i)
+    const x = from.x + Math.sin(a) * d, z = from.z + Math.cos(a) * d
+    if (taken.every((t) => Math.hypot(t.x - x, t.z - z) >= t.r + r + gap)) return { x, z }
+  }
+  throw new Error('layout: no room')  // unreachable: the spiral always finds open space
+}
+
+// Pack circles around a centre; returns positions and the radius that holds them all.
+function pack<T extends { r: number }>(items: T[]) {
+  const taken: (T & { x: number; z: number })[] = []
+  for (const it of items) taken.push({ ...it, ...place(it.r, taken, GAP, 0.6) })
+  return { placed: taken, r: Math.max(0, ...taken.map((t) => Math.hypot(t.x, t.z) + t.r)) }
+}
+
+const byDoorThenPath = (a: FileRef, b: FileRef) => doorRank(a.path) - doorRank(b.path) || a.path.localeCompare(b.path)
+
+function buildIsland(folder: Folder, depth: number, parent: string | null): Island {
+  const own = [...folder.files].sort(byDoorThenPath)
+  const door = own.length && doorRank(own[0].path) < DOORS.length ? own[0] : null
+  const districts = depth >= MAX_DEPTH ? kids(folder).map((d) => {
+    const inner = pack(everyFile(d).sort(byDoorThenPath).map((f) => ({ r: SLOT, f })))
+    return { name: d.path.slice(folder.path.length + 1), r: inner.r + 0.6, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
+  }) : []
+  // The front door first (the centre), then districts (big, so they go in early), then the rest by path.
+  const items = [
+    ...(door ? [{ r: SLOT, file: door, district: null }] : []),
+    ...districts.map((d) => ({ r: d.r, file: null, district: d })),
+    ...own.filter((f) => f !== door).map((f) => ({ r: SLOT, file: f, district: null })),
+  ]
+  const { placed, r } = pack(items)
+  return {
+    path: folder.path,
+    name: folder.path || '/',
+    parent,
+    x: 0, z: 0, r: Math.max(3, r + RIM),
+    frontDoor: door?.id ?? null,
+    files: placed.filter((p) => p.file).map((p) => ({ id: p.file!.id, path: p.file!.path, x: p.x, z: p.z })),
+    districts: placed.filter((p) => p.district).map((p) => ({ ...p.district!, x: p.x, z: p.z })),
+  }
+}
+
+export function layout(files: FileRef[]): Island[] {
+  const root = tree(files)
+  const islands: Island[] = []
+  // A folder with files is an island; one without (but with several subfolders) only passes its depth on.
+  const walk = (f: Folder, depth: number, parent: string | null) => {
+    const has = f.files.length > 0 || depth >= MAX_DEPTH
+    if (has) islands.push(buildIsland(f, depth, parent))
+    if (depth < MAX_DEPTH) for (const k of kids(f)) walk(k, depth + 1, has ? f.path : parent)
+  }
+  const top = collapse(root)  // a repo whose code all lives in src/pkg starts there
+  if (top.files.length) islands.push(buildIsland(top, 0, null))
+  for (const k of kids(top)) walk(k, 1, top.files.length ? top.path : null)
+  // Islands in the sky: each one spirals out from its parent island until it clears every other.
+  const at = new Map<string, Island>()
+  const taken: Island[] = []
+  for (const isl of islands) {
+    const from = isl.parent !== null ? at.get(isl.parent) : undefined
+    Object.assign(isl, place(isl.r, taken, SEA, 1.5, from ?? { x: 0, z: 0 }))
+    taken.push(isl)
+    at.set(isl.path, isl)
+  }
+  return islands
+}
+
+// A stable seed from a folder path, so each island keeps its own vines, falls and trees.
+export function seedOf(path: string) {
+  let h = 2166136261
+  for (let i = 0; i < path.length; i++) h = Math.imul(h ^ path.charCodeAt(i), 16777619)
+  return h >>> 0
+}
