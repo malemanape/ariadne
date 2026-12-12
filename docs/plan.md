@@ -118,8 +118,9 @@ Today only `.py` files are fetched, so a docs-only or skills repo indexes nothin
 - ✅ **6.4 Skills:** `SKILL.md` frontmatter becomes a `skill` node (name, description); files in its folder get `uses` edges.
   **Done when:** a skills repo shows one compound per skill with its description on hover.
   Needs `migrations/007_skills.sql`. In 2D a skill is a node leading its cluster of `uses` edges; the walled compound comes with 7.3.
-- **6.5 Many languages at once:** classes and functions for every grammar that ships a tags query (tree-sitter-language-pack).
+- ✅ **6.5 Many languages at once:** classes and functions for every grammar that ships a tags query (tree-sitter-language-pack).
   **Done when:** a JS repo and a Go repo show their classes and functions.
+  `app/lang/generic.py` uses the pack's tree-sitter structure extraction (grammars download on first use; a grammar that won't load leaves the file plain). Checked on `rs/xid` and `lukeed/clsx`.
 - **6.6 Imports, one language at a time:** JS/TS, then Java, Go, Rust, C/C++. Each its own small resolver with tests.
   **Done when:** each language's sample repo shows correct import edges.
 - **6.7 Other shapes:** config files (`.yaml`, `.json`, `.toml`: top-level keys), notebooks (cells as floors), binaries as sealed markers.

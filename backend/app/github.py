@@ -12,6 +12,8 @@ API = "https://api.github.com"
 RAW = "https://raw.githubusercontent.com"
 # Tests are skipped so they don't crowd real code out of retrieval's top-k.
 SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", "migrations", "tests"}
+# Test files by each language's convention: test_x.py, x_test.go, x.test.js / x.spec.ts.
+TEST_FILE = re.compile(r"^test_|_test\.go$|\.(test|spec)\.[cm]?[jt]sx?$")
 MAX_FILE_BYTES = 200_000
 MAX_FILES = 300
 DOWNLOAD_WORKERS = 8  # parallel raw-file downloads; raw.githubusercontent.com isn't API rate-limited
@@ -59,7 +61,7 @@ def list_files(owner: str, repo: str, branch: str) -> list[str]:
         and language_of(item["path"])
         and item.get("size", 0) <= MAX_FILE_BYTES
         and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
-        and not item["path"].rpartition("/")[2].startswith("test_")),
+        and not TEST_FILE.search(item["path"].rpartition("/")[2])),
         key=lambda p: (language_of(p) != "python", p),
     )
     return paths[:MAX_FILES]
