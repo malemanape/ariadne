@@ -15,6 +15,7 @@ const W = 180
 const H = 36
 const THREAD = 'var(--color-thread)'
 const IMPACT = 'var(--color-impact)'
+const HOVER = 'var(--color-blue)'
 const HEAT = ['var(--color-heat-1)', 'var(--color-heat-2)', 'var(--color-heat-3)']
 
 type Hotspots = { commits: number; since: string | null; until: string | null; files: Record<string, number> }
@@ -66,8 +67,9 @@ function hopsByNode(nodes: GraphNode[], impact: Impact) {
   return hops
 }
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact, onClearImpact }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact, onClearImpact, threeD = false }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
+  threeD?: boolean  // the 3D city instead of the 2D graph (toggled in the top bar; thread and step carry over)
   selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
   impact?: Impact | null  // a blast radius to show instead of the thread
@@ -78,7 +80,6 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const [heatOn, setHeatOn] = useState(false)
   const [heat, setHeat] = useState<Hotspots | null>(null)
   const [heatError, setHeatError] = useState('')
-  const [threeD, setThreeD] = useState(false)
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
   const reduced = useReducedMotion()
   // Hover card: shown on hover or keyboard focus; a short delay lets the pointer move from the node onto the card.
@@ -107,6 +108,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     // Graph node each step lands on, so consecutive steps can light up the edge between them.
     const path = shown.map((s) => graph.nodes.find((n) => onNode(s, n))?.id)
     const hops = new Set(path.slice(1).map((t, i) => `${path[i]}->${t}`))
+    // Hover or focus: the node and its neighbours stay lit, everything else fades.
+    const near = hover ? new Set([hover, ...graph.edges.flatMap((e) => (e.source_id === hover ? [e.target_id] : e.target_id === hover ? [e.source_id] : []))]) : null
     const nodes: Node[] = graph.nodes.map((n) => {
       const steps = shown.flatMap((s, i) => (onNode(s, n) ? [i + 1] : []))
       const hop = blast?.get(n.id)
@@ -121,6 +124,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         sourcePosition: Position.Right,
         targetPosition: Position.Left,
         selected: n.id === selectedId,
+        className: n.id === hover && !reduced ? 'pulse-soft' : undefined,
         data: {
           label: (
             <>
@@ -133,27 +137,34 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         style: {
           width: W,
           ...(shade ? { background: shade } : {}),
-          ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : active ? { opacity: 0.3 } : {}),
+          ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : {}),
+          ...((near ? !near.has(n.id) : active && !color) ? { opacity: 0.3 } : {}),
         },
       }
     })
     const edges: Edge[] = graph.edges.map((e) => {
       const onThread = hops.has(`${e.source_id}->${e.target_id}`) || hops.has(`${e.target_id}->${e.source_id}`)
       const onBlast = blast !== null && blast.has(e.source_id) && blast.has(e.target_id)
-      const color = onThread ? THREAD : onBlast ? IMPACT : undefined
+      const touching = hover !== null && (e.source_id === hover || e.target_id === hover)
+      const color = onThread ? THREAD : onBlast ? IMPACT : touching ? HOVER : undefined
       return {
         id: `${e.source_id}->${e.target_id}`,
         source: e.source_id,
         target: e.target_id,
         markerEnd: { type: MarkerType.ArrowClosed, color },
-        style: color ? { stroke: color, strokeWidth: 2 } : active ? { opacity: 0.15 } : undefined,
+        // Flowing dashes run from importer (source) to imported, like the calls they stand for.
+        animated: touching && !reduced,
+        style: {
+          ...(color ? { stroke: color, strokeWidth: onThread ? 4 : 2 } : {}),
+          ...((near ? !touching : active && !color) ? { opacity: 0.15 } : {}),
+        },
         zIndex: color ? 1 : 0,
       }
     })
     // What to bring into view: the whole blast radius, or the thread / tour step being played.
     const focus = blast ? [...blast.keys()] : step !== undefined ? path.slice(-1).filter((id): id is string => !!id) : []
     return { nodes, edges, focus }
-  }, [graph, thread, step, impact, heatOn, heat, selectedId])
+  }, [graph, thread, step, impact, heatOn, heat, selectedId, hover, reduced])
 
   const focusKey = view?.focus.join(',') ?? ''
   useEffect(() => {
@@ -190,14 +201,6 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const tools = (
     <>
       {!threeD && toggle}
-      <button
-        aria-pressed={threeD}
-        onClick={() => setThreeD(!threeD)}
-        className={`btn ${threeD ? 'bg-ink text-bg' : ''}`}
-        title="Pixel-art 3D view: files as buildings, folders as platforms"
-      >
-        3D
-      </button>
       <button
         aria-pressed={heatOn}
         onClick={toggleHeat}
