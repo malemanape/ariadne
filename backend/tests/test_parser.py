@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from app import parser
 from app.parser import parse_file
 
 SAMPLE = (Path(__file__).parent / "fixtures" / "sample.py").read_text()
@@ -166,3 +167,19 @@ def test_router_prefixes_are_applied_like_each_framework_does():
         "health": [("GET", "/health")],  # no prefix
         "unknown_router": [("GET", "/x")],  # router defined elsewhere: path as written
     }
+
+
+def test_plain_file_is_one_node_with_no_structure():
+    [node] = parse_file("docs/intro.md", "# Intro\n\nHello [x](y.md)\n")
+    assert (node.kind, node.name, node.start_line, node.end_line, node.imports) == ("file", "docs/intro.md", 1, 3, [])
+
+
+def test_long_plain_file_is_chunked_by_lines(monkeypatch):
+    monkeypatch.setattr(parser, "CHUNK_CHARS", 20)
+    source = "\n".join(f"line {i:02}" for i in range(1, 8))  # 7 lines of 7 chars + newline
+    file_node, *chunks = parse_file("notes.txt", source)
+    assert file_node.code == source
+    assert [(c.kind, c.name, c.start_line, c.end_line) for c in chunks] == [
+        ("chunk", "notes.txt:1-3", 1, 3), ("chunk", "notes.txt:4-6", 4, 6), ("chunk", "notes.txt:7-7", 7, 7),
+    ]
+    assert "\n".join(c.code for c in chunks) == source  # nothing lost or repeated

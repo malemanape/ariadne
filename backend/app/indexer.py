@@ -28,16 +28,17 @@ def index_repo(repo_id: str, url: str) -> None:
         PROGRESS[repo_id] = {"stage": "fetching"}
         _, files = fetch_repo(url)
         if not files:  # else it ends "ready" with an empty graph and nothing to ask about
-            raise ValueError("No Python files found in this repo (v1 indexes Python only)")
+            raise ValueError("No readable text files found in this repo")
         PROGRESS[repo_id] = {"stage": "parsing", "files": len(files)}
-        nodes = [n for path, src in files.items() for n in parse_file(path, src)]
-        ids = []
-        # Embed and insert per batch to keep each request (and memory) bounded.
-        size = settings.embedding_batch_size
-        for i in range(0, len(nodes), size):
-            PROGRESS[repo_id] = {"stage": "embedding", "done": i, "total": len(nodes), "files": len(files)}
-            chunk = nodes[i : i + size]
-            ids += db.insert_nodes(repo_id, chunk, embed(_texts(chunk)))
+        parsed = [n for path, src in files.items() for n in parse_file(path, src)]
+        nodes = [n for n in parsed if n.kind != "chunk"]
+        chunks = [n for n in parsed if n.kind == "chunk"]  # for retrieval only: no edges
+        ids = _store(repo_id, nodes, 0, len(parsed), len(files))
+        if chunks:
+            try:
+                _store(repo_id, chunks, len(nodes), len(parsed), len(files))
+            except httpx.HTTPStatusError as e:  # DB without migrations/005: files are still embedded from their start
+                log.warning("Skipped chunks (run migrations/005_chunks.sql?): %s", e)
         PROGRESS[repo_id] = {"stage": "linking", "files": len(files)}
         routes, route_ids = route_nodes(nodes), []
         if routes:
@@ -59,6 +60,17 @@ def index_repo(repo_id: str, url: str) -> None:
         error = str(e) or type(e).__name__
         PROGRESS[repo_id] = {"stage": "failed", "error": error}  # first, so the stream ends even if the DB is down
         db.set_status(repo_id, "failed", error)
+
+
+def _store(repo_id: str, nodes: list[Node], done: int, total: int, files: int) -> list[str]:
+    """Embed and insert per batch, to keep each request (and memory) bounded. Returns the new ids in order."""
+    ids = []
+    size = settings.embedding_batch_size
+    for i in range(0, len(nodes), size):
+        PROGRESS[repo_id] = {"stage": "embedding", "done": done + i, "total": total, "files": files}
+        batch = nodes[i : i + size]
+        ids += db.insert_nodes(repo_id, batch, embed(_texts(batch)))
+    return ids
 
 
 def _texts(nodes: list[Node]) -> list[str]:
