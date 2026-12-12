@@ -10,6 +10,7 @@ import re
 from collections import deque
 
 from app import db
+from app.languages import language_of
 from app.llm import ask_llm
 
 MAX_HOPS = 3
@@ -70,7 +71,7 @@ def explain(target: dict, affected: list[dict]) -> dict[str, str]:
     )
     prompt = (
         f"Target: {target['kind']} {target['name']} ({target['path']})\n"
-        f"```python\n{target['code'][:EXPLAIN_CODE_CHARS]}\n```\n\n"
+        f"```{language_of(target['path']) or ''}\n{target['code'][:EXPLAIN_CODE_CHARS]}\n```\n\n"
         f"Places that depend on it (how they are linked):\n{listing}"
     )
     reasons = {}
