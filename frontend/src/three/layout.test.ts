@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildingOf, connections, layout, SLOT, squareKeeps } from './layout'
+import { buildingOf, connections, layout, route, SLOT, squareKeeps } from './layout'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
 const byPath = (paths: string[]) => new Map(layout(refs(paths)).map((i) => [i.path, i]))
@@ -56,6 +56,15 @@ describe('connections', () => {
     const { roads, bridges } = connections(islands, imports)
     expect(roads).toEqual([imports[0]])
     expect(bridges.map((b) => [b.a, b.b, b.count, b.kind])).toEqual([['a', 'b', 1, 'rope'], ['b', 'c', 4, 'wood'], ['a', 'c', 11, 'stone']])
+  })
+})
+
+describe('route', () => {
+  it('takes the fewest bridges, in walking order, or none when nothing joins them', () => {
+    const [ab, bc, cd, ad] = [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'a']].map(([a, b]) => ({ a, b }))
+    expect(route('a', 'c', [ab, bc])).toEqual([{ bridge: ab, from: 'a' }, { bridge: bc, from: 'b' }])
+    expect(route('a', 'd', [ab, bc, cd, ad])).toEqual([{ bridge: ad, from: 'a' }])
+    expect([route('a', 'x', [ab]), route('a', 'a', [ab])]).toEqual([[], []])
   })
 })
 

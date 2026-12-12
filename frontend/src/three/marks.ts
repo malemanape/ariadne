@@ -16,6 +16,7 @@ export type Marks = {
   pathColor: string
   walk: string[]  // file ids the thread visits, in order (consecutive steps in one file are one stop)
   pulse: string | null
+  warmth: Map<string, number>  // night: file id -> its commits as a share of the busiest file's, 0 to 1
   hottest: string | null  // night: the busiest file, where Ariadne holds her lantern
   yarn: number  // how much of her ball is left, 1 (nothing unrolled) to 0.3 (the whole thread)
   visited: string | null  // the function or section the last step reached: its desk glows inside the building
@@ -39,7 +40,7 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     for (const id of [s.class?.id, ...s.functions.map((fn) => fn.id)]) if (id) floorOf.set(id, Math.min(i, MAX_FLOORS - 1))
   })
   const all = (path: string) => Array.from({ length: Math.min(MAX_FLOORS, Math.max(1, byPath.get(path)?.sections.length ?? 1)) }, (_, i) => i)
-  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), hops: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, hottest: null, yarn: 1, visited: null }
+  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), hops: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, warmth: new Map(), hottest: null, yarn: 1, visited: null }
 
   if (impact) {  // dusk: a thread ring at the origin, impact rings on everything that may be affected
     const root = byPath.get(impact.root.path)
@@ -65,6 +66,7 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     for (const f of map.files) {
       const n = all(f.path).length, lit = busiest ? Math.round(((heat[f.path] ?? 0) / busiest) * n) : 0
       if (busiest && heat[f.path] === busiest) out.hottest ??= f.id
+      if (heat[f.path]) out.warmth.set(f.id, heat[f.path] / busiest)
       if (lit) out.floors.set(f.id, all(f.path).slice(0, lit))
     }
   }

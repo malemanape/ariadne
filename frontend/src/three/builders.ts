@@ -151,7 +151,7 @@ export function rng(seed: number) {
 // An island: the tiled plaza on top, a grassy rim, an uneven rock underneath, and its own mix of vines, waterfalls,
 // bushes, trees, boulders and flowers from `seed`. Decoration only: none of it carries meaning.
 // Returns the rock (always shown), the decoration (hidden when zoomed far out) and `move`, which sways the vines
-// and runs the water at time t.
+// and runs the water at time t. `grass` lights up with the island (hotspots, blast radius).
 export function island(r: number, seed: number) {
   const R = rng(seed)
   const g = new THREE.Group(), decor = new THREE.Group()
@@ -169,7 +169,8 @@ export function island(r: number, seed: number) {
   })
   tiles.receiveShadow = true
   g.add(tiles)
-  g.add(mesh(new THREE.CylinderGeometry(r, r + 0.1, 0.4, 40), mat(C.green), 0, -0.22, 0))
+  const grass = own(C.green)
+  g.add(mesh(new THREE.CylinderGeometry(r, r + 0.1, 0.4, 40), grass, 0, -0.22, 0))
   g.add(mesh(new THREE.CylinderGeometry(r + 0.1, r * 0.9, 1.2, 14), mat(C.stone), 0, -1.0, 0))
   const underH = r * (0.8 + R() * 0.6)  // its base stays under the plaza
   const under = mesh(new THREE.ConeGeometry(r * 0.9, underH, 9), mat(C.slate), 0, -1.5 - underH / 2, 0)
@@ -226,7 +227,7 @@ export function island(r: number, seed: number) {
     for (const s of streaks) s.m.position.y = s.len * (0.5 - ((s.at + (t * 2.4) / s.len) % 1)) * 0.9
   }
   move(0)
-  return { group: g, decor, move }
+  return { group: g, decor, grass, move }
 }
 
 // A walled district: a ring of wall blocks with a gap for the gate, facing the camera.

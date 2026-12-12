@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { around, FRONT, box, bridge as buildBridge, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, mat, mesh, plaque, rng, walls, type Keep, type Section } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { keepInterior, libraryInterior, type Interior } from './interiors'
-import { buildingOf, connections, layout, seedOf, squareKeeps, type Building, type Spot } from './layout'
+import { buildingOf, connections, layout, route, seedOf, squareKeeps, type Building, type Spot } from './layout'
 import { flows } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C } from './palette'
@@ -163,18 +163,27 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     s.visible = false
     landscape.add(s)
   }
-  const bridgeOf = (a: string, b: string) => bridges.find((br) => (br.a === a && br.b === b) || (br.a === b && br.b === a))
-  // The way from one keep's door to another's: straight across a plaza, or over the bridge between their islands.
+  type Built = (typeof bridges)[number]
+  // The way from one keep's door to another's: straight across a plaza, or over the bridges between their islands
+  // (through the air only where no chain of bridges joins them).
   const floorPath = (a: Placed, b: Placed, y: number) => {
     const from = door(a, y), to = door(b, y)
-    const br = a.island === b.island ? undefined : bridgeOf(a.island, b.island)
-    if (!br) return [from, from.clone().lerp(to, 0.5), to]
-    const [e0, e1] = br.a === a.island ? br.ends : [br.ends[1], br.ends[0]]
-    const deck = Array.from({ length: 9 }, (_, i) => {
-      const t = i / 8
-      return new THREE.Vector3(e0[0] + (e1[0] - e0[0]) * t, y + sagAt(br.kind, br.a === a.island ? t : 1 - t), e0[1] + (e1[1] - e0[1]) * t)
+    const legs = route(a.island, b.island, bridges)
+    if (!legs.length) return [from, from.clone().lerp(to, 0.5), to]
+    const deck = legs.flatMap(({ bridge: br, from: start }) => {
+      const ahead = br.a === start, [e0, e1] = ahead ? br.ends : [br.ends[1], br.ends[0]]
+      return Array.from({ length: 9 }, (_, i) => {
+        const t = i / 8
+        return new THREE.Vector3(e0[0] + (e1[0] - e0[0]) * t, y + sagAt(br.kind, ahead ? t : 1 - t), e0[1] + (e1[1] - e0[1]) * t)
+      })
     })
     return [from, ...deck, to]
+  }
+
+  const onBridge = (br: Built, p: THREE.Vector3) => {
+    const [[ax, az], [bx, bz]] = br.ends, dx = bx - ax, dz = bz - az
+    const t = ((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz)
+    return t > 0 && t < 1 && Math.hypot(p.x - ax - t * dx, p.z - az - t * dz) < 0.3
   }
 
   const guide = buildAriadne({ ballR: 0.13 })
@@ -350,7 +359,6 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const yarn = new THREE.Group()
   world.add(yarn)
   const yarnMat = new THREE.MeshLambertMaterial({ color: C.thread, emissive: C.wine })
-  const WALK_S = 1.1
   const toward = flows(map)
   const beadMat = mat(C.cream, C.impact), BEADS = 3
   let beads: { m: THREE.Mesh; curve: THREE.Curve<THREE.Vector3>; at: number; speed: number }[] = []
@@ -358,9 +366,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   let shown: string[] = []
   let arrived = -9
   let host: THREE.Group | null = null  // the keep she's walking to; it pulses when she gets there
-  let walk: { pts: THREE.Vector3[]; start: number } | null = null
+  let walk: { pts: THREE.Vector3[]; start: number; time: number } | null = null
+  const lengthsOf = (pts: THREE.Vector3[]) => pts.slice(1).map((p, i) => pts[i].distanceTo(p))
   function alongPath(pts: THREE.Vector3[], u: number) {
-    const lengths = pts.slice(1).map((p, i) => pts[i].distanceTo(p))
+    const lengths = lengthsOf(pts)
     let d = u * lengths.reduce((a, b) => a + b, 0)
     for (let i = 0; i < lengths.length; i++) {
       if (d <= lengths[i] || i === lengths.length - 1) return pts[i].clone().lerp(pts[i + 1], lengths[i] ? Math.min(1, d / lengths[i]) : 1)
@@ -375,11 +384,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const o of yarn.children) (o as THREE.Mesh).geometry.dispose()
     yarn.clear()
     beads = []
+    for (const br of bridges) br.deck.emissive.set('#000000')  // a walk cut short may have left one glowing
     for (let i = 1; i < steps.length; i++) {
       const pts = floorPath(placed.get(steps[i - 1])!, placed.get(steps[i])!, 0.1)
       if (pts[0].distanceTo(pts[2]) <= 0.01) continue
       const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1)
-      yarn.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.09, 6), yarnMat))
+      yarn.add(new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 12, 0.09, 6), yarnMat))
       const a = steps[i - 1], b = steps[i], back = toward.has(`${b}\n${a}`) && !toward.has(`${a}\n${b}`)
       for (let k = 0; k < BEADS; k++) {
         const m = mesh(new THREE.SphereGeometry(0.15, 8, 6), beadMat)
@@ -391,7 +401,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const last = placed.get(steps[steps.length - 1] ?? '')
     if (grew && shown.length && !opts.reduced) {
       host = last!.keep.group
-      walk = { pts: floorPath(placed.get(shown[shown.length - 1])!, last!, 0), start: clock.getElapsedTime() }
+      const pts = floorPath(placed.get(shown[shown.length - 1])!, last!, 0)
+      const far = lengthsOf(pts).reduce((a, b) => a + b, 0)
+      walk = { pts, start: clock.getElapsedTime(), time: Math.min(4, Math.max(1.1, far / 12)) }  // a long way takes longer, up to a point
     } else if (last) {
       walk = null
       host?.scale.set(1, 1, 1)
@@ -437,7 +449,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     cast.add(m)
     return m
   })
-  let blast: { start: number; rings: { m: THREE.Mesh; hop: number }[] } | null = null
+  let blast: { start: number; rings: { m: THREE.Mesh; hop: number }[]; reach: { hop: number; light: () => void }[] } | null = null
   function moveBlast(t: number) {
     if (!blast) return
     const since = t - blast.start, beat = since % BLOW_S
@@ -448,6 +460,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       w.visible = r > 1.7 && r < 7
       w.scale.set(r, r, 1)
     })
+    blast.reach = blast.reach.filter((r) => {  // bridges, then the islands behind them, light up as the blast gets there
+      if (since < 0.25 + r.hop * HOP_S) return true
+      r.light()
+      return false
+    })
     for (const r of blast.rings) {
       const u = Math.min(1, Math.max(0, (since - 0.25 - r.hop * HOP_S) / 0.4))
       r.m.visible = u > 0
@@ -455,8 +472,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     }
   }
   let hot: THREE.MeshLambertMaterial[] = []  // lit windows that breathe at night
-  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map() }: {
-    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>
+  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map(), walk: ids = [], warmth = new Map() }: {
+    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number>
   }) {
     guide.ball.scale.setScalar(left)
     const o = placed.get(origin ?? '')
@@ -482,7 +499,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     }
     for (const o of ringGroup.children) (o as THREE.Mesh).geometry.dispose()
     ringGroup.clear()
-    blast = o && !opts.reduced ? { start: clock.getElapsedTime(), rings: [] } : null
+    blast = o && !opts.reduced ? { start: clock.getElapsedTime(), rings: [], reach: [] } : null
     for (const w of waves) w.visible = false
     bull.axe.rotation.x = 0
     for (const [id, color] of rings) {
@@ -494,8 +511,37 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       blast?.rings.push({ m: ring, hop: hops.get(id) ?? 1 })
     }
     for (const r of roads.values()) r.mat.color.set(linked.has(r.a) && linked.has(r.b) ? pathColor : C.light)
-    const litIslands = new Set([...linked].map((id) => placed.get(id)?.island))
-    for (const br of bridges) br.deck.color.copy(litIslands.has(br.a) && litIslands.has(br.b) ? new THREE.Color(pathColor) : br.plain)
+    // Across islands: the thread lights the bridges it crosses, a blast the ones it spreads over (and the islands
+    // behind them, hop by hop), hotspots whole islands by their busiest file.
+    for (const br of bridges) br.deck.color.copy(br.plain)
+    const shine = (path: string, color: string | null, glow = 1) => {
+      const { grass } = lands.get(path)!
+      grass.color.set(color ?? C.green)
+      grass.emissive.set(color ?? '#000000')
+      grass.emissiveIntensity = glow
+    }
+    for (const path of lands.keys()) shine(path, null)
+    const cross = (from: string, to: string) => route(from, to, bridges).forEach(({ bridge }) => bridge.deck.color.set(pathColor))
+    const stops = ids.flatMap((id) => placed.get(id)?.island ?? [])
+    stops.slice(1).forEach((to, i) => cross(stops[i], to))
+    if (o) {
+      const nearest = new Map<string, number>()
+      for (const [id, hop] of hops) {
+        const path = placed.get(id)?.island
+        if (path !== undefined) nearest.set(path, Math.min(hop, nearest.get(path) ?? hop))
+      }
+      for (const [path, hop] of nearest) {
+        const light = () => { cross(o.island, path); shine(path, path === o.island ? C.thread : C.impact, 0.6) }
+        if (blast) blast.reach.push({ hop, light })
+        else light()
+      }
+    }
+    const heatOf = new Map<string, number>()
+    for (const [id, share] of warmth) {
+      const path = placed.get(id)?.island
+      if (path !== undefined) heatOf.set(path, Math.max(share, heatOf.get(path) ?? 0))
+    }
+    for (const [path, share] of heatOf) shine(path, share > 0.66 ? C.glow : share > 0.33 ? C.sky : C.blue, 0.4 + share * 0.6)
   }
 
   let pulsing: THREE.Group | null = null
@@ -525,9 +571,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       for (const p of placed.values()) if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
     }
     if (walk) {
-      const u = Math.min(1, (t - walk.start) / WALK_S)
+      const u = Math.min(1, (t - walk.start) / walk.time)
       const here = alongPath(walk.pts, u), ahead = alongPath(walk.pts, Math.min(1, u + 0.02))
       guide.group.position.set(here.x, Math.abs(Math.sin(u * Math.PI * 6)) * 0.08, here.z)
+      for (const br of bridges) br.deck.emissive.set(u < 1 && onBridge(br, here) ? C.thread : '#000000')  // it glows under her feet
       if (ahead.distanceTo(here) > 1e-4) guide.group.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z)
       if (u === 1) {
         walk = null

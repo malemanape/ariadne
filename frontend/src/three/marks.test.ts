@@ -28,6 +28,7 @@ describe('marks', () => {
     const m = marks(MAP, { thread: [], heat: { 'a.py': 4, 'c.py': 2 } })
     expect(m.mood).toBe('night')
     expect(m.floors).toEqual(new Map([['a', [0, 1]], ['c', [0]]]))
+    expect(m.warmth).toEqual(new Map([['a', 1], ['c', 0.5]]))
     expect([m.hottest, m.walk]).toEqual(['a', ['a']])  // Ariadne waits there with her lantern
   })
 

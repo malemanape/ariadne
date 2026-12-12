@@ -19,6 +19,11 @@ const map: RepoMap = fake.length
   ? { files: fake.map(([path, n]) => ({ id: path, path, lines: 10, sections: Array.from({ length: Number(n ?? 1) }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [] })) })), code: [], imports: [], calls: [], inherits: [], links: [], embeds: [] }
   : q.get('map') ? await (await fetch(q.get('map')!)).json()  // a /map saved as a file under frontend/
   : await api<RepoMap>(`/repos/${q.get('repo')}/map`)
+// ?imports=<path>><path>,... adds imports (roads and bridges) to it.
+for (const pair of (q.get('imports') ?? '').split(',').filter(Boolean)) {
+  const [source_id, target_id] = pair.split('>')
+  map.imports.push({ source_id, target_id })
+}
 const byPath = new Map(map.files.map((f) => [f.path, f.id]))
 const city = createCity(document.getElementById('city')!, map, {
   reduced: q.get('reduced') !== '0',  // still by default: screenshots shouldn't depend on timing
