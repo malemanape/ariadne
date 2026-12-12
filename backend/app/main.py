@@ -180,7 +180,7 @@ def repo_hotspots(repo_id: UUID):
 
 @app.get("/repos/{repo_id}/map")
 def repo_map_view(repo_id: UUID):
-    """Files with their classes and functions, plus imports: what the 3D view builds its city from."""
+    """Files with their classes and functions, and the edges between them: what the 3D view builds its city and rooms from."""
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
@@ -191,7 +191,8 @@ def repo_map_view(repo_id: UUID):
     nested = [s for s in sections if SECTION_SEP in s["name"]]
     return repo_map.build(
         db.list_nodes(rid, "file"), db.list_nodes(rid, "class") + top, db.list_nodes(rid, "function") + nested,
-        db.list_edges(rid, "contains"), db.list_edges(rid, "imports"),
+        db.list_edges(rid, "contains"), {kind: db.list_edges(rid, kind) for kind in ("imports", "calls", "inherits", "links", "embeds")},
+        db.sections_with_code(rid),
     )
 
 

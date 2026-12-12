@@ -97,6 +97,13 @@ def test_graph_queries_skip_code_and_embedding(monkeypatch):
     assert edges["kind"] == "eq.imports" and edges["repo_id"] == "eq.r1"
 
 
+def test_sections_with_code_asks_for_fenced_sections(monkeypatch):
+    seen = mock(monkeypatch, [{"id": "s1"}])
+    assert db.sections_with_code("r1") == ["s1"]
+    q = seen[0].url.params
+    assert q["kind"] == "eq.section" and "```" in q["or"] and q["select"] == "id"
+
+
 def test_graph_queries_page_past_the_row_cap(monkeypatch):
     seen = []
     rows = [{"source_id": str(i), "target_id": "t", "kind": "imports"} for i in range(5)]
