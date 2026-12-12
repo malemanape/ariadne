@@ -10,7 +10,7 @@ const MAP: RepoMap = {
     { id: 'b', path: 'b.py', lines: 9, sections: [{ class: null, functions: [{ id: 'fb', name: 'g' }] }] },
     { id: 'c', path: 'c.py', lines: 9, sections: [{ class: null, functions: [] }, { class: { id: 'Cc', name: 'C' }, functions: [] }] },
   ],
-  imports: [],
+  code: [], imports: [], calls: [], inherits: [], links: [], embeds: [],
 }
 
 describe('marks', () => {
@@ -19,7 +19,7 @@ describe('marks', () => {
     const m = marks(MAP, { thread })
     expect(m.mood).toBe('golden')
     expect(m.floors).toEqual(new Map([['a', [1, 0]], ['b', [0]]]))
-    expect(m.walk).toEqual(['a', 'b'])
+    expect([m.walk, m.visited]).toEqual([['a', 'b'], 'fb'])
     expect(marks(MAP, { thread, step: 1 }).floors).toEqual(new Map([['a', [1]]]))
   })
 

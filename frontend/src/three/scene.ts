@@ -2,14 +2,18 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, ariadne as buildAriadne, box, bridge as buildBridge, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, interior, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
+import { around, FRONT, ariadne as buildAriadne, box, bridge as buildBridge, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
+import { keepInterior, libraryInterior, type Interior } from './interiors'
 import { buildingOf, connections, layout, seedOf, squareKeeps, type Building, type Spot } from './layout'
-import { GLOW, LIGHTS, sky, type Mood } from './mood'
+import { GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
+import { roomOf } from './room'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
-export type RepoMap = { files: MapFile[]; imports: { source_id: string; target_id: string }[] }
+type Edge = { source_id: string; target_id: string }
+// `code`: ids of the doc sections that hold a code block.
+export type RepoMap = { files: MapFile[]; code: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
 type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string }
 
 export const MAX_FLOORS = 7
@@ -57,7 +61,6 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   controls.enableDamping = true
   controls.enablePan = false
   controls.minZoom = 0.3
-  controls.maxZoom = 5
   controls.autoRotate = !opts.reduced
   controls.autoRotateSpeed = 0.4
   controls.addEventListener('start', () => { controls.autoRotate = false })
@@ -177,6 +180,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const w = container.clientWidth || 1, h = container.clientHeight || 1
     px.setPixel(pixel, w, h)
     const view = Math.max(8, span * 0.45), aspect = w / h
+    controls.maxZoom = Math.max(5, view / 3)  // close enough to fill the view with one room, however big the repo
     Object.assign(camera, { left: -view * aspect, right: view * aspect, top: view, bottom: -view, near: 0.1, far: 400 })
     camera.updateProjectionMatrix()
   }
@@ -202,7 +206,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const deskAt = (e: PointerEvent) => (inside ? hit(e, inside.desks) : null)
   const onMove = (e: PointerEvent) => {
     const desk = deskAt(e)
-    if (desk) return opts.onHover(`${desk.userData.label}()`, e.clientX, e.clientY)
+    if (desk) return opts.onHover(desk.userData.label as string, e.clientX, e.clientY)
     const p = inside ? null : keepAt(e)
     opts.onHover(p ? `${p.file.path} · ${p.file.sections.length} floor(s)` : null, e.clientX, e.clientY)
   }
@@ -222,7 +226,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   el.addEventListener('pointerleave', onLeave)
 
   // ---- Inside a keep: the keep cut open, one floor per class, one desk per function ----------------
-  let inside: { id: string; group: THREE.Group; desks: THREE.Mesh[] } | null = null
+  let inside: (Interior & { id: string }) | null = null
+  let visited: string | null = null  // the function or section the thread is at
   const goal = { target: home.clone(), offset: MAP_VIEW.clone(), zoom: 1, moving: false }
   function aim(target: THREE.Vector3, zoom: number, offset: THREE.Vector3) {
     goal.target.copy(target)
@@ -238,6 +243,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   function exit() {
     if (!inside) return
     world.remove(inside.group)
+    inside.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose()
+      if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose() }
+    })
     others(true)
     inside = null
     aim(home, 1, MAP_VIEW)
@@ -247,10 +256,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const p = placed.get(id)
     if (!p || inside?.id === id || !HAS_FLOORS.has(p.kind)) return  // workshops, houses, crates and docks stay shut
     exit()
-    const room = interior(p.file.sections)
+    const docs = p.kind !== 'keep'
+    const room = (docs ? libraryInterior : keepInterior)(p.file.sections, roomOf(p.file, map, docs))
+    room.visit(visited)
+    paint(room)
     room.group.position.set(p.x, 0.3, p.z)
     world.add(room.group)
-    inside = { id, group: room.group, desks: room.desks }
+    inside = { id, ...room }
     others(false)
     const center = new THREE.Vector3(p.x, 0.3 + room.height / 2, p.z).add(world.position)
     const view = Math.max(8, span * 0.45)
@@ -295,6 +307,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
 
   let mood: Mood = 'golden'
+  const paint = (room: Interior) => {
+    const [glass, glow] = PANE[mood]
+    room.glass.color.set(glass)
+    room.glass.emissive.set(glow)
+  }
   function setMood(m: Mood) {
     mood = m
     const l = LIGHTS[m]
@@ -305,6 +322,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     sun.color.set(l.sun)
     sun.intensity = l.sunPower
     rim.intensity = l.rim
+    if (inside) paint(inside)
   }
   setMood('golden')
 
@@ -312,9 +330,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // (file id -> colour), and the roads between two `linked` files (bridges between their islands) in `pathColor`.
   const ringGroup = new THREE.Group()
   world.add(ringGroup)
-  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky }: {
-    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string
+  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null }: {
+    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null
   }) {
+    visited = at
+    inside?.visit(at)
     const [glass, glow] = GLOW[mood]
     for (const [id, p] of placed) {
       const lit = new Set(floors.get(id) ?? [])

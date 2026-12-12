@@ -9,7 +9,8 @@ const q = new URLSearchParams(location.search)
 // ?paths=a.py:3,docs/x.md,... builds a made-up map instead (path:floors), to see any shape without indexing.
 const fake = (q.get('paths') ?? '').split(',').filter(Boolean).map((p) => p.split(':'))
 const map: RepoMap = fake.length
-  ? { files: fake.map(([path, n]) => ({ id: path, path, lines: 10, sections: Array.from({ length: Number(n ?? 1) }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [] })) })), imports: [] }
+  ? { files: fake.map(([path, n]) => ({ id: path, path, lines: 10, sections: Array.from({ length: Number(n ?? 1) }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [] })) })), code: [], imports: [], calls: [], inherits: [], links: [], embeds: [] }
+  : q.get('map') ? await (await fetch(q.get('map')!)).json()  // a /map saved as a file under frontend/
   : await api<RepoMap>(`/repos/${q.get('repo')}/map`)
 const byPath = new Map(map.files.map((f) => [f.path, f.id]))
 const city = createCity(document.getElementById('city')!, map, {
@@ -18,8 +19,12 @@ const city = createCity(document.getElementById('city')!, map, {
   onPick: () => {},
   onHover: () => {},
 })
-// ?thread=<path>,<path> (each step on the file), ?heat=<path>:<commits>,... (hotspots), ?impact=<root path> (affected: ?thread)
-const thread = (q.get('thread') ?? '').split(',').filter(Boolean).map((p) => ({ node_id: byPath.get(p) ?? '', file_path: p }))
+// ?thread=<path>,<path> (each step on the file, or <path>@<function name>), ?heat=<path>:<commits>,... (hotspots), ?impact=<root path> (affected: ?thread)
+const thread = (q.get('thread') ?? '').split(',').filter(Boolean).map((step) => {
+  const [p, fn] = step.split('@')
+  const desk = map.files.find((f) => f.path === p)?.sections.flatMap((s) => s.functions).findLast((f) => f.name === fn)
+  return { node_id: desk?.id ?? byPath.get(p) ?? '', file_path: p }
+})
 const heat = q.get('heat') ? Object.fromEntries(q.get('heat')!.split(',').map((kv) => [kv.split(':')[0], Number(kv.split(':')[1] ?? 1)])) : null
 const root = q.get('impact')
 const impact = root ? { root: { path: root }, affected: thread.map((s) => ({ path: s.file_path, hops: 1 })) } as unknown as Impact : null

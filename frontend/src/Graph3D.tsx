@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type RepoMap } from './three/scene'
+import { buildingOf } from './three/layout'
 import { marks } from './three/marks'
+import { keyOf, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
 
 type Hotspots = { files: Record<string, number> }
@@ -73,7 +75,15 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
       {inside && (
         <div className="absolute bottom-2 right-2 max-w-64 panel p-2 font-mono text-xs text-ink">
           <p className="mb-1 break-all">Inside {inside.path}</p>
-          <p className="mb-2 text-light">Floors are classes, desks are functions. Click a desk to open it.</p>
+          <ul className="mb-2 text-light" aria-label="Key">
+            {keyOf(inside, roomOf(inside, map!, buildingOf(inside.path) !== 'keep')).map(([color, text]) => (
+              <li key={text} className="flex items-center gap-2">
+                <span className="size-3 shrink-0 border border-ink" style={{ background: color }} aria-hidden />
+                {text}
+              </li>
+            ))}
+          </ul>
+          <p className="mb-2 text-light">Click a {buildingOf(inside.path) === 'keep' ? 'desk' : 'table'} to open it.</p>
           <button className="btn" onClick={() => city?.exit()}>
             Back to the map
           </button>

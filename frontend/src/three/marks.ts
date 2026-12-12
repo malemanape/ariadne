@@ -15,6 +15,7 @@ export type Marks = {
   pathColor: string
   walk: string[]  // file ids the thread visits, in order (consecutive steps in one file are one stop)
   pulse: string | null
+  visited: string | null  // the function or section the last step reached: its desk glows inside the building
 }
 
 export function marks(map: RepoMap, { thread, step, impact, heat }: {
@@ -26,7 +27,7 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     for (const id of [s.class?.id, ...s.functions.map((fn) => fn.id)]) if (id) floorOf.set(id, Math.min(i, MAX_FLOORS - 1))
   })
   const all = (path: string) => Array.from({ length: Math.min(MAX_FLOORS, Math.max(1, byPath.get(path)?.sections.length ?? 1)) }, (_, i) => i)
-  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null }
+  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, visited: null }
 
   if (impact) {  // dusk: a thread ring at the origin, impact rings on everything that may be affected
     const root = byPath.get(impact.root.path)
@@ -54,6 +55,7 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
   }
   // Golden hour (or the thread at night): the floor each step reached glows; a step on the file itself lights the ground.
   for (const s of step === undefined ? thread : thread.slice(0, step)) {
+    out.visited = s.node_id
     const f = byPath.get(s.file_path)
     if (!f) continue
     if (out.walk[out.walk.length - 1] !== f.id) out.walk.push(f.id)
