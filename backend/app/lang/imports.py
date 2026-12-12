@@ -32,3 +32,33 @@ def js_resolve(spec: str, importer: str, modules: dict[str, str]) -> str | None:
     target = posixpath.normpath(posixpath.join(posixpath.dirname(importer), spec))
     stem, ext = posixpath.splitext(target)
     return modules.get(stem if ext in JS_EXTS else target)  # "./util.js" may be util.ts (TypeScript's ESM style)
+
+
+# Java / Kotlin ------------------------------------------------------------------------------------------------------
+
+JAVA_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+?)(?:\.\*)?(?:\s+as\s+\w+)?\s*;?\s*$", re.MULTILINE)
+
+
+def java_extract(source: str) -> list[str]:
+    """`import a.b.C;`, `import static a.b.C.m;`, Kotlin's `import a.b.C as D`. Wildcards keep the package."""
+    return list(dict.fromkeys(JAVA_IMPORT.findall(source)))
+
+
+def java_module_path(path: str) -> str:
+    return posixpath.splitext(path)[0]  # src/main/java/com/acme/Foo
+
+
+def java_resolve(name: str, importer: str, modules: dict[str, str]) -> str | None:
+    """'com.acme.Foo' (or 'com.acme.Foo.bar', a static member) -> the file whose path ends in com/acme/Foo."""
+    parts = name.split(".")
+    for k in range(len(parts), 1, -1):  # longest first: a static import names a member after the class
+        suffix = "/".join(parts[:k])
+        if found := _by_suffix(suffix, modules):
+            return found
+    return None
+
+
+def _by_suffix(suffix: str, modules: dict[str, str]) -> str | None:
+    """The module whose key is `suffix` or ends in `/suffix`; the shortest if several (closest to a source root)."""
+    matches = [p for key, p in modules.items() if key == suffix or key.endswith("/" + suffix)]
+    return min(matches, key=len, default=None)

@@ -25,9 +25,15 @@ GO_RECEIVER = re.compile(r"^func\s*\(\s*\w*\s*\*?\s*(\w+)")  # func (s *Server) 
 # language -> (extract, module_path, resolve); languages missing here get no import edges.
 IMPORTS = {
     "javascript": (imports.js_extract, imports.js_module_path, imports.js_resolve),
+    "java": (imports.java_extract, imports.java_module_path, imports.java_resolve),
 }
-# Files whose grammar differs from the spec they share: TS with JS, C++ with C (they import each other's files).
-GRAMMARS = {".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "tsx", ".cpp": "cpp", ".cc": "cpp", ".hpp": "cpp"}
+# Files whose grammar differs from the spec they share: TS with JS, Kotlin with Java, C++ with C (they import each
+# other's files).
+GRAMMARS = {
+    ".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "tsx",
+    ".kt": "kotlin", ".kts": "kotlin",
+    ".cpp": "cpp", ".cc": "cpp", ".hpp": "cpp",
+}
 
 
 def spec(name: str) -> LanguageSpec:

@@ -18,3 +18,15 @@ def test_js_ts_relative_imports_resolve_and_packages_do_not():
     assert resolve_all(im.js_extract, im.js_module_path, im.js_resolve, "src/main.ts", source, paths) == [
         "src/a.ts", "lib/b.ts", "src/side.js", "src/re/index.ts", "src/c.cjs", "src/d.mjs", None,
     ]
+
+
+def test_java_and_kotlin_imports_resolve_by_package_path():
+    source = "package com.acme.app;\nimport com.acme.util.Strings;\nimport static com.acme.util.Maths.max;\nimport java.util.List;\nimport com.acme.model.*;\n"
+    paths = ["src/main/java/com/acme/util/Strings.java", "src/main/java/com/acme/util/Maths.java", "src/main/kotlin/com/acme/model.kt"]
+    assert im.java_extract(source) == ["com.acme.util.Strings", "com.acme.util.Maths.max", "java.util.List", "com.acme.model"]
+    importer = "src/main/java/com/acme/app/App.java"
+    assert resolve_all(im.java_extract, im.java_module_path, im.java_resolve, importer, source, paths) == [
+        "src/main/java/com/acme/util/Strings.java", "src/main/java/com/acme/util/Maths.java", None,
+        "src/main/kotlin/com/acme/model.kt",
+    ]
+    assert im.java_extract("import a.b.C\nimport d.E as F") == ["a.b.C", "d.E"]  # Kotlin: no semicolons, aliases
