@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type RepoMap } from './three/scene'
-import { C } from './three/voxels'
+import { C } from './three/palette'
 import { useReducedMotion } from './useReducedMotion'
 
 type Hotspots = { files: Record<string, number> }
 
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
 // Click a keep to open it (floors are classes, rooms are functions) and see it in the side panel.
-export default function Graph3D({ repoId, thread, step, impact, heat, onSelect }: {
+export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, pixel = 2 }: {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
-  heat: Hotspots | null; onSelect: (id: string) => void
+  heat: Hotspots | null; onSelect: (id: string) => void; pixel?: number
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<RepoMap | null>(null)
@@ -22,6 +22,8 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect }
   const reduced = useReducedMotion()
   const select = useRef(onSelect)
   useEffect(() => { select.current = onSelect })
+  const pixelRef = useRef(pixel)  // the city starts at the current size; later changes go through setPixel
+  useEffect(() => { pixelRef.current = pixel })
 
   useEffect(() => {
     api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
@@ -32,6 +34,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect }
     const fileIds = new Set(map.files.map((f) => f.id))
     const c = createCity(box.current, map, {
       reduced,
+      pixel: pixelRef.current,
       onPick: (id) => {
         if (fileIds.has(id)) c.enter(id)  // a keep: step inside; a room: just select it
         select.current(id)
@@ -69,6 +72,8 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect }
     city.setHeat(heat ? new Map(map.files.map((f) => [f.id, heat.files[f.path] ?? 0])) : null)
   }, [city, map, heat])
 
+  useEffect(() => { city?.setPixel(pixel) }, [city, pixel])
+
   useEffect(() => {
     if (!city || !insideId) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') city.exit() }
@@ -84,7 +89,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect }
       {inside && (
         <div className="absolute bottom-2 right-2 max-w-64 panel p-2 font-mono text-xs text-ink">
           <p className="mb-1 break-all">Inside {inside.path}</p>
-          <p className="mb-2 text-light">Floors are classes, rooms are functions. Click a desk to open it.</p>
+          <p className="mb-2 text-light">Floors are classes, desks are functions. Click a desk to open it.</p>
           <button className="btn" onClick={() => city?.exit()}>
             Back to the map
           </button>
