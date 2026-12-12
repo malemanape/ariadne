@@ -48,7 +48,7 @@ def test_index_repo_without_python_files_fails(monkeypatch):
     statuses, inserted, _ = fake(monkeypatch, lambda url: ("main", {}))
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses[-1][0] == "failed"
-    assert "No Python files" in statuses[-1][1]
+    assert "No readable text files" in statuses[-1][1]
     assert inserted == []
 
 
@@ -145,3 +145,32 @@ def test_index_repo_survives_db_without_routes(monkeypatch):
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses[-1] == ("ready", None)
     assert not any(k == "handles" for _, _, k in edges)
+
+
+DOCS = {"README.md": "# Hello\n" + "word " * 2000, "docs/a.md": "short"}
+
+
+def test_markdown_only_repo_indexes_files_and_chunks(monkeypatch):
+    statuses, inserted, edges = fake(monkeypatch, lambda url: ("main", DOCS))
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1] == ("ready", None)
+    nodes = [n for chunk, _ in inserted for n in chunk]
+    assert [n.kind for n in nodes][:2] == ["file", "file"]  # files first, chunks after
+    assert {n.kind for n in nodes[2:]} == {"chunk"} and all(n.path == "README.md" for n in nodes[2:])
+    assert edges == []  # plain files: no structure, no edges
+
+
+def test_index_repo_survives_db_without_chunks(monkeypatch):
+    statuses, inserted, _ = fake(monkeypatch, lambda url: ("main", DOCS))
+    real = indexer.db.insert_nodes
+
+    def insert_nodes(rid, nodes, embs):
+        if any(n.kind == "chunk" for n in nodes):
+            req = httpx.Request("POST", "http://sb/nodes")
+            raise httpx.HTTPStatusError("400", request=req, response=httpx.Response(400, request=req))
+        return real(rid, nodes, embs)
+
+    monkeypatch.setattr(indexer.db, "insert_nodes", insert_nodes)
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1] == ("ready", None)
+    assert [n.kind for chunk, _ in inserted for n in chunk] == ["file", "file"]

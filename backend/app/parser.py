@@ -4,6 +4,8 @@ from typing import Literal
 
 from tree_sitter_language_pack import get_parser
 
+from app.languages import language_of
+
 _parser = get_parser("python")
 HTTP_VERBS = {"get", "post", "put", "patch", "delete", "head", "options"}  # @app.get("/x"), @router.post("/x")
 ROUTE_VERBS = {"route", "api_route"}  # @app.route("/x", methods=[...]) (Flask), @router.api_route(...) (FastAPI)
@@ -11,8 +13,8 @@ ROUTE_VERBS = {"route", "api_route"}  # @app.route("/x", methods=[...]) (Flask),
 
 @dataclass
 class Node:
-    kind: Literal["file", "class", "function", "route"]
-    name: str  # file: its path; class/function: qualified, e.g. "Greeter.greet"; route: "GET /users"
+    kind: Literal["file", "class", "function", "route", "chunk"]
+    name: str  # file: its path; class/function: qualified, e.g. "Greeter.greet"; route: "GET /users"; chunk: "a.md:1-80"
     path: str
     start_line: int  # 1-based, inclusive; decorators included
     end_line: int
@@ -27,11 +29,32 @@ class Node:
 
 
 def parse_file(path: str, source: str) -> list[Node]:
-    """Python source -> [file node, then classes/functions in source order]."""
+    """Python source -> [file node, then classes/functions in source order]. Any other text file -> [file node,
+    then its chunks if it is long]."""
+    if language_of(path) != "python":
+        return _plain(path, source)
     data = source.encode()
     root = _parser.parse(data).root_node
     file_node = Node("file", path, path, 1, max(1, len(source.splitlines())), source, _imports(root))
     return [file_node, *_definitions(root, path, data, prefix="", routers=_routers(root))]
+
+
+CHUNK_CHARS = 4000  # about a screen of prose: small enough that one chunk is about one thing
+
+
+def _plain(path: str, source: str) -> list[Node]:
+    """A file with no parsed structure: one node, plus line-aligned chunks of ~CHUNK_CHARS when it is longer."""
+    lines = source.splitlines()
+    file_node = Node("file", path, path, 1, max(1, len(lines)), source)
+    if len(source) <= CHUNK_CHARS:
+        return [file_node]
+    chunks, start, size = [], 0, 0
+    for i, line in enumerate(lines):
+        size += len(line) + 1
+        if size >= CHUNK_CHARS or i == len(lines) - 1:
+            chunks.append(Node("chunk", f"{path}:{start + 1}-{i + 1}", path, start + 1, i + 1, "\n".join(lines[start : i + 1])))
+            start, size = i + 1, 0
+    return [file_node, *chunks]
 
 
 def _definitions(block, path: str, data: bytes, prefix: str, routers: dict[str, tuple[str, str]]):

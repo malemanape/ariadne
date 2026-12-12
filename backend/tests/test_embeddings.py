@@ -37,6 +37,15 @@ def test_gemini_batches_and_keeps_order(monkeypatch):
     assert bodies[0]["requests"][0]["outputDimensionality"] == EMBEDDING_DIM
 
 
+def test_batches_also_cap_characters(monkeypatch):
+    monkeypatch.setattr(settings, "embedding_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "g-key")
+    monkeypatch.setattr(settings, "embedding_batch_chars", 10)
+    bodies = mock(monkeypatch, gemini_reply)
+    assert len(embed(["aaaa", "bbbb", "cccc", "x" * 50, "d"])) == 5
+    assert [len(b["requests"]) for b in bodies] == [2, 1, 1, 1]  # a text over the cap still goes, alone
+
+
 def test_ollama(monkeypatch):
     monkeypatch.setattr(settings, "embedding_provider", "ollama")
     bodies = mock(monkeypatch, lambda b: {"embeddings": [[0.2] * EMBEDDING_DIM for _ in b["input"]]})

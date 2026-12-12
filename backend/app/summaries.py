@@ -3,6 +3,7 @@ import logging
 import httpx
 
 from app import db
+from app.languages import language_of
 from app.llm import ask_llm
 
 log = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ def summarize(node: dict) -> str:
         cache = False
     text = ask_llm(
         f"What does this {node['kind']} ({node['path']}:{node['start_line']}) do?\n\n"
-        f"```python\n{node['code'][:MAX_CODE_CHARS]}\n```",
+        f"```{language_of(node['path']) or ''}\n{node['code'][:MAX_CODE_CHARS]}\n```",
         SYSTEM,
     ).strip()
     if cache:

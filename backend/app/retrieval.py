@@ -3,6 +3,7 @@ from collections import Counter
 
 from app import db
 from app.embeddings import embed
+from app.languages import language_of
 from app.llm import ask_llm
 
 TOP_K = 8
@@ -27,7 +28,7 @@ def answer(repo_id: str, question: str) -> dict:
     nodes = hits + neighbors(hits)
     context = "\n\n".join(
         f"[{i}] {n['path']}:{n['start_line']}-{n['end_line']} ({n['kind']} {n['name']})\n"
-        f"```python\n{n['code'][: MAX_CODE_CHARS if i <= len(hits) else NEIGHBOR_CODE_CHARS]}\n```"
+        f"```{language_of(n['path']) or ''}\n{n['code'][: MAX_CODE_CHARS if i <= len(hits) else NEIGHBOR_CODE_CHARS]}\n```"
         for i, n in enumerate(nodes, 1)
     )
     text, order = thread(ask_llm(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", SYSTEM), len(nodes))

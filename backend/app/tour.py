@@ -8,6 +8,7 @@ import posixpath
 import re
 from collections import Counter, deque
 
+from app.languages import language_of
 from app.llm import ask_llm
 
 MAX_STOPS = 6
@@ -69,7 +70,7 @@ def blurbs(stops: list[dict]) -> dict[str, str]:
     if not stops:
         return {}
     listing = "\n\n".join(
-        f"{i}. {s['path']}\n```python\n{s['code'][:BLURB_CODE_CHARS]}\n```" for i, s in enumerate(stops, 1)
+        f"{i}. {s['path']}\n```{language_of(s['path']) or ''}\n{s['code'][:BLURB_CODE_CHARS]}\n```" for i, s in enumerate(stops, 1)
     )
     out = {}
     for m in BLURB_LINE.finditer(ask_llm(f"Tour stops:\n\n{listing}", BLURB_SYSTEM)):

@@ -32,6 +32,11 @@ describe('Problem', () => {
     expect(onExample).toHaveBeenCalledWith('https://github.com/pallets/itsdangerous')
   })
 
+  it('names a repo with nothing readable', () => {
+    render(<Problem error="No readable text files found in this repo" onRetry={() => {}} onExample={() => {}} />)
+    expect(screen.getByRole('alert').textContent).toMatch(/no code or text files/)
+  })
+
   it('falls back to a general sentence for an unknown error', () => {
     render(<Problem error="boom" onRetry={() => {}} onExample={() => {}} />)
     expect(screen.getByRole('alert').textContent).toBe("Ariadne couldn't build this city.")
