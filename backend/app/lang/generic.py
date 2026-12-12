@@ -1,0 +1,78 @@
+"""Classes and functions for every other language tree-sitter-language-pack can parse.
+
+Structure comes from the pack's tree-sitter extraction (built on each grammar's tags query), so every language gets
+the same file -> class -> function shape. Imports and calls come per language in 6.6.
+"""
+
+import logging
+import posixpath
+import re
+
+import tree_sitter_language_pack as pack
+
+from app.lang.base import LanguageSpec, Node
+
+log = logging.getLogger(__name__)
+
+CLASSES = {"Class", "Struct", "Interface", "Enum", "Trait"}
+FUNCTIONS = {"Function", "Method"}
+SCOPES = {"Impl", "Module", "Namespace"}  # hold definitions but aren't buildings themselves
+GO_RECEIVER = re.compile(r"^func\s*\(\s*\w*\s*\*?\s*(\w+)")  # func (s *Server) Start() -> Server
+
+
+def spec(name: str) -> LanguageSpec:
+    return LanguageSpec(name, lambda path, source: parse(name, path, source), _module_path, _none, _none)
+
+
+def _grammar(language: str, path: str) -> str:
+    return "tsx" if path.endswith(".tsx") else language
+
+
+def parse(language: str, path: str, source: str) -> list[Node]:
+    """Source -> [file node, then classes / functions in source order]; just the file node if the grammar fails."""
+    lines = source.splitlines()
+    file_node = Node("file", path, path, 1, max(1, len(lines)), source)
+    try:
+        # shortcut: a grammar not yet cached is downloaded on first use; offline, those files index as plain text.
+        result = pack.process(source, pack.ProcessConfig(language=_grammar(language, path), structure=True, symbols=True))
+    except (pack.Error, OSError, RuntimeError) as e:  # a grammar that will not load or parse: no structure, not a failure
+        log.warning("No structure for %s (%s): %s", path, language, e)
+        return [file_node]
+    defs = list(_walk(result.structure, "", lines, path))
+    if language == "go":
+        defs = _go(defs, result.symbols, lines, path)
+    defs.sort(key=lambda n: (n.start_line, n.name))
+    return [file_node, *defs]
+
+
+def _walk(items, prefix: str, lines: list[str], path: str):
+    for item in items:
+        kind = str(item.kind)
+        name = item.name or ""
+        if kind in SCOPES:  # an impl's methods belong to its type: impl Point { fn new } -> Point.new
+            yield from _walk(item.children, prefix + name + "." if kind == "Impl" and name else prefix, lines, path)
+        elif name and (kind in CLASSES or kind in FUNCTIONS):
+            yield _node("class" if kind in CLASSES else "function", prefix + name, item.span, lines, path)
+            yield from _walk(item.children, prefix + name + ".", lines, path)
+
+
+def _go(defs: list[Node], symbols, lines: list[str], path: str) -> list[Node]:
+    """Go: struct / interface types come from symbols, and methods are named by their receiver type."""
+    types = [_node("class", s.name, s.span, lines, path) for s in symbols if str(s.kind) in ("Type", "Interface")]
+    for d in defs:
+        if d.kind == "function" and (m := GO_RECEIVER.match(d.code)):
+            d.name = f"{m.group(1)}.{d.name}"
+    return types + defs
+
+
+def _node(kind: str, name: str, span, lines: list[str], path: str) -> Node:
+    start, end = span.start_line + 1, span.end_line + 1  # the pack counts lines from 0
+    return Node(kind, name, path, start, end, "\n".join(lines[start - 1 : end]))
+
+
+def _module_path(path: str) -> str:
+    return posixpath.splitext(path)[0]
+
+
+def _none(*_):
+    return None

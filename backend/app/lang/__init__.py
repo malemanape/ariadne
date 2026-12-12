@@ -1,10 +1,12 @@
 """Language specs by name. A language without a spec is read as plain text (parser._plain)."""
 
-from app.lang import markdown, python
+from app.lang import generic, markdown, python
 from app.lang.base import LanguageSpec
 from app.languages import language_of
 
-SPECS: dict[str, LanguageSpec] = {s.name: s for s in (python.SPEC, markdown.SPEC)}
+# Code languages tree-sitter-language-pack can structure (6.5); imports and calls per language come in 6.6.
+GENERIC = ["javascript", "typescript", "go", "java", "kotlin", "rust", "c", "cpp", "csharp", "ruby", "php", "swift", "scala", "lua", "bash"]
+SPECS: dict[str, LanguageSpec] = {s.name: s for s in (python.SPEC, markdown.SPEC, *map(generic.spec, GENERIC))}
 
 
 def spec_for(path: str) -> LanguageSpec | None:
