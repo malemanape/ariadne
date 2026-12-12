@@ -1,7 +1,8 @@
 """Classes and functions for every other language tree-sitter-language-pack can parse.
 
 Structure comes from the pack's tree-sitter extraction (built on each grammar's tags query), so every language gets
-the same file -> class -> function shape. Imports and calls come per language in 6.6.
+the same file -> class -> function shape. Imports, where a language has them (lang/imports.py), resolve to
+repo files; calls aren't resolved for these languages yet.
 """
 
 import logging
@@ -10,6 +11,7 @@ import re
 
 import tree_sitter_language_pack as pack
 
+from app.lang import imports
 from app.lang.base import LanguageSpec, Node
 
 log = logging.getLogger(__name__)
@@ -20,18 +22,27 @@ SCOPES = {"Impl", "Module", "Namespace"}  # hold definitions but aren't building
 GO_RECEIVER = re.compile(r"^func\s*\(\s*\w*\s*\*?\s*(\w+)")  # func (s *Server) Start() -> Server
 
 
+# language -> (extract, module_path, resolve); languages missing here get no import edges.
+IMPORTS = {
+    "javascript": (imports.js_extract, imports.js_module_path, imports.js_resolve),
+}
+# Files whose grammar differs from the spec they share: TS with JS, C++ with C (they import each other's files).
+GRAMMARS = {".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "tsx", ".cpp": "cpp", ".cc": "cpp", ".hpp": "cpp"}
+
+
 def spec(name: str) -> LanguageSpec:
-    return LanguageSpec(name, lambda path, source: parse(name, path, source), _module_path, _none, _none)
+    extract, module_path, resolve = IMPORTS.get(name, (_no_imports, _module_path, _none))
+    return LanguageSpec(name, lambda path, source: parse(name, path, source, extract), module_path, resolve, _none)
 
 
 def _grammar(language: str, path: str) -> str:
-    return "tsx" if path.endswith(".tsx") else language
+    return GRAMMARS.get(posixpath.splitext(path)[1], language)
 
 
-def parse(language: str, path: str, source: str) -> list[Node]:
+def parse(language: str, path: str, source: str, extract=None) -> list[Node]:
     """Source -> [file node, then classes / functions in source order]; just the file node if the grammar fails."""
     lines = source.splitlines()
-    file_node = Node("file", path, path, 1, max(1, len(lines)), source)
+    file_node = Node("file", path, path, 1, max(1, len(lines)), source, (extract or _no_imports)(source))
     try:
         # shortcut: a grammar not yet cached is downloaded on first use; offline, those files index as plain text.
         result = pack.process(source, pack.ProcessConfig(language=_grammar(language, path), structure=True, symbols=True))
@@ -76,3 +87,7 @@ def _module_path(path: str) -> str:
 
 def _none(*_):
     return None
+
+
+def _no_imports(_source: str) -> list[str]:
+    return []
