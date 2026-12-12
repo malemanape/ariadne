@@ -1,4 +1,6 @@
 import logging
+import posixpath
+from collections import Counter
 
 import httpx
 
@@ -7,13 +9,16 @@ from app.config import settings
 from app.embeddings import embed
 from app.github import fetch_repo
 from app.lang import spec_for
+from app.lang.base import SECTION_SEP
 from app.parser import Node, parse_file
 
 log = logging.getLogger(__name__)
 
 # shortcut: long nodes (whole files) are cut for embedding; providers truncate anyway. Chunk them if retrieval on big files is poor.
 MAX_EMBED_CHARS = 8000
-OPTIONAL_EDGES = {"calls", "handles"}  # need migrations 002 / 004; indexing survives without them
+# Node and edge kinds added by later migrations: indexing skips them (with a warning) on a DB that lacks them.
+OPTIONAL_KINDS = {"chunk": "005_chunks", "section": "006_markdown"}
+OPTIONAL_EDGES = {"calls": "002_call_edges", "handles": "004_routes", "links": "006_markdown", "embeds": "006_markdown", "mentions": "006_markdown"}
 
 
 # Live stage per repo id, for GET /repos/{id}/events: fetching -> parsing -> embedding (done/total) -> linking -> ready | failed.
@@ -31,14 +36,20 @@ def index_repo(repo_id: str, url: str) -> None:
             raise ValueError("No readable text files found in this repo")
         PROGRESS[repo_id] = {"stage": "parsing", "files": len(files)}
         parsed = [n for path, src in files.items() for n in parse_file(path, src)]
-        nodes = [n for n in parsed if n.kind != "chunk"]
-        chunks = [n for n in parsed if n.kind == "chunk"]  # for retrieval only: no edges
+        nodes = [n for n in parsed if n.kind not in OPTIONAL_KINDS]
         ids = _store(repo_id, nodes, 0, len(parsed), len(files))
-        if chunks:
+        done = len(nodes)
+        for kind, migration in OPTIONAL_KINDS.items():
+            extra = [n for n in parsed if n.kind == kind]
             try:
-                _store(repo_id, chunks, len(nodes), len(parsed), len(files))
-            except httpx.HTTPStatusError as e:  # DB without migrations/005: files are still embedded from their start
-                log.warning("Skipped chunks (run migrations/005_chunks.sql?): %s", e)
+                extra_ids = _store(repo_id, extra, done, len(parsed), len(files))
+            except httpx.HTTPStatusError as e:  # files are still embedded from their start
+                log.warning("Skipped %s nodes (run migrations/%s.sql?): %s", kind, migration, e)
+                continue
+            finally:
+                done += len(extra)
+            if kind != "chunk":  # chunks are for retrieval only: no edges
+                nodes, ids = nodes + extra, ids + extra_ids
         PROGRESS[repo_id] = {"stage": "linking", "files": len(files)}
         routes, route_ids = route_nodes(nodes), []
         if routes:
@@ -49,10 +60,12 @@ def index_repo(repo_id: str, url: str) -> None:
                 routes = []
         edges = build_edges(nodes + routes, ids + route_ids)
         db.insert_edges(repo_id, [e for e in edges if e[2] not in OPTIONAL_EDGES])
-        try:
-            db.insert_edges(repo_id, [e for e in edges if e[2] in OPTIONAL_EDGES])
-        except httpx.HTTPStatusError as e:  # DB without migrations/002: keep the repo usable at file level
-            log.warning("Skipped call edges (run migrations/002_call_edges.sql?): %s", e)
+        for kind, migration in OPTIONAL_EDGES.items():  # one kind at a time, so a missing one costs only itself
+            if batch := [e for e in edges if e[2] == kind]:
+                try:
+                    db.insert_edges(repo_id, batch)
+                except httpx.HTTPStatusError as e:
+                    log.warning("Skipped %s edges (run migrations/%s.sql?): %s", kind, migration, e)
         db.set_status(repo_id, "ready")
         PROGRESS[repo_id] = {"stage": "ready"}
     except Exception as e:
@@ -110,7 +123,8 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
             if handler := by_key.get((n.path, n.handler)):
                 edges.add((i, handler, "handles"))
         else:
-            parent = n.name.rpartition(".")[0]  # "Greeter.greet" -> class "Greeter"; "greet" -> its file
+            sep = SECTION_SEP if n.kind == "section" else "."
+            parent = n.name.rpartition(sep)[0]  # "Greeter.greet" -> class "Greeter"; "greet" -> its file
             edges.add((by_key.get((n.path, parent)) or by_key[(n.path, "")], i, "contains"))
     functions = {(n.path, n.name): i for n, i in zip(nodes, ids) if n.kind == "function"}
     for n, i in zip(nodes, ids):
@@ -119,4 +133,33 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
             target = spec.resolve_call(call, n, functions, sorted(imported.get(n.path, ())))
             if target and target != i:
                 edges.add((i, target, "calls"))
+    files = {n.path: i for n, i in zip(nodes, ids) if n.kind == "file"}
+    symbols = _symbols(nodes, ids)
+    for n, i in zip(nodes, ids):
+        for kind, target in n.refs:
+            if (t := _ref_target(kind, target, n.path, files, symbols)) and t != i:
+                edges.add((i, t, kind))
     return sorted(edges)
+
+
+def _symbols(nodes: list[Node], ids: list[str]) -> dict[str, str]:
+    """Class / function names a doc may mention -> id: every qualified name, and its last part, when unambiguous."""
+    names = [(n.name, i) for n, i in zip(nodes, ids) if n.kind in ("class", "function")]
+    names += [(name.rpartition(".")[2], i) for name, i in names if "." in name]
+    count = Counter(name for name, _ in names)
+    return {name: i for name, i in names if count[name] == 1}
+
+
+def _ref_target(kind: str, target: str, source_path: str, files: dict[str, str], symbols: dict[str, str]) -> str | None:
+    """A link / image as written -> the repo file it points at; a backtick mention -> a repo file or symbol."""
+    if kind in ("links", "embeds"):
+        if "://" in target or target.startswith(("#", "mailto:")):
+            return None
+        rel = target.split("#")[0].split("?")[0]
+        path = rel.lstrip("/") if rel.startswith("/") else posixpath.join(posixpath.dirname(source_path), rel)
+        return files.get(posixpath.normpath(path))
+    name = target.removesuffix("()")  # `sign()` -> sign
+    if name in files:
+        return files[name]
+    tails = [i for p, i in files.items() if p.endswith("/" + name)]
+    return tails[0] if len(tails) == 1 else symbols.get(name)

@@ -4,11 +4,15 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
+SECTION_SEP = " › "  # joins a section to its parent headings; rarely in a heading itself
+
 
 @dataclass
 class Node:
-    kind: Literal["file", "class", "function", "route", "chunk"]
-    name: str  # file: its path; class/function: qualified, e.g. "Greeter.greet"; route: "GET /users"; chunk: "a.md:1-80"
+    kind: Literal["file", "class", "function", "route", "chunk", "section"]
+    # file: its path; class/function: qualified, e.g. "Greeter.greet"; route: "GET /users"; chunk: "a.md:1-80";
+    # section: its heading under its parents, joined by SECTION_SEP ("Install › From source")
+    name: str
     path: str
     start_line: int  # 1-based, inclusive; decorators included
     end_line: int
@@ -20,6 +24,9 @@ class Node:
     # Function nodes only: web routes its decorators register, as (method, path). Also not stored on the row.
     routes: list[tuple[str, str]] = field(default_factory=list)
     handler: str = ""  # route nodes only: the qualified name of the function that serves it
+    # References as written, each (edge kind, target): ("links", "docs/a.md"), ("embeds", "img/x.png"), ("mentions", "sign").
+    # Not stored on the row; turned into edges when the target is a repo file or symbol.
+    refs: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

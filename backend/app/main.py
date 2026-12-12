@@ -26,6 +26,7 @@ from app import (
 from app.config import settings  # noqa: F401  (fail fast at startup)
 from app.github import parse_repo_url
 from app.indexer import index_repo
+from app.lang.base import SECTION_SEP
 
 log = logging.getLogger(__name__)
 app = FastAPI(title="Ariadne")
@@ -184,21 +185,27 @@ def repo_map_view(repo_id: UUID):
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
     rid = repo["id"]
+    # Docs build like code: top headings are floors (as classes are), the sections under them rooms (as functions).
+    sections = db.list_nodes(rid, "section")
+    top = [s for s in sections if SECTION_SEP not in s["name"]]
+    nested = [s for s in sections if SECTION_SEP in s["name"]]
     return repo_map.build(
-        db.list_nodes(rid, "file"), db.list_nodes(rid, "class"), db.list_nodes(rid, "function"),
+        db.list_nodes(rid, "file"), db.list_nodes(rid, "class") + top, db.list_nodes(rid, "function") + nested,
         db.list_edges(rid, "contains"), db.list_edges(rid, "imports"),
     )
 
 
 @app.get("/repos/{repo_id}/graph")
 def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
-    """Files and the imports between them, or functions (plus the web routes they serve) and the calls between them.
+    """Files and the imports (code) or links (docs) between them, or functions (plus the web routes they serve)
+    and the calls between them.
     Plain JSON for React Flow."""
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
     if level == "file":
-        return {"nodes": db.list_nodes(repo["id"], "file"), "edges": db.list_edges(repo["id"], "imports")}
+        edges = db.list_edges(repo["id"], "imports") + db.list_edges(repo["id"], "links")  # code imports, doc links
+        return {"nodes": db.list_nodes(repo["id"], "file"), "edges": edges}
     return {
         "nodes": db.list_nodes(repo["id"], "route") + db.list_nodes(repo["id"], "function"),
         "edges": db.list_edges(repo["id"], "handles") + db.list_edges(repo["id"], "calls"),

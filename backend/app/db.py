@@ -13,7 +13,7 @@ _client = httpx.Client(base_url=f"{settings.supabase_url.rstrip('/')}/rest/v1", 
 
 _RETURN = {"Prefer": "return=representation"}
 # Node fields the parser fills that only become edges, never columns.
-NOT_STORED = {"calls", "routes", "handler"}
+NOT_STORED = {"calls", "routes", "handler", "refs"}
 
 
 def _send(method: str, path: str, **kwargs):
@@ -85,13 +85,13 @@ def set_summary(node_id: str, summary: str) -> None:
 
 
 def node_links(node_id: str) -> list[dict]:
-    """Non-`contains` edges touching a node, with both ends' id/kind/name/path embedded (PostgREST FK join)."""
+    """Edges touching a node (contains too: a doc's panel lists its sections), with both ends' id/kind/name/path
+    embedded (PostgREST FK join)."""
     end = "(id,kind,name,path)"
     return _send(
         "GET", "/edges",
         params={
             "or": f"(source_id.eq.{node_id},target_id.eq.{node_id})",
-            "kind": "neq.contains",
             "select": f"kind,source:nodes!source_id{end},target:nodes!target_id{end}",
         },
     )
