@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 
 import httpx
@@ -97,11 +98,22 @@ def test_graph_queries_skip_code_and_embedding(monkeypatch):
     assert edges["kind"] == "eq.imports" and edges["repo_id"] == "eq.r1"
 
 
-def test_sections_with_code_asks_for_fenced_sections(monkeypatch):
+def test_details_ask_for_ids_only(monkeypatch):
     seen = mock(monkeypatch, [{"id": "s1"}])
-    assert db.sections_with_code("r1") == ["s1"]
-    q = seen[0].url.params
-    assert q["kind"] == "eq.section" and "```" in q["or"] and q["select"] == "id"
+    assert db.details("r1") == {"code": ["s1"], "documented": ["s1"], "decorated": ["s1"]}
+    assert [r.url.params["kind"] for r in seen] == ["eq.section", "in.(function,class)", "in.(function,class)"]
+    assert all(r.url.params["select"] == "id" for r in seen)
+
+
+@pytest.mark.parametrize(("code", "has"), [
+    ('def f(a: int) -> dict[str, int]:\n    """Doc."""\n', True),
+    ("@app.get('/x')\nasync def f(\n    a,\n):  # note\n    r'doc'\n", True),
+    ('class A(Base):\n\n    """Doc."""\n', True),
+    ("def f():\n    return 'x'\n", False),
+    ('def f():\n    x = 1\n    """not a docstring"""\n', False),
+])
+def test_docstring_pattern(code, has):
+    assert bool(re.search(db.DOCSTRING, code)) is has
 
 
 def test_graph_queries_page_past_the_row_cap(monkeypatch):

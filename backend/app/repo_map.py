@@ -7,10 +7,10 @@ from app.lang.base import SECTION_SEP
 
 
 def build(
-    files: list[dict], classes: list[dict], functions: list[dict], contains: list[dict], edges: dict[str, list[dict]], code: list[str] = (),
+    files: list[dict], classes: list[dict], functions: list[dict], contains: list[dict], edges: dict[str, list[dict]], details: dict[str, list[str]],
 ) -> dict:
-    """{files: [{id, path, lines, sections: [{class: {id, name} | None, functions: [{id, name}]}]}], code: [section ids],
-    and per kind in `edges` (imports, calls, inherits, links, embeds): [{source_id, target_id}]}
+    """{files: [{id, path, lines, sections: [{class: {id, name} | None, functions: [{id, name}]}]}], per detail
+    (code, documented, decorated): [node ids], and per kind in `edges` (imports, calls, inherits, links, embeds): [{source_id, target_id}]}
 
     A file's first section holds its top-level functions (class None); then one per class, in source order.
     Nested classes get their own section too, so every method has a floor.
@@ -38,4 +38,4 @@ def build(
             sections = sections[1:]  # no top-level functions: no empty ground floor
         out.append({"id": f["id"], "path": f["path"], "lines": f["end_line"], "sections": sections})
     pairs = {kind: [{"source_id": e["source_id"], "target_id": e["target_id"]} for e in es] for kind, es in edges.items()}
-    return {"files": out, "code": list(code), **pairs}
+    return {"files": out, **details, **pairs}

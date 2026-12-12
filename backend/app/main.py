@@ -192,7 +192,7 @@ def repo_map_view(repo_id: UUID):
     return repo_map.build(
         db.list_nodes(rid, "file"), db.list_nodes(rid, "class") + top, db.list_nodes(rid, "function") + nested,
         db.list_edges(rid, "contains"), {kind: db.list_edges(rid, kind) for kind in ("imports", "calls", "inherits", "links", "embeds")},
-        db.sections_with_code(rid),
+        db.details(rid),
     )
 
 
