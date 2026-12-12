@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Background, Controls, MarkerType, Panel, Position, ReactFlow, ViewportPortal, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import Graph3D from './Graph3D'
+import HoverCard from './HoverCard'
 import { useReducedMotion } from './useReducedMotion'
 
-type GraphNode = { id: string; kind: string; name: string; path: string }
+type GraphNode = { id: string; kind: string; name: string; path: string; start_line: number; end_line: number; summary?: string | null }
 type GraphEdge = { source_id: string; target_id: string }
 export type ThreadStep = { node_id: string; file_path: string }
 
@@ -80,6 +81,12 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const [threeD, setThreeD] = useState(false)
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
   const reduced = useReducedMotion()
+  // Hover card: shown on hover or keyboard focus; a short delay lets the pointer move from the node onto the card.
+  const [hover, setHover] = useState<string | null>(null)
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const show = (id: string | null | undefined) => { clearTimeout(hideTimer.current); if (id) setHover(id) }
+  const hideSoon = () => { clearTimeout(hideTimer.current); hideTimer.current = setTimeout(() => setHover(null), 200) }
+  const nodeIdOf = (el: EventTarget) => (el as HTMLElement).closest?.('.react-flow__node')?.getAttribute('data-id')
 
   function toggleHeat() {
     setHeatOn(!heatOn)
@@ -219,6 +226,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     </>
   )
 
+  const hovered = hover ? graph?.nodes.find((n) => n.id === hover) : undefined
+
   if (threeD) {
     return (
       <div className="relative h-full">
@@ -242,12 +251,26 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       nodesDraggable={false}
       nodesConnectable={false}
       onNodeClick={(_, n) => onSelect(n.id)}
+      onNodeMouseEnter={(_, n) => show(n.id)}
+      onNodeMouseLeave={hideSoon}
+      onFocus={(e) => show(nodeIdOf(e.target))}
+      onBlur={hideSoon}
+      onKeyDown={(e) => { const id = e.key === 'Enter' && nodeIdOf(e.target); if (id) onSelect(id) }}
       onInit={setFlow}
       fitView
     >
       <Panel position="top-left" className="flex flex-wrap items-center gap-2">
         {tools}
       </Panel>
+      {hovered && (
+        <ViewportPortal>
+          <div className="absolute z-10" style={{ transform: `translate(${hovered.x}px, ${hovered.y + H + 8}px)` }}
+            onMouseEnter={() => show(hovered.id)} onMouseLeave={hideSoon}>
+            <HoverCard name={hovered.kind === 'file' ? hovered.path : hovered.name} summary={hovered.summary}
+              lines={hovered.end_line - hovered.start_line + 1} onOpen={() => { setHover(null); onSelect(hovered.id) }} />
+          </div>
+        </ViewportPortal>
+      )}
       <Background />
       <Controls showInteractive={false} />
     </ReactFlow>
