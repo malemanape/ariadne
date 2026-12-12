@@ -30,3 +30,12 @@ def test_java_and_kotlin_imports_resolve_by_package_path():
         "src/main/kotlin/com/acme/model.kt",
     ]
     assert im.java_extract("import a.b.C\nimport d.E as F") == ["a.b.C", "d.E"]  # Kotlin: no semicolons, aliases
+
+
+def test_go_imports_resolve_to_a_package_folder():
+    source = 'package main\n\nimport "fmt"\nimport u "example.com/app/internal/util"\n\nimport (\n\t"os"\n\tdb "example.com/app/store"\n)\n'
+    paths = ["internal/util/a.go", "internal/util/b.go", "store/store.go", "main.go"]
+    assert im.go_extract(source) == ["fmt", "example.com/app/internal/util", "os", "example.com/app/store"]
+    assert resolve_all(im.go_extract, im.go_module_path, im.go_resolve, "main.go", source, paths) == [
+        None, "internal/util/b.go", None, "store/store.go",
+    ]

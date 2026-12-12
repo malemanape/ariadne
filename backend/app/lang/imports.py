@@ -62,3 +62,27 @@ def _by_suffix(suffix: str, modules: dict[str, str]) -> str | None:
     """The module whose key is `suffix` or ends in `/suffix`; the shortest if several (closest to a source root)."""
     matches = [p for key, p in modules.items() if key == suffix or key.endswith("/" + suffix)]
     return min(matches, key=len, default=None)
+
+
+# Go -----------------------------------------------------------------------------------------------------------------
+
+GO_BLOCK = re.compile(r"^\s*import\s*\((.*?)\)", re.MULTILINE | re.DOTALL)
+GO_SINGLE = re.compile(r'^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"', re.MULTILINE)
+GO_PATH = re.compile(r'"([^"]+)"')
+
+
+def go_extract(source: str) -> list[str]:
+    """`import "fmt"`, `import u "example.com/m/util"`, and every path in an `import ( ... )` block."""
+    found = GO_SINGLE.findall(source) + [p for block in GO_BLOCK.findall(source) for p in GO_PATH.findall(block)]
+    return list(dict.fromkeys(found))
+
+
+def go_module_path(path: str) -> str:
+    return posixpath.dirname(path)  # Go imports a package: the folder, not a file
+
+
+def go_resolve(path: str, importer: str, modules: dict[str, str]) -> str | None:
+    """'example.com/m/internal/util' -> a file of the repo folder it ends with (internal/util); stdlib -> None."""
+    # shortcut: the edge goes to one file of the package (the last by path), not every file in it.
+    matches = [key for key in modules if key and (path == key or path.endswith("/" + key))]
+    return modules[max(matches, key=len)] if matches else None
