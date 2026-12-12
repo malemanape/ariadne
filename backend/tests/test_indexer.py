@@ -147,16 +147,16 @@ def test_index_repo_survives_db_without_routes(monkeypatch):
     assert not any(k == "handles" for _, _, k in edges)
 
 
-DOCS = {"README.md": "# Hello\n" + "word " * 2000, "docs/a.md": "short"}
+DOCS = {"README.txt": "Hello\n" + "word " * 2000, "docs/a.txt": "short"}
 
 
-def test_markdown_only_repo_indexes_files_and_chunks(monkeypatch):
+def test_text_only_repo_indexes_files_and_chunks(monkeypatch):
     statuses, inserted, edges = fake(monkeypatch, lambda url: ("main", DOCS))
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses[-1] == ("ready", None)
     nodes = [n for chunk, _ in inserted for n in chunk]
     assert [n.kind for n in nodes][:2] == ["file", "file"]  # files first, chunks after
-    assert {n.kind for n in nodes[2:]} == {"chunk"} and all(n.path == "README.md" for n in nodes[2:])
+    assert {n.kind for n in nodes[2:]} == {"chunk"} and all(n.path == "README.txt" for n in nodes[2:])
     assert edges == []  # plain files: no structure, no edges
 
 
@@ -171,6 +171,29 @@ def test_index_repo_survives_db_without_chunks(monkeypatch):
         return real(rid, nodes, embs)
 
     monkeypatch.setattr(indexer.db, "insert_nodes", insert_nodes)
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1] == ("ready", None)
+    assert [n.kind for chunk, _ in inserted for n in chunk] == ["file", "file"]
+
+
+def test_index_repo_survives_db_without_markdown_kinds(monkeypatch):
+    files = {"README.md": "# A\nsee [b](b.md)\n", "b.md": "# B\n"}
+    statuses, inserted, edges = fake(monkeypatch, lambda url: ("main", files))
+    real = indexer.db.insert_nodes
+    rejected = httpx.HTTPStatusError("400", request=httpx.Request("POST", "http://sb"), response=httpx.Response(400))
+
+    def insert_nodes(rid, nodes, embs):
+        if any(n.kind == "section" for n in nodes):
+            raise rejected
+        return real(rid, nodes, embs)
+
+    def insert_edges(rid, batch):
+        if any(k == "links" for *_, k in batch):
+            raise rejected
+        edges.extend(batch)
+
+    monkeypatch.setattr(indexer.db, "insert_nodes", insert_nodes)
+    monkeypatch.setattr(indexer.db, "insert_edges", insert_edges)
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses[-1] == ("ready", None)
     assert [n.kind for chunk, _ in inserted for n in chunk] == ["file", "file"]
