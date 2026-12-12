@@ -16,7 +16,7 @@ MAX_EMBED_CHARS = 8000
 OPTIONAL_EDGES = {"calls", "handles"}  # need migrations 002 / 004; indexing survives without them
 
 
-# Live stage per repo id, for GET /repos/{id}/events: fetching -> parsing -> embedding (done/total) -> ready | failed.
+# Live stage per repo id, for GET /repos/{id}/events: fetching -> parsing -> embedding (done/total) -> linking -> ready | failed.
 # shortcut: in-process memory, so it only works with one backend worker (the API falls back to the DB's coarse status).
 PROGRESS: dict[str, dict] = {}
 
@@ -33,9 +33,10 @@ def index_repo(repo_id: str, url: str) -> None:
         # Embed and insert per batch to keep each request (and memory) bounded.
         size = settings.embedding_batch_size
         for i in range(0, len(nodes), size):
-            PROGRESS[repo_id] = {"stage": "embedding", "done": i, "total": len(nodes)}
+            PROGRESS[repo_id] = {"stage": "embedding", "done": i, "total": len(nodes), "files": len(files)}
             chunk = nodes[i : i + size]
             ids += db.insert_nodes(repo_id, chunk, embed(_texts(chunk)))
+        PROGRESS[repo_id] = {"stage": "linking", "files": len(files)}
         routes, route_ids = route_nodes(nodes), []
         if routes:
             try:  # one batch: a repo has far fewer routes than functions
