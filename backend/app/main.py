@@ -204,8 +204,10 @@ def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
     if level == "file":
-        edges = db.list_edges(repo["id"], "imports") + db.list_edges(repo["id"], "links")  # code imports, doc links
-        return {"nodes": db.list_nodes(repo["id"], "file"), "edges": edges}
+        rid = repo["id"]
+        # Code imports, doc links, and each skill with the files it uses (skills first, so they lead their cluster).
+        edges = db.list_edges(rid, "imports") + db.list_edges(rid, "links") + db.list_edges(rid, "uses")
+        return {"nodes": db.list_nodes(rid, "skill") + db.list_nodes(rid, "file"), "edges": edges}
     return {
         "nodes": db.list_nodes(repo["id"], "route") + db.list_nodes(repo["id"], "function"),
         "edges": db.list_edges(repo["id"], "handles") + db.list_edges(repo["id"], "calls"),

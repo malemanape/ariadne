@@ -165,10 +165,11 @@ def test_graph(api, monkeypatch):
     monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: [{"source_id": "f1", "target_id": "f2", "kind": kind}])
     r = client.get(f"/repos/{ID}/graph?level=file")
     assert r.json() == {
-        "nodes": [{"id": "f1", "kind": "file"}],
-        "edges": [  # code imports, then doc links
+        "nodes": [{"id": "f1", "kind": "skill"}, {"id": "f1", "kind": "file"}],
+        "edges": [  # code imports, doc links, skills' uses
             {"source_id": "f1", "target_id": "f2", "kind": "imports"},
             {"source_id": "f1", "target_id": "f2", "kind": "links"},
+            {"source_id": "f1", "target_id": "f2", "kind": "uses"},
         ],
     }
     functions = client.get(f"/repos/{ID}/graph?level=function").json()
