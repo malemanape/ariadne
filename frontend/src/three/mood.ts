@@ -34,6 +34,19 @@ export function sky(mood: Mood) {
   const c = document.createElement('canvas')
   c.width = 512
   c.height = 288
+  paintSky(c, mood, 0)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+// The clouds pass: redraw the sky with them `shift` canvas pixels further on.
+export function driftSky(t: THREE.CanvasTexture<HTMLCanvasElement>, mood: Mood, shift: number) {
+  paintSky(t.image, mood, shift)
+  t.needsUpdate = true
+}
+
+function paintSky(c: HTMLCanvasElement, mood: Mood, shift: number) {
   const g = c.getContext('2d')!
   const grad = g.createLinearGradient(0, 0, 0, c.height)
   for (const [at, col] of STOPS[mood]) grad.addColorStop(at, col)
@@ -58,10 +71,7 @@ export function sky(mood: Mood) {
   g.fillStyle = mood === 'night' ? C.navy : C.dusk
   for (const [x, y, w] of [[60, 70, 120], [110, 58, 70], [300, 110, 150], [350, 98, 80], [440, 40, 90]]) {
     g.beginPath()
-    g.roundRect(x, y, w, 14, 7)
+    g.roundRect(((x + shift + 160) % (c.width + 160)) - 160, y, w, 14, 7)  // off the right edge, back in from the left
     g.fill()
   }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
 }

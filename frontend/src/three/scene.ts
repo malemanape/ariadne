@@ -6,7 +6,8 @@ import { around, FRONT, box, bridge as buildBridge, own, sagAt, library as build
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { keepInterior, libraryInterior, type Interior } from './interiors'
 import { buildingOf, connections, layout, seedOf, squareKeeps, type Building, type Spot } from './layout'
-import { GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
+import { flows } from './marks'
+import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
 import { roomOf } from './room'
@@ -141,7 +142,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const ends: [[number, number], [number, number]] = [[A.x + dir.x * (A.r - 0.4), A.z + dir.y * (A.r - 0.4)], [B.x - dir.x * (B.r - 0.4), B.z - dir.y * (B.r - 0.4)]]
     const built = buildBridge(ends[0], ends[1], e.kind)
     world.add(built.group)
-    return { ...e, ends, deck: built.deck, plain: built.deck.color.clone() }
+    return { ...e, ends, group: built.group, deck: built.deck, plain: built.deck.color.clone() }
   })
   const bridgeOf = (a: string, b: string) => bridges.find((br) => (br.a === a && br.b === b) || (br.a === b && br.b === a))
   // The way from one keep's door to another's: straight across a plaza, or over the bridge between their islands.
@@ -310,8 +311,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   world.add(yarn)
   const yarnMat = new THREE.MeshLambertMaterial({ color: C.thread, emissive: C.wine })
   const WALK_S = 1.1
+  const toward = flows(map)
+  const beadMat = mat(C.cream, C.impact), BEADS = 3
+  let beads: { m: THREE.Mesh; curve: THREE.Curve<THREE.Vector3>; at: number; speed: number }[] = []
+  const moveBeads = (t: number) => { for (const b of beads) b.m.position.copy(b.curve.getPointAt((((b.at + t * b.speed) % 1) + 1) % 1)) }
   let shown: string[] = []
-  let arrived = -1
+  let arrived = -9
+  let host: THREE.Group | null = null  // the keep she's walking to; it pulses when she gets there
   let walk: { pts: THREE.Vector3[]; start: number } | null = null
   function alongPath(pts: THREE.Vector3[], u: number) {
     const lengths = pts.slice(1).map((p, i) => pts[i].distanceTo(p))
@@ -328,15 +334,28 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const grew = steps.length === shown.length + 1 && shown.every((id, i) => steps[i] === id)
     for (const o of yarn.children) (o as THREE.Mesh).geometry.dispose()
     yarn.clear()
+    beads = []
     for (let i = 1; i < steps.length; i++) {
       const pts = floorPath(placed.get(steps[i - 1])!, placed.get(steps[i])!, 0.1)
-      if (pts[0].distanceTo(pts[2]) > 0.01) yarn.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1), 40, 0.09, 6), yarnMat))
+      if (pts[0].distanceTo(pts[2]) <= 0.01) continue
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1)
+      yarn.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.09, 6), yarnMat))
+      const a = steps[i - 1], b = steps[i], back = toward.has(`${b}\n${a}`) && !toward.has(`${a}\n${b}`)
+      for (let k = 0; k < BEADS; k++) {
+        const m = mesh(new THREE.SphereGeometry(0.15, 8, 6), beadMat)
+        yarn.add(m)
+        beads.push({ m, curve, at: (k + 0.5) / BEADS, speed: ((back ? -1 : 1) * 1.6) / curve.getLength() })
+      }
     }
+    moveBeads(0)
     const last = placed.get(steps[steps.length - 1] ?? '')
     if (grew && shown.length && !opts.reduced) {
+      host = last!.keep.group
       walk = { pts: floorPath(placed.get(shown[shown.length - 1])!, last!, 0), start: clock.getElapsedTime() }
     } else if (last) {
       walk = null
+      host?.scale.set(1, 1, 1)
+      host = null
       guide.group.position.set(last.x + doorX, 0, last.z + doorZ)
     }
     shown = steps
@@ -369,8 +388,35 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // (file id -> colour), and the roads between two `linked` files (bridges between their islands) in `pathColor`.
   const ringGroup = new THREE.Group()
   world.add(ringGroup)
-  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null }: {
-    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null
+  // The blast: the Minotaur brings his axe down, waves roll out, and each ring arrives `hops` beats after it.
+  const HOP_S = 0.7, BLOW_S = 5
+  const waves = [C.thread, C.wine, C.plum].map((color) => {
+    const m = mesh(new THREE.TorusGeometry(1, 0.05, 6, 48), mat(color, color))
+    m.rotation.x = Math.PI / 2
+    m.visible = false
+    cast.add(m)
+    return m
+  })
+  let blast: { start: number; rings: { m: THREE.Mesh; hop: number }[] } | null = null
+  function moveBlast(t: number) {
+    if (!blast) return
+    const since = t - blast.start, beat = since % BLOW_S
+    // Raise for the last second of each beat, then strike at its start.
+    bull.axe.rotation.x = beat < 0.25 ? -0.9 + (beat / 0.25) * 1.9 : beat < 1 ? 1.0 - (beat - 0.25) * 1.33 : beat > BLOW_S - 1 ? (BLOW_S - 1 - beat) * 0.9 : 0
+    waves.forEach((w, i) => {
+      const r = (beat - 0.25 - i * 0.3) * 3
+      w.visible = r > 1.7 && r < 7
+      w.scale.set(r, r, 1)
+    })
+    for (const r of blast.rings) {
+      const u = Math.min(1, Math.max(0, (since - 0.25 - r.hop * HOP_S) / 0.4))
+      r.m.visible = u > 0
+      r.m.scale.setScalar(0.5 + u * 0.5)
+    }
+  }
+  let hot: THREE.MeshLambertMaterial[] = []  // lit windows that breathe at night
+  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map() }: {
+    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>
   }) {
     guide.ball.scale.setScalar(left)
     const o = placed.get(origin ?? '')
@@ -383,22 +429,29 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     visited = at
     inside?.visit(at)
     const [glass, glow] = GLOW[mood]
+    hot = []
     for (const [id, p] of placed) {
       const lit = new Set(floors.get(id) ?? [])
       p.keep.windows.forEach((w, i) => {
         const on = p.keep.windows.length === 1 ? lit.size > 0 : lit.has(i)  // one window: lit if any floor is
         w.color.set(on ? glass : C.bg)
         w.emissive.set(on ? glow : '#000000')
+        w.emissiveIntensity = 1
+        if (on && mood === 'night') hot.push(w)
       })
     }
     for (const o of ringGroup.children) (o as THREE.Mesh).geometry.dispose()
     ringGroup.clear()
+    blast = o && !opts.reduced ? { start: clock.getElapsedTime(), rings: [] } : null
+    for (const w of waves) w.visible = false
+    bull.axe.rotation.x = 0
     for (const [id, color] of rings) {
       const p = placed.get(id)
       if (!p) continue
       const ring = mesh(new THREE.TorusGeometry(1.7, 0.1, 6, 40), mat(color, color), p.x, 0.1, p.z)
       ring.rotation.x = Math.PI / 2
       ringGroup.add(ring)
+      blast?.rings.push({ m: ring, hop: hops.get(id) ?? 1 })
     }
     for (const r of roads.values()) r.mat.color.set(linked.has(r.a) && linked.has(r.b) ? pathColor : C.light)
     const litIslands = new Set([...linked].map((id) => placed.get(id)?.island))
@@ -413,11 +466,22 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
 
   // ---- Loop ---------------------------------------------------------------------------------------
   let far = false
+  let clouds = 0  // when they last moved
   const clock = new THREE.Clock()
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
     if (!opts.reduced) {
       moveCritters(t)
+      moveBeads(t)
+      moveBlast(t)
+      for (const land of lands.values()) if (land.decor.visible) land.move(t)
+      for (const br of bridges) if (br.kind === 'rope') br.group.position.set(Math.sin(t * 1.3 + br.ends[0][0]) * 0.06, 0, Math.cos(t * 1.1 + br.ends[0][1]) * 0.06)
+      for (const w of hot) w.emissiveIntensity = 0.75 + 0.25 * Math.sin(t * 2)
+      world.position.y = Math.sin(t * 0.4) * 0.12  // the archipelago drifts
+      if (t - clouds > 0.5) {
+        clouds = t
+        driftSky(scene.background as THREE.CanvasTexture<HTMLCanvasElement>, mood, t * 2)
+      }
       for (const p of placed.values()) if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
     }
     if (walk) {
@@ -429,8 +493,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
         walk = null
         arrived = t
       }
-    } else if (t - arrived < 0.6) {  // a happy hop where she arrived
-      guide.group.position.y = Math.sin(Math.min(1, (t - arrived) / 0.5) * Math.PI) * 0.35
+    } else if (host) {  // a happy hop where she arrived, and the keep answers with one pulse
+      const u = Math.min(1, (t - arrived) / 0.5), up = Math.sin(u * Math.PI)
+      guide.group.position.y = up * 0.35
+      host.scale.set(1 + up * 0.1, 1, 1 + up * 0.1)
+      if (u === 1) host = null
     }
     if (pulsing && !opts.reduced) {
       const k = 1 + 0.08 * Math.abs(Math.sin(t * 4))

@@ -11,6 +11,7 @@ export type Marks = {
   mood: Mood
   floors: Map<string, number[]>  // file id -> lit floor indexes
   rings: Map<string, string>  // file id -> ring colour
+  hops: Map<string, number>  // file id -> how many hops from a blast's origin: its ring arrives in that order
   linked: Set<string>  // files whose import paths between each other light up
   pathColor: string
   walk: string[]  // file ids the thread visits, in order (consecutive steps in one file are one stop)
@@ -18,6 +19,15 @@ export type Marks = {
   hottest: string | null  // night: the busiest file, where Ariadne holds her lantern
   yarn: number  // how much of her ball is left, 1 (nothing unrolled) to 0.3 (the whole thread)
   visited: string | null  // the function or section the last step reached: its desk glows inside the building
+}
+
+// Files whose code calls or imports another's, as "a\nb" pairs: which way beads flow along the thread.
+export function flows(map: RepoMap) {
+  const fileOf = new Map(map.files.flatMap((f) => f.sections.flatMap((s) => s.functions.map((fn) => [fn.id, f.id]))))
+  return new Set([
+    ...map.imports.map((e) => `${e.source_id}\n${e.target_id}`),
+    ...map.calls.map((e) => `${fileOf.get(e.source_id)}\n${fileOf.get(e.target_id)}`),
+  ])
 }
 
 export function marks(map: RepoMap, { thread, step, impact, heat }: {
@@ -29,7 +39,7 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     for (const id of [s.class?.id, ...s.functions.map((fn) => fn.id)]) if (id) floorOf.set(id, Math.min(i, MAX_FLOORS - 1))
   })
   const all = (path: string) => Array.from({ length: Math.min(MAX_FLOORS, Math.max(1, byPath.get(path)?.sections.length ?? 1)) }, (_, i) => i)
-  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, hottest: null, yarn: 1, visited: null }
+  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), hops: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, hottest: null, yarn: 1, visited: null }
 
   if (impact) {  // dusk: a thread ring at the origin, impact rings on everything that may be affected
     const root = byPath.get(impact.root.path)
@@ -37,11 +47,13 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
       const f = byPath.get(a.path)
       if (!f) continue
       out.rings.set(f.id, C.impact)
+      out.hops.set(f.id, Math.min(a.hops, out.hops.get(f.id) ?? a.hops))
       out.floors.set(f.id, all(a.path))
       out.linked.add(f.id)
     }
     if (root) {
       out.rings.set(root.id, C.thread)
+      out.hops.set(root.id, 0)
       out.linked.add(root.id)
       out.pulse = root.id
     }

@@ -150,7 +150,8 @@ export function rng(seed: number) {
 
 // An island: the tiled plaza on top, a grassy rim, an uneven rock underneath, and its own mix of vines, waterfalls,
 // bushes, trees, boulders and flowers from `seed`. Decoration only: none of it carries meaning.
-// Returns the rock (always shown) and the decoration (hidden when zoomed far out).
+// Returns the rock (always shown), the decoration (hidden when zoomed far out) and `move`, which sways the vines
+// and runs the water at time t.
 export function island(r: number, seed: number) {
   const R = rng(seed)
   const g = new THREE.Group(), decor = new THREE.Group()
@@ -180,16 +181,26 @@ export function island(r: number, seed: number) {
   }
   const rim = (a: number, inset = 0.25): [number, number] => [Math.sin(a) * (r - inset), Math.cos(a) * (r - inset)]
   const vines = Math.floor(2 + R() * (r + 2)), falls = R() > 0.45 ? 1 + Math.floor(R() * 1.6) : 0, trees = Math.floor(R() * 3)
+  const vineAt: THREE.Group[] = [], streaks: { m: THREE.Mesh; len: number; at: number }[] = []
   for (let k = 0; k < vines; k++) {  // vines hanging over the edge, with leaves
     const a = R() * Math.PI * 2, len = 0.8 + R() * 1.8, [vx, vz] = rim(a, -0.05)
-    decor.add(box(0.09, len, 0.09, mat(R() > 0.4 ? C.green : C.teal), vx, -0.4 - len / 2, vz))
-    for (let l = 0; l < 3; l++) decor.add(mesh(new THREE.SphereGeometry(0.11, 6, 4), mat(C.lime), vx + 0.06, -0.5 - R() * len, vz))
+    const vine = new THREE.Group()  // hung from its top, so it swings there
+    vine.position.set(vx, -0.4, vz)
+    vine.add(box(0.09, len, 0.09, mat(R() > 0.4 ? C.green : C.teal), 0, -len / 2, 0))
+    for (let l = 0; l < 3; l++) vine.add(mesh(new THREE.SphereGeometry(0.11, 6, 4), mat(C.lime), 0.06, -0.1 - R() * len, 0))
+    vineAt.push(vine)
+    decor.add(vine)
   }
   for (let k = 0; k < falls; k++) {  // a waterfall: a lip across the rim, a long fall, mist at the bottom
     const a = Math.PI * (0.15 + R() * 0.7) + k * Math.PI, [fx, fz] = rim(a, -0.12), len = r * 1.4 + R() * 2
     const fall = box(0.95, len, 0.16, mat(C.sky, C.blue), fx, -0.25 - len / 2, fz)
     fall.rotation.y = a
     decor.add(fall)
+    for (let s = 0; s < 4; s++) {  // foam sliding down the fall
+      const m = box(0.16, 0.7, 0.18, mat(C.glow, C.sky), ((s * 37) % 70) / 100 - 0.35, 0, 0.02)
+      fall.add(m)
+      streaks.push({ m, len, at: s / 4 })
+    }
     const [lx, lz] = rim(a, 0.3)
     const lip = box(1.0, 0.12, 0.9, mat(C.glow, C.sky), lx, -0.02, lz)
     lip.rotation.y = a
@@ -210,7 +221,12 @@ export function island(r: number, seed: number) {
     decor.add(mesh(new THREE.DodecahedronGeometry(0.35), mat(C.light), rx, 0.2, rz))
   }
   g.add(decor)
-  return { group: g, decor }
+  const move = (t: number) => {
+    vineAt.forEach((v, i) => { v.rotation.x = v.rotation.z = Math.sin(t * 1.1 + i) * 0.09 })
+    for (const s of streaks) s.m.position.y = s.len * (0.5 - ((s.at + (t * 2.4) / s.len) % 1)) * 0.9
+  }
+  move(0)
+  return { group: g, decor, move }
 }
 
 // A walled district: a ring of wall blocks with a gap for the gate, facing the camera.

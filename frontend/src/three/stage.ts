@@ -112,6 +112,7 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
     shown += (share - shown) * (reduced ? 1 : 0.04)
     if (share - shown < 0.002) shown = share
     build(t)
+    land.move(t)
     birds.forEach((b, i) => {
       const a = t * 0.12 + i * 2
       b.group.position.set(Math.sin(a) * 9, 7 + i, Math.cos(a) * 9)

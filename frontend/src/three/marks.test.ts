@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { marks } from './marks'
+import { flows, marks } from './marks'
 import { C } from './palette'
 import type { RepoMap } from './scene'
 
@@ -32,11 +32,17 @@ describe('marks', () => {
   })
 
   it('dusk: the origin gets a thread ring and pulses, affected files impact rings and every floor', () => {
-    const impact = { root: { path: 'b.py' }, affected: [{ path: 'c.py', hops: 1 }] } as never
+    const impact = { root: { path: 'b.py' }, affected: [{ path: 'c.py', hops: 2 }, { path: 'c.py', hops: 1 }] } as never
     const m = marks(MAP, { thread: [{ node_id: 'fa', file_path: 'a.py' }], impact })
     expect(m.mood).toBe('dusk')
     expect(m.rings).toEqual(new Map([['c', C.impact], ['b', C.thread]]))
     expect(m.floors).toEqual(new Map([['c', [0, 1]]]))
     expect([m.pulse, m.walk]).toEqual(['b', []])
+    expect(m.hops).toEqual(new Map([['c', 1], ['b', 0]]))
+  })
+
+  it('beads flow from caller to callee', () => {
+    const calls = [{ source_id: 'fb', target_id: 'Am' }]
+    expect(flows({ ...MAP, calls })).toEqual(new Set(['b\na']))
   })
 })
