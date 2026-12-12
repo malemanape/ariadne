@@ -137,7 +137,7 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
   - Keep (code): floors = classes, desks = functions; gold staircases = inheritance (parent floor to child floor); white strings between desks = calls; curtains = private functions (`_name`); a banner and rug in each class's colour; windows show the current mood's sky.
   - Library (docs): floors = headings, tables = sections, doorways = links; locked chests = code blocks; framed paintings = embedded images; banners, rugs and windows as in keeps.
   **Done when:** inside `signer.py`, the stairs from `SigningAlgorithm` to `NoneAlgorithm` and `HMACAlgorithm` and the call strings from `Signer.unsign` are visible and named in the key.
-- **7.7 Characters:** Ariadne (shrinking yarn ball, lantern, reactions), the Minotaur (blast origin, double axe), Daedalus (builds the city while indexing), critters (birds, fireflies).
+- ✅ **7.7 Characters:** Ariadne (shrinking yarn ball, lantern, reactions), the Minotaur (blast origin, double axe), Daedalus (builds the city while indexing), critters (birds, fireflies).
 - **7.8 Motion:** flow beads along the thread (caller to callee), arrival pulse, blast ring wave, hotspots that breathe; reduced motion turns all of it into steady highlights.
 
 - ✅ **B.1 Shared look (Stage B, before 7.9):** the spec palette and its four fonts, panel / button / field / label styles, applied to every existing view; a top bar with the wordmark and repo chip (the 2D/3D toggle moves there in 7.16).
