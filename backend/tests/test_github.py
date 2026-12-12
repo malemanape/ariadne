@@ -52,6 +52,10 @@ TREE = [
     blob("package-lock.json"),  # generated
     blob("web/app.min.js"),  # generated
     blob("Dockerfile"),
+    blob("id_test.go"),  # tests, by each language's convention
+    blob("web/app.spec.ts"),
+    blob("web/app.test.jsx"),
+    blob("web/latest.ts"),  # kept
 ]
 
 
@@ -91,6 +95,7 @@ def test_list_files_filters_and_puts_python_first(fake_github):
         "Dockerfile",
         "README.md",
         "docs/guide.md",
+        "web/latest.ts",
     ]
 
 
@@ -103,7 +108,7 @@ def test_fetch_repo(fake_github):
     branch, files = github.fetch_repo("https://github.com/octo/hello")
     assert branch == "dev"
     assert files["pkg/core.py"] == "# /octo/hello/dev/pkg/core.py"
-    assert len(files) == 8
+    assert len(files) == 9
 
 
 def test_token_sent_when_set(fake_github, monkeypatch):
