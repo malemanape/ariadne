@@ -126,3 +126,23 @@ def _crate_root(path: str) -> str:
         return ""
     last = len(folders) - 1 - folders[::-1].index("src")
     return "/".join(folders[: last + 1])
+
+
+# C / C++ ------------------------------------------------------------------------------------------------------------
+
+C_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
+
+
+def c_extract(source: str) -> list[str]:
+    """`#include "x.h"` only: `<...>` names system and library headers."""
+    return list(dict.fromkeys(C_INCLUDE.findall(source)))
+
+
+def c_module_path(path: str) -> str:
+    return path  # includes name the file itself, extension and all
+
+
+def c_resolve(header: str, importer: str, modules: dict[str, str]) -> str | None:
+    """Next to the includer first (as compilers do), else any repo file ending in that path (an include/ dir)."""
+    beside = posixpath.normpath(posixpath.join(posixpath.dirname(importer), header))
+    return modules.get(beside) or _by_suffix(posixpath.normpath(header), modules)

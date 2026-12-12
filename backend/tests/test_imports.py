@@ -52,3 +52,12 @@ def test_rust_mod_and_crate_self_super_paths_resolve():
     assert resolve_all(im.rust_extract, im.rust_module_path, im.rust_resolve, "src/net/http.rs", http, paths) == [
         "src/net/tcp.rs", "src/net/http/parse.rs", "src/util.rs",
     ]
+
+
+def test_c_and_cpp_quoted_includes_resolve_beside_then_by_path():
+    source = '#include <stdio.h>\n#include "util.h"\n#include "core/types.hpp"\n#  include "../shared/log.h"\n#include "missing.h"\n'
+    paths = ["src/util.h", "include/core/types.hpp", "shared/log.h", "src/main.cpp"]
+    assert im.c_extract(source) == ["util.h", "core/types.hpp", "../shared/log.h", "missing.h"]
+    assert resolve_all(im.c_extract, im.c_module_path, im.c_resolve, "src/main.cpp", source, paths) == [
+        "src/util.h", "include/core/types.hpp", "shared/log.h", None,
+    ]
