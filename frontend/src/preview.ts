@@ -6,7 +6,11 @@ import { marks } from './three/marks'
 import type { Impact } from './Graph'
 
 const q = new URLSearchParams(location.search)
-const map = await api<RepoMap>(`/repos/${q.get('repo')}/map`)
+// ?paths=a.py:3,docs/x.md,... builds a made-up map instead (path:floors), to see any shape without indexing.
+const fake = (q.get('paths') ?? '').split(',').filter(Boolean).map((p) => p.split(':'))
+const map: RepoMap = fake.length
+  ? { files: fake.map(([path, n]) => ({ id: path, path, lines: 10, sections: Array.from({ length: Number(n ?? 1) }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [] })) })), imports: [] }
+  : await api<RepoMap>(`/repos/${q.get('repo')}/map`)
 const byPath = new Map(map.files.map((f) => [f.path, f.id]))
 const city = createCity(document.getElementById('city')!, map, {
   reduced: q.get('reduced') !== '0',  // still by default: screenshots shouldn't depend on timing
