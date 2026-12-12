@@ -71,7 +71,9 @@ export function createPixelRenderer(container: HTMLElement) {
     },
     resize,
     render(scene: THREE.Scene, camera: THREE.OrthographicCamera) {
-      post.uniforms.edge.value = EDGE_UNITS / (camera.far - camera.near)
+      // Zoomed far out one pixel spans more than that on flat ground: grow the threshold, or everything turns to outline.
+      const unitsPerPixel = (camera.top - camera.bottom) / camera.zoom / target.height
+      post.uniforms.edge.value = Math.max(EDGE_UNITS, unitsPerPixel * 4) / (camera.far - camera.near)
       renderer.setRenderTarget(target)
       renderer.render(scene, camera)
       renderer.setRenderTarget(null)
