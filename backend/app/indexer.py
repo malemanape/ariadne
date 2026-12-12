@@ -27,6 +27,8 @@ def index_repo(repo_id: str, url: str) -> None:
         db.set_status(repo_id, "indexing")
         PROGRESS[repo_id] = {"stage": "fetching"}
         _, files = fetch_repo(url)
+        if not files:  # else it ends "ready" with an empty graph and nothing to ask about
+            raise ValueError("No Python files found in this repo (v1 indexes Python only)")
         PROGRESS[repo_id] = {"stage": "parsing", "files": len(files)}
         nodes = [n for path, src in files.items() for n in parse_file(path, src)]
         ids = []
