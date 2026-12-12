@@ -54,12 +54,23 @@ def _embed_batch(texts: list[str]) -> list[list[float]]:
     return r.json()["embeddings"]
 
 
+def _batches(texts: list[str]):
+    """Consecutive runs of texts, each within EMBEDDING_BATCH_SIZE texts and EMBEDDING_BATCH_CHARS characters."""
+    batch, chars = [], 0
+    for t in texts:
+        if batch and (len(batch) == settings.embedding_batch_size or chars + len(t) > settings.embedding_batch_chars):
+            yield batch
+            batch, chars = [], 0
+        batch.append(t)
+        chars += len(t)
+    if batch:
+        yield batch
+
+
 def embed(texts: list[str]) -> list[list[float]]:
     """The only place the app creates embeddings. One vector per text, in order."""
     vectors = []
-    size = settings.embedding_batch_size
-    for i in range(0, len(texts), size):
-        batch = texts[i : i + size]
+    for batch in _batches(texts):
         out = _embed_batch(batch)
         if len(out) != len(batch) or any(len(v) != EMBEDDING_DIM for v in out):
             raise RuntimeError(

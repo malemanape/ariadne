@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-001"  # ollama: nomic-embed-text
     # Free tiers rate-limit hard: smaller batches, a pause between requests, retries on 429.
     embedding_batch_size: int = Field(100, ge=1, le=100)  # Gemini batchEmbedContents max is 100
+    # Text per request too: Gemini free tier allows ~30k tokens a minute, so one 100 x 4000-char batch never fits.
+    embedding_batch_chars: int = Field(60_000, ge=1)  # ~15k tokens
     embedding_batch_delay: float = Field(0, ge=0)  # min seconds between embedding requests
     embedding_max_retries: int = Field(5, ge=0)
 
