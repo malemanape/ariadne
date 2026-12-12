@@ -34,27 +34,30 @@ export function arch(w: number, h: number, material: THREE.Material) {
   return g
 }
 
+// Any building on an island. Windows: one material per floor (keeps) or one for the whole building.
 export type Keep = {
   group: THREE.Group
   windows: THREE.MeshLambertMaterial[]  // one per floor, lit when the thread reaches that floor or the file is hot
-  flag: THREE.Mesh
+  flag?: THREE.Mesh
   height: number
 }
 
 // A code file as a keep: a round tower, one floor per class (a band marks each), arched windows, a door,
-// battlements and a cone roof; an entry point gets a spire instead.
+// battlements and a cone roof; an entry point gets a spire instead. Square on Java-style islands.
 // shortcut: ~40 meshes per keep, unmerged; fine for the ~300-file cap, merge geometries if big repos stutter.
-export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = false }: {
-  floors: number; r?: number; floorH?: number; wall?: string; entry?: boolean
+export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = false, square = false }: {
+  floors: number; r?: number; floorH?: number; wall?: string; entry?: boolean; square?: boolean
 }): Keep {
   const g = new THREE.Group()
+  const segs = square ? 4 : 24  // a 4-sided cylinder is a square tower
+  const turn = (m: THREE.Mesh) => { if (square) m.rotation.y = Math.PI / 4; return m }
   const walls = mat(wall)
   const windows: THREE.MeshLambertMaterial[] = []
   g.add(mesh(new THREE.CylinderGeometry(r + 0.3, r + 0.45, 0.4, 24), mat(C.slate), 0, 0.2, 0))  // plinth
   let y = 0.4
   for (let f = 0; f < floors; f++) {
-    g.add(mesh(new THREE.CylinderGeometry(r, r, floorH, 24), walls, 0, y + floorH / 2, 0))
-    g.add(mesh(new THREE.CylinderGeometry(r + 0.1, r + 0.1, 0.14, 24), mat(C.light), 0, y + floorH, 0))
+    g.add(turn(mesh(new THREE.CylinderGeometry(r, r, floorH, segs), walls, 0, y + floorH / 2, 0)))
+    g.add(turn(mesh(new THREE.CylinderGeometry(r + 0.1, r + 0.1, 0.14, segs), mat(C.light), 0, y + floorH, 0)))
     const glass = own(C.bg)
     windows.push(glass)
     const n = f === 0 ? 2 : 3
@@ -73,7 +76,7 @@ export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = fals
   door.position.set(dx, 0.4, dz)
   door.rotation.y = FRONT
   g.add(door)
-  g.add(mesh(new THREE.CylinderGeometry(r + 0.22, r + 0.1, 0.32, 24), mat(C.light), 0, y + 0.16, 0))  // parapet
+  g.add(turn(mesh(new THREE.CylinderGeometry(r + 0.22, r + 0.1, 0.32, segs), mat(C.light), 0, y + 0.16, 0)))  // parapet
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI * 2) / 8
     const [x, z] = around(r + 0.12, a)
@@ -88,7 +91,7 @@ export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = fals
     g.add(mesh(new THREE.SphereGeometry(0.16, 10, 8), mat(C.cream, C.impact), 0, tip, 0))
   } else {
     const roofH = 0.9 + r * 0.8
-    g.add(mesh(new THREE.ConeGeometry(r + 0.05, roofH, 24), mat(C.wine), 0, y + 0.32 + roofH / 2, 0))
+    g.add(turn(mesh(new THREE.ConeGeometry(r + 0.05 + (square ? 0.35 : 0), roofH, segs), mat(C.wine), 0, y + 0.32 + roofH / 2, 0)))
     tip = y + 0.32 + roofH
     g.add(mesh(new THREE.SphereGeometry(0.11, 10, 8), mat(C.impact), 0, tip, 0))
   }
@@ -318,3 +321,91 @@ export function bridge(a: [number, number], b: [number, number], kind: 'rope' | 
 // The deck's height along a bridge (t from 0 to 1): rope sags, stone arches, wood runs flat.
 export const sagAt = (kind: 'rope' | 'wood' | 'stone', t: number) =>
   kind === 'rope' ? -Math.sin(t * Math.PI) * 0.6 : kind === 'stone' ? Math.sin(t * Math.PI) * 0.35 : 0
+
+// A docs file: a gabled hall with columns and a round window, taller with more top headings. A skill's library
+// flies a banner.
+export function library({ floors = 1, banner = null as string | null } = {}): Keep {
+  const g = new THREE.Group()
+  const w = 2.4, d = 1.6, h = 1.2 + 0.4 * Math.min(5, floors)
+  g.add(box(w + 0.3, 0.3, d + 0.3, mat(C.light), 0, 0.15, 0))
+  g.add(box(w, h, d, mat(C.sand), 0, 0.3 + h / 2, 0))
+  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.CylinderGeometry(0.09, 0.09, h, 8), mat(C.cream), -w / 2 + 0.25 + (i * (w - 0.5)) / 3, 0.3 + h / 2, d / 2 + 0.12))
+  const tri = new THREE.Shape()
+  tri.moveTo(-w / 2 - 0.2, 0)
+  tri.lineTo(w / 2 + 0.2, 0)
+  tri.lineTo(0, 0.8)
+  tri.lineTo(-w / 2 - 0.2, 0)
+  const roof = new THREE.ExtrudeGeometry(tri, { depth: d + 0.4, bevelEnabled: false })
+  roof.translate(0, 0, -(d + 0.4) / 2)
+  g.add(mesh(roof, mat(C.teal), 0, 0.3 + h, 0))
+  const glass = own(C.bg)
+  const win = mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 16), glass, 0, 0.3 + h + 0.32, d / 2 + 0.22)
+  win.rotation.x = Math.PI / 2
+  g.add(win)
+  g.add(box(0.5, 0.8, 0.1, mat(C.brown), 0, 0.7, d / 2 + 0.02))
+  let flag: THREE.Mesh | undefined
+  if (banner) {
+    g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), mat(C.brown), w / 2 + 0.3, 1.4 + h - 1.2, d / 2))
+    flag = box(0.06, 0.9, 0.55, mat(banner), w / 2 + 0.3, 2.05 + h - 1.2, d / 2 + 0.3)
+    g.add(flag)
+  }
+  g.rotation.y = FRONT  // its door faces the camera
+  return { group: g, windows: [glass], flag, height: 0.3 + h + 0.8 }
+}
+
+// A config file: a low workshop with a slanted roof and a chimney.
+export function workshop(): Keep {
+  const g = new THREE.Group()
+  g.add(box(1.5, 1.0, 1.2, mat(C.terra), 0, 0.5, 0))
+  const roof = box(1.7, 0.12, 1.4, mat(C.brown), 0, 1.15, 0)
+  roof.rotation.z = 0.25
+  g.add(roof)
+  g.add(mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.9, 8), mat(C.slate), 0.45, 1.45, -0.25))
+  const glass = own(C.bg)
+  g.add(box(0.4, 0.35, 0.05, glass, -0.3, 0.6, 0.61))
+  g.add(box(0.4, 0.65, 0.05, mat(C.brown), 0.35, 0.33, 0.61))
+  g.rotation.y = FRONT
+  return { group: g, windows: [glass], height: 1.9 }
+}
+
+// Any other text file: a plain house.
+export function house(): Keep {
+  const g = new THREE.Group()
+  g.add(box(1.0, 0.8, 1.0, mat(C.light), 0, 0.4, 0))
+  const roof = mesh(new THREE.ConeGeometry(0.9, 0.7, 4), mat(C.plum), 0, 1.15, 0)
+  roof.rotation.y = Math.PI / 4
+  g.add(roof)
+  const glass = own(C.bg)
+  g.add(box(0.3, 0.3, 0.05, glass, -0.22, 0.45, 0.51))
+  g.add(box(0.3, 0.5, 0.05, mat(C.brown), 0.22, 0.25, 0.51))
+  g.rotation.y = FRONT
+  return { group: g, windows: [glass], height: 1.5 }
+}
+
+// A binary file: a sealed crate. Nothing inside to read.
+export function crate(): Keep {
+  const g = new THREE.Group()
+  g.add(box(0.8, 0.8, 0.8, mat(C.brown), 0, 0.4, 0))
+  for (const y of [0.15, 0.65]) g.add(box(0.84, 0.08, 0.84, mat(C.sand), 0, y, 0))
+  g.rotation.y = FRONT
+  return { group: g, windows: [], height: 0.8 }
+}
+
+// A git submodule: a ferry dock with a boat. Not fetched: the code lives in another repo.
+export function dock(): Keep {
+  const g = new THREE.Group()
+  g.add(box(2.2, 0.12, 0.8, mat(C.sand), 0, 0.05, 0))
+  for (const x of [-0.8, 0.2, 1.0]) g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), mat(C.brown), x, -0.1, 0.45))
+  const boat = mesh(new THREE.CapsuleGeometry(0.3, 0.9, 4, 8), mat(C.wine), 0.6, 0.15, -0.8)
+  boat.rotation.z = Math.PI / 2
+  boat.scale.y = 0.5
+  g.add(boat)
+  g.rotation.y = FRONT
+  return { group: g, windows: [], height: 0.6 }
+}
+
+// A front door that isn't a keep (a README library, say) still gets the gold spire.
+export function spire(g: THREE.Group, y: number) {
+  g.add(mesh(new THREE.ConeGeometry(0.35, 2.2, 8), mat(C.impact), 0, y + 1.1, 0))
+  g.add(mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact), 0, y + 2.3, 0))
+}

@@ -23,7 +23,7 @@ const RIM = 1.3  // plaza edge to the island's rim
 const MAX_DEPTH = 2  // deeper folders become districts
 
 // Front doors, best first: the file a folder is entered through.
-const DOORS = ['__init__.py', 'index.ts', 'index.tsx', 'index.js', 'index.jsx', 'index.mjs', 'mod.rs', 'lib.rs', 'main.rs', 'main.go', 'main.py', 'readme.md', 'readme', 'index.md']
+const DOORS = ['skill.md', '__init__.py', 'index.ts', 'index.tsx', 'index.js', 'index.jsx', 'index.mjs', 'mod.rs', 'lib.rs', 'main.rs', 'main.go', 'main.py', 'readme.md', 'readme', 'index.md']
 export const doorRank = (path: string) => {
   const i = DOORS.indexOf(path.slice(path.lastIndexOf('/') + 1).toLowerCase())
   return i < 0 ? DOORS.length : i
@@ -149,4 +149,38 @@ export function connections(islands: Island[], imports: { source_id: string; tar
     pairs.set(key, br)
   }
   return { roads, bridges: [...pairs.values()], home }
+}
+
+export type Building = 'keep' | 'library' | 'skill' | 'workshop' | 'house' | 'crate' | 'dock'
+
+const CODE = new Set(['py', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go', 'java', 'kt', 'kts', 'rs', 'c', 'h', 'cpp', 'cc', 'hpp', 'cs',
+  'rb', 'php', 'swift', 'scala', 'lua', 'sh', 'bash', 'html', 'vue', 'svelte', 'ipynb'])
+const DOCS = new Set(['md', 'markdown', 'rst'])
+const CONFIG = new Set(['json', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'xml'])
+const BINARY = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp', 'pdf', 'zip', 'gz', 'tgz', 'tar', 'jar', 'whl', 'woff', 'woff2',
+  'ttf', 'otf', 'mp3', 'mp4', 'wav', 'webm', 'mov', 'db', 'sqlite'])  // as backend/app/languages.py
+const SQUARE = new Set(['java', 'kt', 'kts', 'scala', 'cs'])  // Java-style islands get square keeps
+
+const extOf = (path: string) => {
+  const name = path.slice(path.lastIndexOf('/') + 1), dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+// File -> building: keep (code), library (docs), library with a banner (skill), workshop (config), house (other
+// text), crate (binary), ferry dock (a git submodule, listed as its path plus "/").
+export function buildingOf(path: string): Building {
+  if (path.endsWith('/')) return 'dock'
+  const name = path.slice(path.lastIndexOf('/') + 1), ext = extOf(path)
+  if (name === 'SKILL.md') return 'skill'
+  if (DOCS.has(ext) || /^readme$/i.test(name)) return 'library'
+  if (CODE.has(ext)) return 'keep'
+  if (CONFIG.has(ext)) return 'workshop'
+  if (BINARY.has(ext)) return 'crate'
+  return 'house'
+}
+
+// Most of the island's code is Java-style (Java, Kotlin, Scala, C#): its keeps are square.
+export function squareKeeps(paths: string[]) {
+  const code = paths.filter((p) => buildingOf(p) === 'keep')
+  return code.length > 0 && code.filter((p) => SQUARE.has(extOf(p))).length * 2 > code.length
 }
