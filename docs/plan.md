@@ -106,8 +106,9 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
 
 ## Phase 6 — Every repo gets a city (languages and docs)
 Today only `.py` files are fetched, so a docs-only or skills repo indexes nothing. Same rule as always: structure comes from parsing, never the LLM.
-- **6.1 Plain files:** fetch any text file (extension allow-list, size cap); chunk by size and embed; node kind `file` with its language. No floors, no edges.
+- ✅ **6.1 Plain files:** fetch any text file (extension allow-list, size cap); chunk by size and embed; node kind `file` with its language. No floors, no edges.
   **Done when:** a markdown-only repo indexes, shows its files, and answers questions about them.
+  Long files become `chunk` nodes (`migrations/005_chunks.sql`); the language comes from `app/languages.py`, not a column.
 - **6.2 One spec per language:** refactor `parser.py` so each language is a spec (definitions, calls, imports, resolver). No behaviour change.
   **Done when:** all Python tests pass unchanged.
 - **6.3 Markdown:** headings become `section` nodes (top level = floors, nested = rooms); `[text](x.md)` links become `links` edges, images `embeds`, backtick mentions of known paths or symbols `mentions`. Chunk by section.
