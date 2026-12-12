@@ -284,3 +284,37 @@ export function walls(r: number) {
   }
   return g
 }
+
+// A bridge between two island edges (world x, z): rope (sags, thin), wood (planks and rails), stone (arched, wide,
+// on piers). Planks run from `a` to `b`; returns the group and the deck material (lit when the thread crosses).
+export function bridge(a: [number, number], b: [number, number], kind: 'rope' | 'wood' | 'stone') {
+  const g = new THREE.Group()
+  const A = new THREE.Vector3(a[0], 0, a[1]), B = new THREE.Vector3(b[0], 0, b[1])
+  const len = A.distanceTo(B), n = Math.max(6, Math.round(len * 2.5))
+  const ang = Math.atan2(B.x - A.x, B.z - A.z)
+  const w = { rope: 0.5, wood: 0.9, stone: 1.5 }[kind]
+  const deck = own(kind === 'stone' ? C.light : C.sand)
+  const post = mat(kind === 'stone' ? C.light : C.brown)
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n
+    const y = sagAt(kind, t)
+    const p = A.clone().lerp(B, t)
+    const plank = box(w, kind === 'stone' ? 0.45 : 0.1, (len / n) * (kind === 'rope' ? 0.7 : 1.0), deck, p.x, y - 0.05, p.z)
+    plank.rotation.y = ang
+    g.add(plank)
+    if ((kind === 'stone' && i % 2) || (kind === 'rope' && i % 2)) continue
+    for (const s of [-1, 1]) {
+      const h = kind === 'stone' ? 0.35 : 0.5
+      g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, h, 5), post, p.x + Math.cos(ang) * s * w / 2, y + h / 2, p.z - Math.sin(ang) * s * w / 2))
+    }
+  }
+  if (kind === 'stone') for (const t of [0.33, 0.66]) {
+    const p = A.clone().lerp(B, t)
+    g.add(mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.6, 8), mat(C.stone), p.x, -1.4, p.z))
+  }
+  return { group: g, deck }
+}
+
+// The deck's height along a bridge (t from 0 to 1): rope sags, stone arches, wood runs flat.
+export const sagAt = (kind: 'rope' | 'wood' | 'stone', t: number) =>
+  kind === 'rope' ? -Math.sin(t * Math.PI) * 0.6 : kind === 'stone' ? Math.sin(t * Math.PI) * 0.35 : 0

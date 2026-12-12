@@ -127,3 +127,26 @@ export function seedOf(path: string) {
   for (let i = 0; i < path.length; i++) h = Math.imul(h ^ path.charCodeAt(i), 16777619)
   return h >>> 0
 }
+
+export type Bridge = { a: string; b: string; count: number; kind: 'rope' | 'wood' | 'stone' }
+
+// Imports within an island are roads; imports across islands are one bridge per island pair, sturdier with more
+// imports: rope (1), wood (2 to 9), stone (10 or more).
+export function connections(islands: Island[], imports: { source_id: string; target_id: string }[]) {
+  const home = new Map<string, string>()
+  for (const isl of islands) for (const f of [...isl.files, ...isl.districts.flatMap((d) => d.files)]) home.set(f.id, isl.path)
+  const roads: { source_id: string; target_id: string }[] = []
+  const pairs = new Map<string, Bridge>()
+  for (const e of imports) {
+    const a = home.get(e.source_id), b = home.get(e.target_id)
+    if (a === undefined || b === undefined || e.source_id === e.target_id) continue
+    if (a === b) { roads.push(e); continue }
+    const [x, y] = a < b ? [a, b] : [b, a]
+    const key = `${x}\n${y}`
+    const br = pairs.get(key) ?? { a: x, b: y, count: 0, kind: 'rope' }
+    br.count++
+    br.kind = br.count >= 10 ? 'stone' : br.count >= 2 ? 'wood' : 'rope'
+    pairs.set(key, br)
+  }
+  return { roads, bridges: [...pairs.values()], home }
+}
