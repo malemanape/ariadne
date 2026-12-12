@@ -86,3 +86,43 @@ def go_resolve(path: str, importer: str, modules: dict[str, str]) -> str | None:
     # shortcut: the edge goes to one file of the package (the last by path), not every file in it.
     matches = [key for key in modules if key and (path == key or path.endswith("/" + key))]
     return modules[max(matches, key=len)] if matches else None
+
+
+# Rust ---------------------------------------------------------------------------------------------------------------
+
+RUST_USE = re.compile(r"^\s*(?:pub(?:\([\w:]+\))?\s+)?use\s+((?:crate|self|super)(?:::\w+)*)", re.MULTILINE)
+RUST_MOD = re.compile(r"^\s*(?:pub(?:\([\w:]+\))?\s+)?mod\s+(\w+)\s*;", re.MULTILINE)
+
+
+def rust_extract(source: str) -> list[str]:
+    """`mod foo;` -> 'mod foo'; `use crate::a::b::{C, D};` -> 'crate::a::b'. External crates (`use serde::...`) skipped."""
+    return list(dict.fromkeys([f"mod {m}" for m in RUST_MOD.findall(source)] + RUST_USE.findall(source)))
+
+
+def rust_module_path(path: str) -> str:
+    """The module a file is: 'src/a/b.rs' and 'src/a/b/mod.rs' -> 'src/a/b'; a crate root (lib.rs / main.rs) -> 'src'."""
+    stem = posixpath.splitext(path)[0]
+    if stem.endswith(("/mod", "/lib", "/main")) or stem in ("mod", "lib", "main"):
+        return posixpath.dirname(stem)
+    return stem
+
+
+def rust_resolve(name: str, importer: str, modules: dict[str, str]) -> str | None:
+    here = rust_module_path(importer)
+    if name.startswith("mod "):  # a child module: here/foo.rs or here/foo/mod.rs
+        return modules.get(posixpath.join(here, name[4:]))
+    head, *parts = name.split("::")
+    root = {"crate": _crate_root(importer), "self": here, "super": posixpath.dirname(here)}[head]
+    for k in range(len(parts), 0, -1):  # longest prefix that is a module: crate::a::b::C -> a/b (C is an item in it)
+        if found := modules.get(posixpath.join(root, *parts[:k])):
+            return found
+    return None
+
+
+def _crate_root(path: str) -> str:
+    """The folder holding the crate's lib.rs / main.rs: the `src` nearest above this file (workspaces have several)."""
+    folders = path.split("/")[:-1]
+    if "src" not in folders:
+        return ""
+    last = len(folders) - 1 - folders[::-1].index("src")
+    return "/".join(folders[: last + 1])

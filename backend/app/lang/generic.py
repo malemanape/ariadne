@@ -27,6 +27,7 @@ IMPORTS = {
     "javascript": (imports.js_extract, imports.js_module_path, imports.js_resolve),
     "java": (imports.java_extract, imports.java_module_path, imports.java_resolve),
     "go": (imports.go_extract, imports.go_module_path, imports.go_resolve),
+    "rust": (imports.rust_extract, imports.rust_module_path, imports.rust_resolve),
 }
 # Files whose grammar differs from the spec they share: TS with JS, Kotlin with Java, C++ with C (they import each
 # other's files).

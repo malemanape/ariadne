@@ -39,3 +39,16 @@ def test_go_imports_resolve_to_a_package_folder():
     assert resolve_all(im.go_extract, im.go_module_path, im.go_resolve, "main.go", source, paths) == [
         None, "internal/util/b.go", None, "store/store.go",
     ]
+
+
+def test_rust_mod_and_crate_self_super_paths_resolve():
+    lib = "pub mod net;\nmod util;\nuse crate::net::http::Client;\nuse serde::Deserialize;\n"
+    http = "use super::tcp;\nuse self::parse::{a, b};\nuse crate::util;\n"
+    paths = ["src/lib.rs", "src/net/mod.rs", "src/net/http.rs", "src/net/tcp.rs", "src/net/http/parse.rs", "src/util.rs"]
+    assert im.rust_extract(lib) == ["mod net", "mod util", "crate::net::http::Client"]
+    assert resolve_all(im.rust_extract, im.rust_module_path, im.rust_resolve, "src/lib.rs", lib, paths) == [
+        "src/net/mod.rs", "src/util.rs", "src/net/http.rs",
+    ]
+    assert resolve_all(im.rust_extract, im.rust_module_path, im.rust_resolve, "src/net/http.rs", http, paths) == [
+        "src/net/tcp.rs", "src/net/http/parse.rs", "src/util.rs",
+    ]
