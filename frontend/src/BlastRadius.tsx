@@ -7,7 +7,7 @@ type ImpactResult = { node_id: string; max_hops: number; affected: Affected[]; t
 
 // "via" is how the affected place links to the one before it, read from its side.
 const VIA: Record<string, string> = { calls: 'calls it', imports: 'imports it', contains: 'contains it', handles: 'is served by it' }
-const BTN = 'rounded border border-neutral-300 px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-40'
+const BTN = 'btn'
 
 // What may be affected if this node changes: parsed edges walked backwards (no LLM), with optional
 // one-line LLM reasons on request, since those cost quota.
@@ -44,16 +44,16 @@ export default function BlastRadius({ repoId, root, onSelect, onShow }: {
         <button className={BTN} onClick={() => load(false)} disabled={loading !== null}>
           {loading ? 'Finding…' : 'Show what may be affected'}
         </button>
-        {error && <p role="alert" className="text-red-700">{error}</p>}
+        {error && <p role="alert" className="text-error">{error}</p>}
       </section>
     )
   }
 
   const explained = result.affected.some((a) => a.reason)
   return (
-    <section aria-label="Blast radius" className="space-y-2 rounded border border-neutral-200 p-2">
+    <section aria-label="Blast radius" className="space-y-2 border-2 border-impact p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium text-neutral-700">
+        <h3 className="label text-soft">
           {result.affected.length ? `May be affected (${result.affected.length}${result.truncated ? '+' : ''})` : 'Nothing depends on this'}
         </h3>
         <div className="flex gap-1">
@@ -65,19 +65,19 @@ export default function BlastRadius({ repoId, root, onSelect, onShow }: {
           <button className={BTN} onClick={hide}>Hide</button>
         </div>
       </div>
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs text-light">
         From imports, calls and containment, up to {result.max_hops} steps away. Static analysis can miss dynamic calls.
       </p>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-error">{error}</p>}
       <ul className="space-y-1 text-xs">
         {result.affected.map((a) => (
           <li key={a.id}>
-            <span className="mr-1 rounded-full bg-impact px-1.5 font-semibold text-white">+{a.hops}</span>
-            <button className="font-mono underline decoration-neutral-300 hover:decoration-neutral-700" onClick={() => onSelect(a.id)}>
+            <span className="mr-1 rounded-full bg-impact px-1.5 font-semibold text-bg">+{a.hops}</span>
+            <button className="link font-mono" onClick={() => onSelect(a.id)}>
               {a.kind === 'file' ? a.path : a.name}
             </button>
-            <span className="text-neutral-500"> · {VIA[a.via] ?? a.via}</span>
-            {a.reason && <p className="mt-0.5 pl-6 text-neutral-700">{a.reason}</p>}
+            <span className="text-light"> · {VIA[a.via] ?? a.via}</span>
+            {a.reason && <p className="mt-0.5 pl-6 text-soft">{a.reason}</p>}
           </li>
         ))}
       </ul>
