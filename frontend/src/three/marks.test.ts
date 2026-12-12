@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { marks } from './marks'
+import { C } from './palette'
+import type { RepoMap } from './scene'
+
+// a.py: top-level functions, then class A (floor 1); b.py: one floor; c.py: two floors.
+const MAP: RepoMap = {
+  files: [
+    { id: 'a', path: 'a.py', lines: 9, sections: [{ class: null, functions: [{ id: 'fa', name: 'f' }] }, { class: { id: 'A', name: 'A' }, functions: [{ id: 'Am', name: 'm' }] }] },
+    { id: 'b', path: 'b.py', lines: 9, sections: [{ class: null, functions: [{ id: 'fb', name: 'g' }] }] },
+    { id: 'c', path: 'c.py', lines: 9, sections: [{ class: null, functions: [] }, { class: { id: 'Cc', name: 'C' }, functions: [] }] },
+  ],
+  imports: [],
+}
+
+describe('marks', () => {
+  it('golden hour: each step lights the floor it reached, and Ariadne walks file to file', () => {
+    const thread = [{ node_id: 'Am', file_path: 'a.py' }, { node_id: 'fa', file_path: 'a.py' }, { node_id: 'fb', file_path: 'b.py' }]
+    const m = marks(MAP, { thread })
+    expect(m.mood).toBe('golden')
+    expect(m.floors).toEqual(new Map([['a', [1, 0]], ['b', [0]]]))
+    expect(m.walk).toEqual(['a', 'b'])
+    expect(marks(MAP, { thread, step: 1 }).floors).toEqual(new Map([['a', [1]]]))
+  })
+
+  it('night: windows by commit count, bottom up', () => {
+    const m = marks(MAP, { thread: [], heat: { 'a.py': 4, 'c.py': 2 } })
+    expect(m.mood).toBe('night')
+    expect(m.floors).toEqual(new Map([['a', [0, 1]], ['c', [0]]]))
+  })
+
+  it('dusk: the origin gets a thread ring and pulses, affected files impact rings and every floor', () => {
+    const impact = { root: { path: 'b.py' }, affected: [{ path: 'c.py', hops: 1 }] } as never
+    const m = marks(MAP, { thread: [{ node_id: 'fa', file_path: 'a.py' }], impact })
+    expect(m.mood).toBe('dusk')
+    expect(m.rings).toEqual(new Map([['c', C.impact], ['b', C.thread]]))
+    expect(m.floors).toEqual(new Map([['c', [0, 1]]]))
+    expect([m.pulse, m.walk]).toEqual(['b', []])
+  })
+})

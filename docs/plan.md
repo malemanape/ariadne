@@ -129,7 +129,7 @@ Today only `.py` files are fetched, so a docs-only or skills repo indexes nothin
 ## Phase 7 — The archipelago (3D)
 Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth pixel 3D".
 - ✅ **7.1 Smooth pixel style:** the pixel pass (palette, Bayer dither, depth outlines; pixel size 2; screen scaling), smooth builders replace `voxels.ts`, a pixel-size control (1–4).
-- **7.2 Moods per mode:** golden hour (map, tour, thread), night (hotspots), dusk (blast radius).
+- ✅ **7.2 Moods per mode:** golden hour (map, tour, thread), night (hotspots), dusk (blast radius).
 - **7.3 Islands:** folders are islands; subfolders are islands up to 2 levels deep, deeper ones are walled districts; single-child folder chains collapse into one island (`src/main/java/com/acme`); the front-door file (`__init__.py`, `index.js`, `README.md`) is the island's centre; zoomed out, islands become labelled shapes.
 - **7.4 Bridges and roads:** imports within a folder are roads; imports across folders are bridges, sturdier with more imports (rope 1, wood 2–9, stone 10+).
 - **7.5 Building types:** keep (code), library (docs), library with banner (skill), workshop (config), house (other text), crate (binary), ferry dock (submodule).

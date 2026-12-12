@@ -36,7 +36,6 @@ export function arch(w: number, h: number, material: THREE.Material) {
 
 export type Keep = {
   group: THREE.Group
-  walls: THREE.MeshLambertMaterial  // recoloured by the thread and the blast radius
   windows: THREE.MeshLambertMaterial[]  // one per floor, lit when the thread reaches that floor or the file is hot
   flag: THREE.Mesh
   height: number
@@ -49,7 +48,7 @@ export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = fals
   floors: number; r?: number; floorH?: number; wall?: string; entry?: boolean
 }): Keep {
   const g = new THREE.Group()
-  const walls = own(wall)
+  const walls = mat(wall)
   const windows: THREE.MeshLambertMaterial[] = []
   g.add(mesh(new THREE.CylinderGeometry(r + 0.3, r + 0.45, 0.4, 24), mat(C.slate), 0, 0.2, 0))  // plinth
   let y = 0.4
@@ -96,7 +95,7 @@ export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = fals
   g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6), mat(C.brown), 0, tip + 0.5, 0))
   const flag = mesh(new THREE.PlaneGeometry(0.8, 0.45), new THREE.MeshLambertMaterial({ color: C.wine, side: THREE.DoubleSide }), 0.42, tip + 0.75, 0)
   g.add(flag)
-  return { group: g, walls, windows, flag, height: tip }
+  return { group: g, windows, flag, height: tip }
 }
 
 // A folder's plaza: checkered stone tiles on a slab. (Islands replace it in 7.3.)

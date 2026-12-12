@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type RepoMap } from './three/scene'
-import { C } from './three/palette'
+import { marks } from './three/marks'
 import { useReducedMotion } from './useReducedMotion'
 
 type Hotspots = { files: Record<string, number> }
@@ -46,31 +46,15 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
     return () => { c.dispose(); setCity(null) }
   }, [map, reduced])
 
-  // Thread, tour step or blast radius -> colors, yarn and Ariadne. Steps land on their file.
+  // The mode picks the mood and what glows: thread or tour steps, hotspots, or a blast radius (three/marks.ts).
   useEffect(() => {
     if (!city || !map) return
-    const byPath = new Map(map.files.map((f) => [f.path, f.id]))
-    if (impact) {
-      const colors = new Map<string, string>()
-      for (const a of impact.affected) { const id = byPath.get(a.path); if (id) colors.set(id, C.impact) }
-      const root = byPath.get(impact.root.path)
-      if (root) colors.set(root, C.ink)
-      city.paint(colors, true, C.impact)
-      city.setThread([])
-      city.pulse(root ?? null)
-      return
-    }
-    const lit = (step === undefined ? thread : thread.slice(0, step)).map((s) => byPath.get(s.file_path)).filter((id): id is string => !!id)
-    const path = lit.filter((id, i) => id !== lit[i - 1])  // consecutive steps in one file are one stop
-    city.paint(new Map(path.map((id) => [id, C.thread])), path.length > 0)
-    city.setThread(path)
-    city.pulse(null)
-  }, [city, map, thread, step, impact])
-
-  useEffect(() => {
-    if (!city || !map) return
-    city.setHeat(heat ? new Map(map.files.map((f) => [f.id, heat.files[f.path] ?? 0])) : null)
-  }, [city, map, heat])
+    const m = marks(map, { thread, step, impact, heat: heat?.files ?? null })
+    city.setMood(m.mood)
+    city.show(m)
+    city.setThread(impact ? [] : m.walk)
+    city.pulse(m.pulse)
+  }, [city, map, thread, step, impact, heat])
 
   useEffect(() => { city?.setPixel(pixel) }, [city, pixel])
 
