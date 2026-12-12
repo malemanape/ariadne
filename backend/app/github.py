@@ -15,6 +15,7 @@ SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", "migrations", "test
 # Test files by each language's convention: test_x.py, x_test.go, x.test.js / x.spec.ts.
 TEST_FILE = re.compile(r"^test_|_test\.go$|\.(test|spec)\.[cm]?[jt]sx?$")
 MAX_FILE_BYTES = 200_000
+MARKERS = ("binary", "submodule")  # listed as nodes, never downloaded
 MAX_FILES = 300
 DOWNLOAD_WORKERS = 8  # parallel raw-file downloads; raw.githubusercontent.com isn't API rate-limited
 # Each commit's file list costs one API request, so hotspots look at the latest commits only (not a date
@@ -56,14 +57,14 @@ def list_files(owner: str, repo: str, branch: str) -> list[str]:
     # shortcut: if GitHub truncates the tree (very large repos) we index what came back; fine under the 300-file cap.
     tree = _get(f"{API}/repos/{owner}/{repo}/git/trees/{quote(branch, safe='')}?recursive=1").json()["tree"]
     paths = sorted(
-        (item["path"]
+        (item["path"] + ("/" if item["type"] == "commit" else "")  # a submodule: a marker, never fetched
         for item in tree
-        if item["type"] == "blob"
-        and language_of(item["path"])
+        if item["type"] in ("blob", "commit")
+        and language_of(item["path"] + ("/" if item["type"] == "commit" else ""))
         and item.get("size", 0) <= MAX_FILE_BYTES
         and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
         and not TEST_FILE.search(item["path"].rpartition("/")[2])),
-        key=lambda p: (language_of(p) != "python", language_of(p) == "binary", p),  # code, other text, binaries
+        key=lambda p: (language_of(p) != "python", language_of(p) in MARKERS, p),  # code, other text, markers
     )
     return paths[:MAX_FILES]
 
@@ -79,8 +80,8 @@ def fetch_repo(url: str) -> tuple[str, dict[str, str]]:
     branch = get_default_branch(owner, repo)
     paths = list_files(owner, repo, branch)
     with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:  # httpx.Client is safe to share across threads
-        # Binaries are markers only: listed, never downloaded.
-        sources = pool.map(lambda p: "" if language_of(p) == "binary" else download_file(owner, repo, branch, p), paths)
+        # Binaries and submodules are markers only: listed, never downloaded.
+        sources = pool.map(lambda p: "" if language_of(p) in MARKERS else download_file(owner, repo, branch, p), paths)
     return branch, dict(zip(paths, sources))
 
 

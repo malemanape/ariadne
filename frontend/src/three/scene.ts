@@ -2,17 +2,18 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, ariadne as buildAriadne, box, bridge as buildBridge, own, sagAt, interior, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
-import { connections, layout, seedOf, type Spot } from './layout'
+import { around, FRONT, ariadne as buildAriadne, box, bridge as buildBridge, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, interior, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
+import { buildingOf, connections, layout, seedOf, squareKeeps, type Building, type Spot } from './layout'
 import { GLOW, LIGHTS, sky, type Mood } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
 export type RepoMap = { files: MapFile[]; imports: { source_id: string; target_id: string }[] }
-type Placed = { file: MapFile; keep: Keep; x: number; z: number; island: string }
+type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string }
 
 export const MAX_FLOORS = 7
+const HAS_FLOORS = new Set<Building>(['keep', 'library', 'skill'])
 const LOD_SEEN = 130  // world units top to bottom beyond which islands drop their buildings
 const LABEL_SEEN = 45  // labels are drawn for this view height and grow past it
 const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
@@ -77,18 +78,26 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     world.add(land.group)
     lands.set(isl.path, land)
     let top = 0
+    const square = squareKeeps([...isl.files, ...isl.districts.flatMap((d) => d.files)].map((f) => f.path))
     const put = (spot: Spot, x: number, z: number) => {
       const file = fileById.get(spot.id)!
-      const wall = file.path.endsWith('.md') ? C.sand : C.mid
-      const keep = buildKeep({ floors: Math.min(MAX_FLOORS, Math.max(1, file.sections.length)), wall,
-        entry: spot.id === isl.frontDoor || entries.has(file.id) })
+      const kind = buildingOf(file.path)
+      const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length))
+      const entry = spot.id === isl.frontDoor || entries.has(file.id)
+      const keep = kind === 'keep' ? buildKeep({ floors, entry, square })
+        : kind === 'library' || kind === 'skill' ? buildLibrary({ floors, banner: kind === 'skill' ? C.lime : null })
+        : { workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind]()
+      if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
+      keep.group.userData.kind = kind
       keep.group.position.set(x, 0, z)
       keep.group.userData.fileId = file.id
       land.decor.add(keep.group)
-      placed.set(file.id, { file, keep, x: isl.x + x, z: isl.z + z, island: isl.path })
+      placed.set(file.id, { file, keep, kind, x: isl.x + x, z: isl.z + z, island: isl.path })
       top = Math.max(top, keep.height)
     }
     for (const s of isl.files) put(s, s.x, s.z)
+    // A skill's island is a walled compound.
+    if (isl.files.some((f) => buildingOf(f.path) === 'skill')) land.decor.add(walls(isl.r - 0.8))
     for (const d of isl.districts) {
       const w = walls(d.r)
       w.position.set(d.x, 0, d.z)
@@ -236,7 +245,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
   function enter(id: string) {
     const p = placed.get(id)
-    if (!p || inside?.id === id) return
+    if (!p || inside?.id === id || !HAS_FLOORS.has(p.kind)) return  // workshops, houses, crates and docks stay shut
     exit()
     const room = interior(p.file.sections)
     room.group.position.set(p.x, 0.3, p.z)
@@ -310,8 +319,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const [id, p] of placed) {
       const lit = new Set(floors.get(id) ?? [])
       p.keep.windows.forEach((w, i) => {
-        w.color.set(lit.has(i) ? glass : C.bg)
-        w.emissive.set(lit.has(i) ? glow : '#000000')
+        const on = p.keep.windows.length === 1 ? lit.size > 0 : lit.has(i)  // one window: lit if any floor is
+        w.color.set(on ? glass : C.bg)
+        w.emissive.set(on ? glow : '#000000')
       })
     }
     for (const o of ringGroup.children) (o as THREE.Mesh).geometry.dispose()
@@ -340,7 +350,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
     if (!opts.reduced) {
-      for (const p of placed.values()) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
+      for (const p of placed.values()) if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
     }
     if (walk) {
       const u = Math.min(1, (t - walk.start) / WALK_S)

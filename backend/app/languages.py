@@ -1,6 +1,7 @@
 """File name -> language, for every file Ariadne reads. A file not named here is not fetched.
 
 Binaries are listed as "binary": they become sealed markers (a node with no code) and are never downloaded.
+Git submodules are listed as their path plus "/" ("submodule"): a marker too, never fetched.
 """
 
 import posixpath
@@ -27,6 +28,8 @@ SKIP_NAMES = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "composer.lock
 def language_of(path: str) -> str | None:
     """'docs/intro.md' -> 'markdown'; 'logo.png' -> 'binary'; None for files Ariadne skips (lockfiles, minified code,
     unknown extensions)."""
+    if path.endswith("/"):
+        return "submodule"
     name = path.rpartition("/")[2]
     if name in SKIP_NAMES or name.endswith(".min.js"):
         return None

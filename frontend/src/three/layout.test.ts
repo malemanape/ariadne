@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connections, layout, SLOT } from './layout'
+import { buildingOf, connections, layout, SLOT, squareKeeps } from './layout'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
 const byPath = (paths: string[]) => new Map(layout(refs(paths)).map((i) => [i.path, i]))
@@ -56,5 +56,29 @@ describe('connections', () => {
     const { roads, bridges } = connections(islands, imports)
     expect(roads).toEqual([imports[0]])
     expect(bridges.map((b) => [b.a, b.b, b.count, b.kind])).toEqual([['a', 'b', 1, 'rope'], ['b', 'c', 4, 'wood'], ['a', 'c', 11, 'stone']])
+  })
+})
+
+describe('buildings', () => {
+  it('pick a building per file kind', () => {
+    const cases: [string, string][] = [['app/main.py', 'keep'], ['docs/intro.md', 'library'], ['README', 'library'], ['skills/pdf/SKILL.md', 'skill'],
+      ['pyproject.toml', 'workshop'], ['.github/ci.yml', 'workshop'], ['LICENSE', 'house'], ['img/logo.png', 'crate'], ['vendor/lib/', 'dock']]
+    expect(cases.map(([p]) => [p, buildingOf(p)])).toEqual(cases)
+  })
+
+  it('make an island square when most of its code is Java-style', () => {
+    expect(squareKeeps(['A.java', 'B.kt', 'build.py', 'README.md'])).toBe(true)
+    expect(squareKeeps(['a.py', 'B.java'])).toBe(false)
+    expect(squareKeeps(['README.md'])).toBe(false)
+  })
+
+  it('give a submodule its own island', () => {
+    expect(layout(refs(['setup.py', 'vendor/lib/'])).map((i) => [i.path, i.files.map((f) => f.path)])).toEqual([['', ['setup.py']], ['vendor/lib', ['vendor/lib/']]])
+  })
+})
+
+describe('skills', () => {
+  it('put SKILL.md at the centre of its compound', () => {
+    expect(layout(refs(['skills/pdf/fill.py', 'skills/pdf/SKILL.md']))[0].frontDoor).toBe('skills/pdf/SKILL.md')
   })
 })
