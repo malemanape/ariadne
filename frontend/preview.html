@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- Dev only (vite build ships index.html alone): the 3D city full screen, for design checks and screenshots.
+     /preview.html?repo=<id>&pixel=2&enter=<file path>&thread=<path>,<path>&reduced=1 -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap" />
+    <title>Ariadne · 3D preview</title>
+    <style>html, body, #city { margin: 0; width: 100%; height: 100%; background: #1a1c2c; }</style>
+  </head>
+  <body>
+    <div id="city"></div>
+    <script type="module" src="/src/preview.ts"></script>
+  </body>
+</html>

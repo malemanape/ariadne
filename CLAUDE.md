@@ -82,7 +82,8 @@ frontend/           # Vite + React + TS
 - `docs/design/screens/*.png` shows the target for each scene; the UI on top of each is described in the spec.
 - `docs/design/pixel-smooth-scenes.html` is working three.js reference code for Phase 7 (open it in a browser; URL parameters in its header).
 - Match the spec. If something isn't decided there, ask instead of inventing a look; design changes are made on the canvas first.
-- The current 3D code (`frontend/src/three/voxels.ts`, `scene.ts`) is the older voxel style that Phase 7 replaces.
+- The 3D view lives in `frontend/src/three/`: `builders.ts` (smooth shapes), `pixel.ts` (the pixel pass), `scene.ts` (the city).
+  `frontend/preview.html?repo=<id>` (dev only) shows the city full screen for design checks and screenshots.
 
 ## Gotchas
 
