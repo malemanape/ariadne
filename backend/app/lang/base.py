@@ -9,9 +9,9 @@ SECTION_SEP = " › "  # joins a section to its parent headings; rarely in a hea
 
 @dataclass
 class Node:
-    kind: Literal["file", "class", "function", "route", "chunk", "section"]
+    kind: Literal["file", "class", "function", "route", "chunk", "section", "skill"]
     # file: its path; class/function: qualified, e.g. "Greeter.greet"; route: "GET /users"; chunk: "a.md:1-80";
-    # section: its heading under its parents, joined by SECTION_SEP ("Install › From source")
+    # section: its heading under its parents, joined by SECTION_SEP ("Install › From source"); skill: its frontmatter name
     name: str
     path: str
     start_line: int  # 1-based, inclusive; decorators included
@@ -27,6 +27,7 @@ class Node:
     # References as written, each (edge kind, target): ("links", "docs/a.md"), ("embeds", "img/x.png"), ("mentions", "sign").
     # Not stored on the row; turned into edges when the target is a repo file or symbol.
     refs: list[tuple[str, str]] = field(default_factory=list)
+    summary: str | None = None  # stored; set from the source when it says it (a skill's description), else made on demand
 
 
 @dataclass(frozen=True)

@@ -113,7 +113,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     const nodes: Node[] = graph.nodes.map((n) => {
       const steps = shown.flatMap((s, i) => (onNode(s, n) ? [i + 1] : []))
       const hop = blast?.get(n.id)
-      const label = n.kind === 'file' ? n.path : n.kind === 'route' ? <RouteLabel name={n.name} /> : n.name
+      const label = n.kind === 'file' ? n.path : n.kind === 'route' ? <RouteLabel name={n.name} />
+        : n.kind === 'skill' ? <><span className="mr-1 bg-lime px-1 text-[0.7em] text-bg">SKILL</span>{n.name}</> : n.name
       const badge = steps.length ? steps.join('·') : hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
       const color = steps.length ? THREAD : hop !== undefined ? IMPACT : null
       const shade = changes ? heatColor(changes[n.path], busiest) : undefined

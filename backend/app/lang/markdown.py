@@ -31,7 +31,32 @@ def parse(path: str, source: str) -> list[Node]:
         body = lines[i:end]
         sections.append(Node("section", name, path, i + 1, max(i + 1, end), "\n".join(body), refs=_refs(body)))
     file_node.refs = _refs(lines[: headings[0][0]] if headings else lines)
-    return [file_node, *sections]
+    return [file_node, *_skill(path, lines), *sections]
+
+
+def _skill(path: str, lines: list[str]) -> list[Node]:
+    """A SKILL.md with a `name` in its frontmatter -> one `skill` node, its description as the summary."""
+    end = frontmatter_end(lines)
+    meta = _frontmatter(lines[1 : end - 1]) if end else {}
+    if path.rpartition("/")[2] != "SKILL.md" or not meta.get("name"):
+        return []
+    return [Node("skill", meta["name"], path, 1, end, "\n".join(lines[:end]), summary=meta.get("description"))]
+
+
+def _frontmatter(lines: list[str]) -> dict[str, str]:
+    """Top-level `key: value` pairs of a YAML block; `>` / `|` block values joined into one line."""
+    # shortcut: not a YAML parser; nested maps and lists are skipped. Enough for SKILL.md name / description.
+    out, key = {}, None
+    for line in lines:
+        if key and (line.startswith((" ", "\t")) or not line.strip()):
+            out[key] = (out[key] + " " + line.strip()).strip()
+        elif m := re.match(r"^([\w-]+):\s*(.*)$", line):
+            value = m.group(2).strip()
+            key = m.group(1) if value in ("", ">", "|", ">-", "|-") else None
+            out[m.group(1)] = "" if key else value.strip("\"'")
+        else:
+            key = None
+    return out
 
 
 def frontmatter_end(lines: list[str]) -> int:

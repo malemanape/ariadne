@@ -20,7 +20,7 @@ const contrast = (a: string, b: string) => {
 const PAIRS = [
   ['ink', 'bg'], ['light', 'bg'], ['mid', 'bg'], ['error', 'bg'],
   ['ink', 'navy'], ['soft', 'navy'], ['light', 'navy'], ['error', 'navy'], ['lime', 'navy'],
-  ['ink', 'slate'], ['ink', 'stone'], ['bg', 'ink'], ['bg', 'thread'], ['bg', 'impact'],
+  ['ink', 'slate'], ['ink', 'stone'], ['bg', 'ink'], ['bg', 'thread'], ['bg', 'impact'], ['bg', 'lime'],
   ['ink', 'heat-1'], ['ink', 'plum'], ['light', 'plum'], ['ink', 'heat-2'], ['ink', 'heat-3'],
 ]
 

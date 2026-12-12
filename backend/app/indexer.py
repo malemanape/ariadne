@@ -17,8 +17,11 @@ log = logging.getLogger(__name__)
 # shortcut: long nodes (whole files) are cut for embedding; providers truncate anyway. Chunk them if retrieval on big files is poor.
 MAX_EMBED_CHARS = 8000
 # Node and edge kinds added by later migrations: indexing skips them (with a warning) on a DB that lacks them.
-OPTIONAL_KINDS = {"chunk": "005_chunks", "section": "006_markdown"}
-OPTIONAL_EDGES = {"calls": "002_call_edges", "handles": "004_routes", "links": "006_markdown", "embeds": "006_markdown", "mentions": "006_markdown"}
+OPTIONAL_KINDS = {"chunk": "005_chunks", "section": "006_markdown", "skill": "007_skills"}
+OPTIONAL_EDGES = {
+    "calls": "002_call_edges", "handles": "004_routes", "links": "006_markdown", "embeds": "006_markdown", "mentions": "006_markdown",
+    "uses": "007_skills",
+}
 
 
 # Live stage per repo id, for GET /repos/{id}/events: fetching -> parsing -> embedding (done/total) -> linking -> ready | failed.
@@ -135,6 +138,10 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
                 edges.add((i, target, "calls"))
     files = {n.path: i for n, i in zip(nodes, ids) if n.kind == "file"}
     symbols = _symbols(nodes, ids)
+    for n, i in zip(nodes, ids):  # a skill `uses` every file in its folder (a SKILL.md at the root: the whole repo)
+        if n.kind == "skill":
+            folder = posixpath.dirname(n.path)
+            edges.update((i, f, "uses") for p, f in files.items() if not folder or p.startswith(folder + "/"))
     for n, i in zip(nodes, ids):
         for kind, target in n.refs:
             if (t := _ref_target(kind, target, n.path, files, symbols)) and t != i:
