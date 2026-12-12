@@ -1,8 +1,9 @@
-// The repo as a pixel-art city: folders are plazas, files are keeps, imports are floor paths.
+// The repo as a pixel-art archipelago: folders are islands, files are keeps, imports are floor paths.
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { ariadne as buildAriadne, interior, keep as buildKeep, mat, mesh, plaza, plaque, type Keep, type Section } from './builders'
+import { around, FRONT, ariadne as buildAriadne, interior, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
+import { layout, seedOf, type Spot } from './layout'
 import { GLOW, LIGHTS, sky, type Mood } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
@@ -11,14 +12,14 @@ export type MapFile = { id: string; path: string; lines: number; sections: Secti
 export type RepoMap = { files: MapFile[]; imports: { source_id: string; target_id: string }[] }
 type Placed = { file: MapFile; keep: Keep; x: number; z: number }
 
-const GAP = 4
 export const MAX_FLOORS = 7
+const LOD_SEEN = 130  // world units top to bottom beyond which islands drop their buildings
+const LABEL_SEEN = 45  // labels are drawn for this view height and grow past it
 const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
 const MAP_VIEW = new THREE.Vector3(30, 24.2, 30)  // camera offset from its target
 const ROOM_VIEW = new THREE.Vector3(30, 8, 30)  // near eye level, so an opened keep's floors don't hide each other
 
 const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1)
-const dirname = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '.')
 
 function entryIds(files: MapFile[]) {
   const named = files.filter((f) => ENTRY_NAMES.has(basename(f.path)))
@@ -60,38 +61,52 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   controls.autoRotateSpeed = 0.4
   controls.addEventListener('start', () => { controls.autoRotate = false })
 
-  // ---- Layout: one plaza per folder, keeps in a grid on it ----------------------------------------
+  // ---- Layout: folders are islands (layout.ts), files are keeps on them ------------------------------
   const world = new THREE.Group()
   scene.add(world)
   const placed = new Map<string, Placed>()
   const entries = entryIds(map.files)
-  const folders = new Map<string, MapFile[]>()
-  for (const f of map.files) folders.set(dirname(f.path), [...(folders.get(dirname(f.path)) ?? []), f])
-  let offsetX = 0
-  for (const [name, files] of [...folders].sort(([a], [b]) => a.localeCompare(b))) {
-    const cols = Math.ceil(Math.sqrt(files.length))
-    const w = cols * GAP, d = Math.ceil(files.length / cols) * GAP
-    const ground = plaza(w, d)
-    ground.position.set(offsetX + w / 2 - GAP / 2, 0, d / 2 - GAP / 2)
-    world.add(ground)
-    const sign = plaque(name, { size: 28, unit: 40 })
-    sign.position.set(offsetX + w / 2 - GAP / 2, 0.6, d - GAP / 2 + 0.6)
-    world.add(sign)
-    files.forEach((file, i) => {
-      const x = offsetX + (i % cols) * GAP, z = Math.floor(i / cols) * GAP
+  const fileById = new Map(map.files.map((f) => [f.id, f]))
+  const islands = layout(map.files)
+  const lod: { decor: THREE.Object3D; label: THREE.Sprite; size: THREE.Vector3 }[] = []
+  for (const isl of islands) {
+    const land = buildIsland(isl.r, seedOf(isl.path))
+    land.group.position.set(isl.x, 0, isl.z)
+    world.add(land.group)
+    let top = 0
+    const put = (spot: Spot, x: number, z: number) => {
+      const file = fileById.get(spot.id)!
       const wall = file.path.endsWith('.md') ? C.sand : C.mid
-      const keep = buildKeep({ floors: Math.min(MAX_FLOORS, Math.max(1, file.sections.length)), wall, entry: entries.has(file.id) })
+      const keep = buildKeep({ floors: Math.min(MAX_FLOORS, Math.max(1, file.sections.length)), wall,
+        entry: spot.id === isl.frontDoor || entries.has(file.id) })
       keep.group.position.set(x, 0, z)
       keep.group.userData.fileId = file.id
-      world.add(keep.group)
-      placed.set(file.id, { file, keep, x, z })
-    })
-    offsetX += w + GAP
+      land.decor.add(keep.group)
+      placed.set(file.id, { file, keep, x: isl.x + x, z: isl.z + z })
+      top = Math.max(top, keep.height)
+    }
+    for (const s of isl.files) put(s, s.x, s.z)
+    for (const d of isl.districts) {
+      const w = walls(d.r)
+      w.position.set(d.x, 0, d.z)
+      land.decor.add(w)
+      for (const s of d.files) put(s, d.x + s.x, d.z + s.z)
+      const sign = plaque(`${d.name} (district)`, { size: 24, unit: 44 })
+      sign.position.set(d.x, 2.6, d.z)
+      land.decor.add(sign)
+    }
+    const label = plaque(isl.name, { size: 28, unit: 40 })
+    label.position.set(0, top + 1.6, 0)
+    land.group.add(label)
+    lod.push({ decor: land.decor, label, size: label.scale.clone() })
   }
 
-  // Imports as right-angle paths on the floor, in front of the keeps.
-  const floorPath = (a: Placed, b: Placed, y: number) =>
-    [new THREE.Vector3(a.x, y, a.z + 1.5), new THREE.Vector3(b.x, y, a.z + 1.5), new THREE.Vector3(b.x, y, b.z + 1.5)]
+  // Imports as paths on the floor from door to door. (Roads and bridges replace them in 7.4.)
+  const [doorX, doorZ] = around(1.5, FRONT)
+  const floorPath = (a: Placed, b: Placed, y: number) => {
+    const from = new THREE.Vector3(a.x + doorX, y, a.z + doorZ), to = new THREE.Vector3(b.x + doorX, y, b.z + doorZ)
+    return [from, from.clone().lerp(to, 0.5), to]
+  }
   const paths = map.imports.flatMap((e, k) => {
     const a = placed.get(e.source_id), b = placed.get(e.target_id)
     if (!a || !b) return []
@@ -104,8 +119,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const guide = buildAriadne({ ballR: 0.13 })
   guide.group.scale.setScalar(0.7)
   world.add(guide.group)
-  const start = [...placed.values()].find((p) => entries.has(p.file.id)) ?? placed.values().next().value  // by the front door
-  if (start) guide.group.position.set(start.x, 0, start.z + 1.5)
+  const start = placed.get(islands[0]?.frontDoor ?? '') ?? placed.values().next().value  // by the first island's front door
+  if (start) guide.group.position.set(start.x + doorX, 0, start.z + doorZ)
 
   const bounds = new THREE.Box3().setFromObject(world)
   world.position.sub(bounds.getCenter(new THREE.Vector3()).setY(0))
@@ -142,6 +157,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     return ray.intersectObjects(targets, true)[0]?.object ?? null
   }
   function keepAt(e: PointerEvent) {
+    if (far) return null  // zoomed far out the keeps are hidden
     let o: THREE.Object3D | null = hit(e, keepGroups)
     while (o && !o.userData.fileId) o = o.parent
     return o ? placed.get(o.userData.fileId as string) ?? null : null
@@ -236,7 +252,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       walk = { pts: floorPath(placed.get(shown[shown.length - 1])!, last!, 0), start: clock.getElapsedTime() }
     } else if (last) {
       walk = null
-      guide.group.position.set(last.x, 0, last.z + 1.5)
+      guide.group.position.set(last.x + doorX, 0, last.z + doorZ)
     }
     shown = steps
   }
@@ -289,6 +305,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
 
   // ---- Loop ---------------------------------------------------------------------------------------
+  let far = false
   const clock = new THREE.Clock()
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
@@ -315,6 +332,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if (controls.target.distanceTo(goal.target) < 1e-3 && Math.abs(goal.zoom - camera.zoom) < 1e-3) goal.moving = false
     }
     controls.update()
+    // Zoomed far out, islands become labelled shapes: buildings and decoration hide, labels keep their size on screen.
+    const seen = (camera.top - camera.bottom) / camera.zoom
+    far = seen > LOD_SEEN
+    for (const l of lod) {
+      l.decor.visible = !far
+      l.label.scale.copy(l.size).multiplyScalar(Math.max(1, seen / LABEL_SEEN))
+    }
     px.render(scene, camera)
   })
 
