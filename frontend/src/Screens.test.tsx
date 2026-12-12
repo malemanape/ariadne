@@ -1,0 +1,39 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { Indexing, Problem, Start } from './Screens'
+
+describe('Start', () => {
+  it('builds from the typed link or straight from an example', () => {
+    const onBuild = vi.fn()
+    render(<Start url="https://github.com/o/r" onUrl={() => {}} onBuild={onBuild} />)
+    fireEvent.click(screen.getByText('Build the city'))
+    fireEvent.click(screen.getByText('pallets/itsdangerous'))
+    expect(onBuild.mock.calls).toEqual([['https://github.com/o/r'], ['https://github.com/pallets/itsdangerous']])
+  })
+})
+
+describe('Indexing', () => {
+  it('marks steps done, now and waiting, with the file count', () => {
+    render(<Indexing repo="https://github.com/o/r" progress={{ stage: 'embedding', done: 20, total: 80, files: 12 }} />)
+    const steps = screen.getAllByRole('listitem').map((li) => li.textContent?.split(' ·')[0])
+    expect(steps).toEqual(['DoneFetch', 'DoneParse', 'NowEmbed', 'WaitingLink'])
+    expect(screen.getByText('12 files · 20 of 80 pieces indexed')).toBeTruthy()
+  })
+})
+
+describe('Problem', () => {
+  it('says why in one sentence and offers a way forward', () => {
+    const onRetry = vi.fn(), onExample = vi.fn()
+    render(<Problem error="Not found on GitHub (missing or private): x" onRetry={onRetry} onExample={onExample} />)
+    expect(screen.getByRole('alert').textContent).toMatch(/couldn't find that repo/)
+    fireEvent.click(screen.getByText('Try another link'))
+    fireEvent.click(screen.getByText('Open an example'))
+    expect(onRetry).toHaveBeenCalled()
+    expect(onExample).toHaveBeenCalledWith('https://github.com/pallets/itsdangerous')
+  })
+
+  it('falls back to a general sentence for an unknown error', () => {
+    render(<Problem error="boom" onRetry={() => {}} onExample={() => {}} />)
+    expect(screen.getByRole('alert').textContent).toBe("Ariadne couldn't build this city.")
+  })
+})

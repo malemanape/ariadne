@@ -4,6 +4,7 @@ import Graph, { type Impact, type Level } from './Graph'
 import NodePanel from './NodePanel'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
+import { Indexing, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = { node_id: string; file_path: string; start_line: number }
@@ -17,29 +18,6 @@ function Answer({ text }: { text: string }) {
         i % 2 ? <span key={i} className="mx-0.5 rounded-full bg-thread px-1.5 text-xs font-semibold text-bg">{part.slice(1, -1)}</span> : part,
       )}
     </p>
-  )
-}
-
-// Small, well-known Python repos: under 100 nodes each, so one embedding batch.
-const EXAMPLES = ['pallets/itsdangerous', 'pallets/markupsafe', 'pallets-eco/blinker']
-
-type Progress ={ stage: string; done?: number; total?: number; files?: number; error?: string }
-const STAGES = ['fetching', 'parsing', 'embedding', 'ready']
-
-// Fetching → Parsing → Embedding (12/155) → Ready, current stage in bold.
-function Stages({ progress }: { progress: Progress | null }) {
-  const current = STAGES.indexOf(progress?.stage ?? '')
-  return (
-    <>
-      {STAGES.map((s, i) => (
-        <span key={s} className={i === current ? 'font-semibold text-ink' : i < current ? 'text-light' : 'text-mid'}>
-          {i > 0 && ' → '}
-          {s[0].toUpperCase() + s.slice(1)}
-          {s === 'embedding' && i === current && progress?.total ? ` (${progress.done}/${progress.total})` : ''}
-          {s === 'parsing' && i <= current && progress?.files ? ` (${progress.files} files)` : ''}
-        </span>
-      ))}
-    </>
   )
 }
 
@@ -91,8 +69,8 @@ export default function App() {
     return () => events.close()
   }, [repoId, busy])
 
-  async function index(e: FormEvent) {
-    e.preventDefault()
+  async function build(target: string) {
+    setUrl(target)
     setRepoError('')
     setTurns([])
     setSelected(null)
@@ -102,11 +80,18 @@ export default function App() {
     setTourError('')
     setProgress(null)
     try {
-      setRepo(await api<Repo>('/repos', { url }))
+      setRepo(await api<Repo>('/repos', { url: target }))
     } catch (err) {
       setRepo(null)
       setRepoError((err as Error).message)
     }
+  }
+
+  // Back to the start screen; the link stays in the field to edit.
+  function reset() {
+    setRepo(null)
+    setRepoError('')
+    setProgress(null)
   }
 
   async function takeTour() {
@@ -147,48 +132,17 @@ export default function App() {
 
   return (
     <main className="space-y-6 p-4">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
         {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-xs">{repo.url.replace('https://github.com/', '')}</span>}
-        <p className="w-full text-light">Follow the thread through any codebase. Paste a public Python repo on GitHub, explore its graph, ask how it works.</p>
+        {(repo || repoError) && <button className="btn" onClick={reset}>New repo</button>}
       </header>
 
-      <div className="space-y-2">
-        <form onSubmit={index} className="flex gap-2">
-          <label htmlFor="url" className="sr-only">GitHub repo URL</label>
-          <input
-            id="url"
-            className="field flex-1"
-            placeholder="https://github.com/owner/repo"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            required
-          />
-          <button className="btn-primary" disabled={busy}>Build the city</button>
-        </form>
-        <p className="flex flex-wrap items-center gap-2 text-sm text-light">
-          Try:
-          {EXAMPLES.map((e) => (
-            <button
-              key={e}
-              type="button"
-              className="border-2 border-stone bg-slate px-2 font-mono text-xs hover:border-ink"
-              onClick={() => setUrl(`https://github.com/${e}`)}
-            >
-              {e}
-            </button>
-          ))}
-        </p>
-      </div>
-
-      {repoError && <p role="alert" className="text-error">{repoError}</p>}
-      {repo && (
-        <p role="status" className="text-sm text-light">
-          {repo.url}:{' '}
-          {busy ? <Stages progress={progress} /> : <strong className="text-ink">{repo.status}</strong>}
-          {repo.status === 'failed' && repo.error && <> ({repo.error})</>}
-        </p>
+      {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
+      {(repoError || repo?.status === 'failed') && (
+        <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
       )}
+      {busy && <Indexing repo={repo.url} progress={progress} />}
 
       {repo?.status === 'ready' && (
         <div className="flex flex-col gap-6 md:flex-row">

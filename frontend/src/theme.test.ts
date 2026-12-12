@@ -19,7 +19,7 @@ const contrast = (a: string, b: string) => {
 // [text, background] pairs the UI uses.
 const PAIRS = [
   ['ink', 'bg'], ['light', 'bg'], ['mid', 'bg'], ['error', 'bg'],
-  ['ink', 'navy'], ['soft', 'navy'], ['light', 'navy'], ['error', 'navy'],
+  ['ink', 'navy'], ['soft', 'navy'], ['light', 'navy'], ['error', 'navy'], ['lime', 'navy'],
   ['ink', 'slate'], ['ink', 'stone'], ['bg', 'ink'], ['bg', 'thread'], ['bg', 'impact'],
   ['ink', 'heat-1'], ['ink', 'heat-2'], ['ink', 'heat-3'],
 ]

@@ -136,8 +136,9 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 
 - ✅ **B.1 Shared look (Stage B, before 7.9):** the spec palette and its four fonts, panel / button / field / label styles, applied to every existing view; a top bar with the wordmark and repo chip (the 2D/3D toggle moves there in 7.16).
   **Done when:** no grey or oklch colours are left, every text/background pair the UI uses passes 4.5:1 (`theme.test.ts`), and index → ask → play the thread → tour → blast radius still works.
-- **7.9 First screens:** start (paste a link; Daedalus waits on an empty island; example repos), indexing (Daedalus raises the city: keeps rise in scaffolding as files are parsed; steps fetch, parse, embed, link with a file count), problems (not found, private, too big, nothing readable), each with one clear sentence and a way forward.
+- ✅ **7.9 First screens:** start (paste a link; Daedalus waits on an empty island; example repos), indexing (Daedalus raises the city: keeps rise in scaffolding as files are parsed; steps fetch, parse, embed, link with a file count), problems (not found, private, too big, nothing readable), each with one clear sentence and a way forward.
   **Done when:** a new user can go from an empty page to the archipelago without reading any docs.
+  Stage B uses the renders in `docs/design/screens/` as static backdrops; the live scenes (Daedalus building) come with 7.1 and 7.7. "Explore the city so far" waits for partial graphs during indexing.
 - **7.10 Moving between levels:** archipelago, then an island (the camera glides to its plaza), then inside a building (the walls open), with "Back" at every level and the 2D graph one click away.
 - **7.11 Modes across islands:** the thread crosses bridges (the bridge glows while Ariadne is on it), blast rings spread over bridges into other folders, hotspots light whole islands at night.
 - **7.12 Hover and click:** a hover card (name, one-line summary, line count, "Open code"); clicking opens a code panel beside the scene with the cited lines highlighted; folder names as banners on the islands.
