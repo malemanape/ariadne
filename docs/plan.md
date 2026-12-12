@@ -148,8 +148,9 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 
 - **7.15 Routes as gates:** each route is a gate on its island's rim with a banner (method and path, coloured by method) and a road to its handler's keep; requests come from outside the city.
   **Done when:** the FastAPI template shows `GET /items/{id}` as a gate with a road to `read_item` in `items.py`.
-- **7.16 The 2D view matches:** the React Flow graph uses the same palette, Space Grotesk labels, the orange thread, the hover card and the code panel; the top bar's 2D/3D toggle keeps your place.
+- ✅ **7.16 The 2D view matches:** the React Flow graph uses the same palette, Space Grotesk labels, the orange thread, the hover card and the code panel; the top bar's 2D/3D toggle keeps your place.
   **Done when:** switching 2D and 3D mid-answer keeps the same step selected.
+  The top bar's pixel-size control comes with the pixel pass (7.1).
 
 ## Later
 Hover-to-focus, search.
