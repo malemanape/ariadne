@@ -30,6 +30,7 @@ export default function App() {
   const [asking, setAsking] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>('file')
+  const [threeD, setThreeD] = useState(false)  // lives here so the top bar can switch views without losing the step
   const [shown, setShown] = useState<number | null>(null)  // turn whose thread is on the graph
   const [impact, setImpact] = useState<Impact | null>(null)  // a blast radius replaces the thread while shown
 
@@ -138,6 +139,16 @@ export default function App() {
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
         {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-xs">{repo.url.replace('https://github.com/', '')}</span>}
+        {repo?.status === 'ready' && (
+          <div role="group" aria-label="View" className="flex border-2 border-stone">
+            {([[false, '2D'], [true, '3D']] as const).map(([on, name]) => (
+              <button key={name} aria-pressed={threeD === on} onClick={() => setThreeD(on)}
+                className={`label min-h-11 px-3 ${threeD === on ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         {(repo || repoError) && <button className="btn" onClick={reset}>New repo</button>}
       </header>
 
@@ -152,7 +163,7 @@ export default function App() {
         <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden panel md:flex-3">
           <div className="min-w-0 flex-1">
             <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={graphThread} step={graphStep}
-              impact={impact} onClearImpact={() => setImpact(null)} />
+              impact={impact} onClearImpact={() => setImpact(null)} threeD={threeD} />
           </div>
           {selected && (
             <div className="w-80 shrink-0">
