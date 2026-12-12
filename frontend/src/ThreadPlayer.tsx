@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useReducedMotion } from './useReducedMotion'
 
 const TICK_MS = 1200
-const BTN = 'rounded border border-neutral-300 px-2 text-xs text-neutral-600 hover:bg-neutral-100 disabled:opacity-40'
+const BTN = 'btn'
 
 // Steps through an answer's thread on the graph. `step` undefined = the whole thread is shown.
 // With reduced motion there is no autoplay: the whole thread shows, and back / next still work.
@@ -36,7 +36,7 @@ export default function ThreadPlayer({ total, step, onStep }: {
         ? <button className={BTN} onClick={() => setPlaying(false)}>Pause</button>
         : <button className={BTN} onClick={play}>Play</button>)}
       <button className={BTN} onClick={() => go(Math.min(total, current + 1))} disabled={current >= total} aria-label="Next step">›</button>
-      <span aria-live="polite" className="text-xs text-neutral-500">
+      <span aria-live="polite" className="text-xs text-light">
         {step === undefined ? `All ${total} steps` : `Step ${current} of ${total}`}
       </span>
       {step !== undefined && <button className={BTN} onClick={() => go(undefined)}>Show all</button>}

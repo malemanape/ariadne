@@ -1,12 +1,93 @@
 @import "tailwindcss";
 
-/* Two accents, each with one job: "the thread" (an answer's highlighted path) and a blast radius ("may be affected").
-   Everything else is neutral gray. */
+/* docs/design/spec.md: Sweetie 16 plus warm ramps. The thread and the current step are always `thread`;
+   a blast radius ("may be affected") is `impact`. Text/background pairs are checked in theme.test.ts. */
 @theme {
-  --color-thread: oklch(0.58 0.2 32);
-  --color-impact: oklch(0.7 0.16 70);
-  /* Hotspots: a light-to-dark violet ramp, a background shade rather than an accent. */
-  --color-heat-1: oklch(0.94 0.04 300);
-  --color-heat-2: oklch(0.85 0.09 300);
-  --color-heat-3: oklch(0.74 0.14 300);
+  --color-*: initial;
+  --color-bg: #1a1c2c;
+  --color-plum: #5d275d;
+  --color-wine: #b13e53;
+  --color-thread: #ef7d57;
+  --color-impact: #ffcd75;
+  --color-lime: #a7f070;
+  --color-green: #38b764;
+  --color-teal: #257179;
+  --color-navy: #29366f;
+  --color-blue: #3b5dc9;
+  --color-sky: #41a6f6;
+  --color-glow: #73eff7;
+  --color-ink: #f4f4f4;
+  --color-light: #94b0c2;
+  --color-soft: #c9d6e0;
+  --color-stone: #566c86;
+  --color-slate: #333c57;
+  --color-skin: #e8b796;
+  --color-cream: #fff1c1;
+  --color-sand: #d9a066;
+  --color-terra: #a8604a;
+  --color-brown: #7a3f3a;
+  --color-dusk: #8a4f6b;
+  --color-sunset: #f2a65a;
+  --color-mid: #7590ab;
+  --color-deep: #3e2b3f;
+  /* Hotspots: a background shade under `ink` text, quiet to busy. */
+  --color-heat-1: #5d275d;
+  --color-heat-2: #8a4f6b;
+  --color-heat-3: #b13e53;
+  --color-error: #f2a65a;
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-pixel: "Silkscreen", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  body {
+    @apply bg-bg font-sans text-ink;
+  }
+  h1, h2, h3 {
+    @apply font-display font-bold;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-glow;
+  }
+}
+
+/* Panels: navy, 2 px ink border, 4 px bg offset shadow. */
+@utility panel {
+  @apply border-2 border-ink bg-navy shadow-[4px_4px_0_var(--color-bg)];
+}
+/* Labels, chips and small headings: Space Grotesk 12 px uppercase, 1.2 px tracking. */
+@utility label {
+  @apply font-display text-xs font-semibold tracking-[1.2px] uppercase;
+}
+@utility btn {
+  @apply label border-2 border-stone bg-slate px-2 py-1 text-ink hover:border-ink disabled:opacity-40;
+}
+@utility btn-primary {
+  @apply label border-2 border-thread bg-thread px-3 py-1 text-bg hover:border-ink disabled:opacity-40;
+}
+@utility field {
+  @apply border-2 border-stone bg-bg px-2 py-1 text-ink placeholder:text-light focus:border-ink;
+}
+@utility link {
+  @apply text-left underline decoration-light hover:decoration-ink;
+}
+
+/* React Flow in the palette (the full 2D restyle is plan 7.16). */
+.react-flow {
+  color-scheme: dark;
+  --xy-background-color: var(--color-bg);
+  --xy-background-pattern-color: var(--color-slate);
+  --xy-node-background-color-default: var(--color-navy);
+  --xy-node-border-default: 2px solid var(--color-stone);
+  --xy-node-color-default: var(--color-ink);
+  --xy-node-border-radius-default: 0;
+  --xy-node-boxshadow-selected-default: 0 0 0 2px var(--color-ink);
+  --xy-edge-stroke-default: var(--color-stone);
+  --xy-controls-button-background-color: var(--color-slate);
+  --xy-controls-button-background-color-hover: var(--color-stone);
+  --xy-controls-button-color: var(--color-ink);
+  --xy-controls-button-border-color: var(--color-stone);
 }

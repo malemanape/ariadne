@@ -14,7 +14,7 @@ function Answer({ text }: { text: string }) {
   return (
     <p className="whitespace-pre-wrap">
       {text.split(/(\[\d+(?:,\s*\d+)*\])/).map((part, i) =>
-        i % 2 ? <span key={i} className="mx-0.5 rounded-full bg-thread px-1.5 text-xs font-semibold text-white">{part.slice(1, -1)}</span> : part,
+        i % 2 ? <span key={i} className="mx-0.5 rounded-full bg-thread px-1.5 text-xs font-semibold text-bg">{part.slice(1, -1)}</span> : part,
       )}
     </p>
   )
@@ -32,7 +32,7 @@ function Stages({ progress }: { progress: Progress | null }) {
   return (
     <>
       {STAGES.map((s, i) => (
-        <span key={s} className={i === current ? 'font-semibold text-neutral-900' : i < current ? 'text-neutral-500' : 'text-neutral-400'}>
+        <span key={s} className={i === current ? 'font-semibold text-ink' : i < current ? 'text-light' : 'text-mid'}>
           {i > 0 && ' → '}
           {s[0].toUpperCase() + s.slice(1)}
           {s === 'embedding' && i === current && progress?.total ? ` (${progress.done}/${progress.total})` : ''}
@@ -147,9 +147,10 @@ export default function App() {
 
   return (
     <main className="space-y-6 p-4">
-      <header>
-        <h1 className="text-2xl font-semibold">Ariadne</h1>
-        <p className="text-neutral-600">Follow the thread through any codebase. Paste a public Python repo on GitHub, explore its graph, ask how it works.</p>
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
+        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-xs">{repo.url.replace('https://github.com/', '')}</span>}
+        <p className="w-full text-light">Follow the thread through any codebase. Paste a public Python repo on GitHub, explore its graph, ask how it works.</p>
       </header>
 
       <div className="space-y-2">
@@ -157,21 +158,21 @@ export default function App() {
           <label htmlFor="url" className="sr-only">GitHub repo URL</label>
           <input
             id="url"
-            className="flex-1 rounded border border-neutral-300 px-2 py-1"
+            className="field flex-1"
             placeholder="https://github.com/owner/repo"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             required
           />
-          <button className="rounded border border-neutral-300 px-3 py-1 hover:bg-neutral-100" disabled={busy}>Index</button>
+          <button className="btn-primary" disabled={busy}>Build the city</button>
         </form>
-        <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-600">
+        <p className="flex flex-wrap items-center gap-2 text-sm text-light">
           Try:
           {EXAMPLES.map((e) => (
             <button
               key={e}
               type="button"
-              className="rounded border border-neutral-300 px-2 font-mono text-xs hover:bg-neutral-100"
+              className="border-2 border-stone bg-slate px-2 font-mono text-xs hover:border-ink"
               onClick={() => setUrl(`https://github.com/${e}`)}
             >
               {e}
@@ -180,18 +181,18 @@ export default function App() {
         </p>
       </div>
 
-      {repoError && <p role="alert" className="text-red-700">{repoError}</p>}
+      {repoError && <p role="alert" className="text-error">{repoError}</p>}
       {repo && (
-        <p role="status" className="text-sm text-neutral-600">
+        <p role="status" className="text-sm text-light">
           {repo.url}:{' '}
-          {busy ? <Stages progress={progress} /> : <strong className="text-neutral-900">{repo.status}</strong>}
+          {busy ? <Stages progress={progress} /> : <strong className="text-ink">{repo.status}</strong>}
           {repo.status === 'failed' && repo.error && <> ({repo.error})</>}
         </p>
       )}
 
       {repo?.status === 'ready' && (
         <div className="flex flex-col gap-6 md:flex-row">
-        <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden rounded border border-neutral-200 md:flex-3">
+        <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden panel md:flex-3">
           <div className="min-w-0 flex-1">
             <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={graphThread} step={graphStep}
               impact={impact} onClearImpact={() => setImpact(null)} />
@@ -208,19 +209,19 @@ export default function App() {
               onEnd={() => setTour(null)} onSelect={setSelected} />
           ) : (
             <div className="space-y-1">
-              <button className="rounded border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100" onClick={takeTour} disabled={touring}>
+              <button className="btn" onClick={takeTour} disabled={touring}>
                 {touring ? 'Preparing the tour…' : 'Take the tour'}
               </button>
-              {tourError && <p role="alert" className="text-sm text-red-700">{tourError}</p>}
+              {tourError && <p role="alert" className="text-sm text-error">{tourError}</p>}
             </div>
           )}
           {turns.map((t, i) => (
-            <article key={i} className="space-y-2 border-t border-neutral-200 pt-3">
+            <article key={i} className="space-y-2 border-t-2 border-slate pt-3">
               <div className="flex items-start justify-between gap-2">
                 <p className="font-medium">{t.question}</p>
                 {t.node_ids && t.node_ids.length > 0 && (
                   <button
-                    className="shrink-0 rounded border border-neutral-300 px-2 text-xs text-neutral-600 hover:bg-neutral-100"
+                    className="btn shrink-0"
                     aria-pressed={shown === i}
                     onClick={() => { setShown(shown === i ? null : i); setImpact(null); setTour(null) }}
                   >
@@ -229,13 +230,13 @@ export default function App() {
                 )}
               </div>
               {shown === i && thread.length > 1 && <ThreadPlayer total={thread.length} step={step} onStep={onStep} />}
-              {t.error && <p className="text-red-700">{t.error}</p>}
+              {t.error && <p className="text-error">{t.error}</p>}
               {t.answer && <Answer text={t.answer} />}
               {t.sources && t.sources.length > 0 && (
                 <ol className="list-decimal pl-6 font-mono text-sm">
                   {t.sources.map((s) => (
                     <li key={s.node_id}>
-                      <button className="text-left underline decoration-neutral-300 hover:decoration-neutral-700" onClick={() => setSelected(s.node_id)}>
+                      <button className="link" onClick={() => setSelected(s.node_id)}>
                         {s.file_path}:{s.start_line}
                       </button>
                     </li>
@@ -248,12 +249,12 @@ export default function App() {
             <label htmlFor="q" className="sr-only">Question</label>
             <input
               id="q"
-              className="flex-1 rounded border px-2 py-1"
+              className="field flex-1"
               placeholder="How does … work?"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
             />
-            <button className="rounded border px-3 py-1" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
+            <button className="btn-primary" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
           </form>
         </section>
         </div>

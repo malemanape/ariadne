@@ -44,7 +44,7 @@ export function RouteLabel({ name }: { name: string }) {
   const [method, ...path] = name.split(' ')
   return (
     <>
-      <span className="mr-1 rounded bg-neutral-800 px-1 font-mono text-[0.7em] font-semibold text-white">{method}</span>
+      <span className="mr-1 bg-ink px-1 font-mono text-[0.7em] font-semibold text-bg">{method}</span>
       <span className="font-mono">{path.join(' ')}</span>
     </>
   )
@@ -117,7 +117,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         data: {
           label: (
             <>
-              {badge && <span className="mr-1 rounded-full px-1.5 font-semibold text-white" style={{ background: color ?? undefined }}>{badge}</span>}
+              {badge && <span className="mr-1 rounded-full px-1.5 font-semibold text-bg" style={{ background: color ?? undefined }}>{badge}</span>}
               {label}
               {shade && <span className="sr-only">, changed in {changes?.[n.path]} of the latest {heat?.commits} commits</span>}
             </>
@@ -167,13 +167,13 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   }, [repoId, level])  // the parent remounts this per level, so state starts fresh
 
   const toggle = (
-    <div role="group" aria-label="Graph level" className="flex overflow-hidden rounded border border-neutral-300 bg-white text-xs">
+    <div role="group" aria-label="Graph level" className="flex overflow-hidden border-2 border-stone">
       {(['file', 'function'] as const).map((l) => (
         <button
           key={l}
           aria-pressed={level === l}
           onClick={() => onLevel(l)}
-          className={`px-2 py-1 ${level === l ? 'bg-neutral-800 text-white' : 'text-neutral-600 hover:bg-neutral-100'}`}
+          className={`label px-2 py-1 ${level === l ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}
         >
           {l === 'file' ? 'Files' : 'Functions'}
         </button>
@@ -186,7 +186,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       <button
         aria-pressed={threeD}
         onClick={() => setThreeD(!threeD)}
-        className={`rounded border border-neutral-300 px-2 py-1 text-xs ${threeD ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-600 hover:bg-neutral-100'}`}
+        className={`btn ${threeD ? 'bg-ink text-bg' : ''}`}
         title="Pixel-art 3D view: files as buildings, folders as platforms"
       >
         3D
@@ -194,27 +194,27 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       <button
         aria-pressed={heatOn}
         onClick={toggleHeat}
-        className={`rounded border border-neutral-300 px-2 py-1 text-xs ${heatOn ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-600 hover:bg-neutral-100'}`}
+        className={`btn ${heatOn ? 'bg-ink text-bg' : ''}`}
       >
         Hotspots
       </button>
       {heatOn && (
-        <span className="flex items-center gap-1 rounded bg-white/90 px-1 text-xs text-neutral-600">
-          {heatError ? <span className="text-red-700">{heatError}</span> : !heat ? 'Reading commit history…' : (
+        <span className="flex items-center gap-1 bg-bg/90 px-1 text-xs text-light">
+          {heatError ? <span className="text-error">{heatError}</span> : !heat ? 'Reading commit history…' : (
             <>
               Changed in the latest {heat.commits} commits{heat.since && ` (${heat.since.slice(0, 10)} to ${heat.until?.slice(0, 10)})`}:
-              {HEAT.map((c, i) => <i key={c} aria-label={['some', 'more', 'most'][i]} className="inline-block h-3 w-3 rounded-sm border border-neutral-300" style={{ background: c }} />)}
+              {HEAT.map((c, i) => <i key={c} aria-label={['some', 'more', 'most'][i]} className="inline-block h-3 w-3 border border-light" style={{ background: c }} />)}
             </>
           )}
         </span>
       )}
       {impact && onClearImpact && (
-        <button className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100" onClick={onClearImpact}>
+        <button className="btn" onClick={onClearImpact}>
           Clear blast radius
         </button>
       )}
       {!threeD && level === 'function' && view?.edges.length === 0 && (
-        <span className="text-xs text-neutral-500">No call edges stored for this repo yet; re-index it.</span>
+        <span className="text-xs text-light">No call edges stored for this repo yet; re-index it.</span>
       )}
     </>
   )
@@ -231,7 +231,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     return (
       <div className="flex flex-col items-start gap-2 p-3">
         {toggle}
-        {error ? <p role="alert" className="text-red-700">{error}</p> : <p>{view ? 'Nothing indexed at this level.' : 'Loading graph…'}</p>}
+        {error ? <p role="alert" className="text-error">{error}</p> : <p>{view ? 'Nothing indexed at this level.' : 'Loading graph…'}</p>}
       </div>
     )
   }
