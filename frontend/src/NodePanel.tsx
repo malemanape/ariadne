@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import BlastRadius from './BlastRadius'
-import type { Impact } from './Graph'
+import type { Impact, ThreadStep } from './Graph'
 
 type Link = { id: string; kind: string; name: string; path: string; edge: string }
 type NodeDetail = {
@@ -25,9 +25,25 @@ function Summary({ repoId, nodeId }: { repoId: string; nodeId: string }) {
   return <p className={summary ? 'text-ink' : 'text-light'}>{summary ?? 'Summarizing…'}</p>
 }
 
-export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, onImpact }: {
+// Lines the thread cites inside this node: its own steps (all of it), or the steps that fall in this file.
+// A step that is this whole file says nothing about which lines matter, so it lights none.
+function citedLines(node: NodeDetail, thread: (ThreadStep & { start_line: number; end_line?: number })[]) {
+  const lit = new Set<number>()
+  for (const s of thread) {
+    const own = s.node_id === node.id
+    if (own && node.kind === 'file') continue
+    if (!own && !(node.kind === 'file' && s.file_path === node.path)) continue
+    const [from, to] = own ? [node.start_line, node.end_line] : [s.start_line, s.end_line ?? s.start_line]
+    for (let l = from; l <= to; l++) lit.add(l)
+  }
+  return lit
+}
+
+export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, onImpact, thread = [], onPlay }: {
   repoId: string; repoUrl: string; nodeId: string; onSelect: (id: string) => void; onClose: () => void
   onImpact: (impact: Impact | null) => void
+  thread?: (ThreadStep & { start_line: number; end_line?: number })[]  // the answer or tour shown, to highlight cited lines
+  onPlay?: () => void  // play the answer's thread from the start
 }) {
   const [node, setNode] = useState<NodeDetail | null>(null)
   const [error, setError] = useState('')
@@ -46,9 +62,13 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
   return (
     <aside aria-label="Node details" className="flex h-full flex-col gap-3 overflow-y-auto border-l-2 border-ink bg-navy p-3 text-sm">
       <div className="flex items-start justify-between gap-2">
-        <h2 className="font-mono font-medium break-all">{node ? (node.kind === 'file' ? node.path : node.name) : '…'}</h2>
-        <button onClick={onClose} aria-label="Close details" className="px-1 text-light hover:text-ink">✕</button>
+        <div className="min-w-0">
+          <p className="label text-light">{node ? `${node.kind} · ${node.path}` : 'Code'}</p>
+          <h2 className="font-mono text-base break-all">{node ? (node.kind === 'file' ? node.path : node.name) : '…'}</h2>
+        </div>
+        <button onClick={onClose} className="btn shrink-0">Back</button>
       </div>
+      {onPlay && <button className="btn-primary self-start" onClick={onPlay}>Play the thread</button>}
       {error && <p role="alert" className="text-error">{error}</p>}
       {node && (
         <>
@@ -60,7 +80,7 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
           </p>
           <Summary repoId={repoId} nodeId={node.id} />
           <BlastRadius repoId={repoId} root={{ id: node.id, path: node.path }} onSelect={onSelect} onShow={onImpact} />
-          <pre className="max-h-72 overflow-auto border-2 border-slate bg-bg p-2 font-mono text-xs">{node.code}</pre>
+          <Code node={node} cited={citedLines(node, thread)} />
           {groups.map(([label, links]) => (
             <section key={label}>
               <h3 className="mb-1 label text-soft">{label} ({links.length})</h3>
@@ -78,5 +98,23 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
         </>
       )}
     </aside>
+  )
+}
+
+// Line-numbered code; cited lines get a plum background and a thread-coloured left bar.
+function Code({ node, cited }: { node: NodeDetail; cited: Set<number> }) {
+  return (
+    <pre aria-label={`Code, ${cited.size} cited lines highlighted`} className="max-h-[50vh] overflow-auto border-2 border-slate bg-bg py-2 font-mono text-xs">
+      {node.code.split('\n').map((text, i) => {
+        const n = node.start_line + i
+        const lit = cited.has(n)
+        return (
+          <div key={n} data-cited={lit || undefined} className={`flex border-l-4 pr-2 ${lit ? 'border-thread bg-plum' : 'border-transparent'}`}>
+            <span className="w-10 shrink-0 pr-2 text-right text-light select-none">{n}</span>
+            <span>{text || ' '}</span>
+          </div>
+        )
+      })}
+    </pre>
   )
 }

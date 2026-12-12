@@ -151,10 +151,10 @@ def _all_rows(path: str, params: dict) -> list[dict]:
 
 
 def list_nodes(repo_id: str, kind: str) -> list[dict]:
-    """Nodes of one kind, without code or embedding (graph-sized)."""
+    """Nodes of one kind, without code or embedding (graph-sized); with the cached summary, for hover cards."""
     return _all_rows(
         "/nodes",
-        {"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "id,kind,name,path,start_line,end_line", "order": "path,id"},
+        {"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "id,kind,name,path,start_line,end_line,summary", "order": "path,id"},
     )
 
 

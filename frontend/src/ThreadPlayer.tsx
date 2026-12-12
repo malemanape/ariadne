@@ -6,11 +6,12 @@ const BTN = 'btn'
 
 // Steps through an answer's thread on the graph. `step` undefined = the whole thread is shown.
 // With reduced motion there is no autoplay: the whole thread shows, and back / next still work.
-export default function ThreadPlayer({ total, step, onStep }: {
+export default function ThreadPlayer({ total, step, onStep, autoplay = false }: {
   total: number; step: number | undefined; onStep: (step: number | undefined) => void
+  autoplay?: boolean  // start playing on mount
 }) {
   const reduced = useReducedMotion()
-  const [playing, setPlaying] = useState(false)
+  const [playing, setPlaying] = useState(autoplay)
   const current = step ?? total
   const running = playing && !reduced && current < total
 

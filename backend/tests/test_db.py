@@ -93,6 +93,7 @@ def test_graph_queries_skip_code_and_embedding(monkeypatch):
     db.list_edges("r1", "imports")
     nodes, edges = seen[0].url.params, seen[1].url.params
     assert nodes["kind"] == "eq.file" and "code" not in nodes["select"] and "embedding" not in nodes["select"]
+    assert "summary" in nodes["select"]  # hover cards show the cached summary
     assert edges["kind"] == "eq.imports" and edges["repo_id"] == "eq.r1"
 
 

@@ -27,8 +27,8 @@ def test_answer_builds_prompt_and_sources(monkeypatch):
     assert out == {  # no citations: sources are the hits, no thread
         "answer": "It signs.",
         "sources": [
-            {"node_id": "n1", "file_path": "src/signer.py", "start_line": 10},
-            {"node_id": "n2", "file_path": "a.py", "start_line": 1},
+            {"node_id": "n1", "file_path": "src/signer.py", "start_line": 10, "end_line": 20},
+            {"node_id": "n2", "file_path": "a.py", "start_line": 1, "end_line": 9},
         ],
         "node_ids": [],
     }
