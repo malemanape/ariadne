@@ -166,7 +166,10 @@ def test_graph(api, monkeypatch):
     r = client.get(f"/repos/{ID}/graph?level=file")
     assert r.json() == {
         "nodes": [{"id": "f1", "kind": "file"}],
-        "edges": [{"source_id": "f1", "target_id": "f2", "kind": "imports"}],
+        "edges": [  # code imports, then doc links
+            {"source_id": "f1", "target_id": "f2", "kind": "imports"},
+            {"source_id": "f1", "target_id": "f2", "kind": "links"},
+        ],
     }
     functions = client.get(f"/repos/{ID}/graph?level=function").json()
     assert [n["kind"] for n in functions["nodes"]] == ["route", "function"]  # routes first, so they lead the layout
@@ -307,4 +310,4 @@ def test_map_builds_from_nodes_and_edges(api, monkeypatch):
     monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: asked.append(kind) or [])
     monkeypatch.setattr(main.repo_map, "build", lambda *parts: {"files": [], "imports": [], "parts": len(parts)})
     assert client.get(f"/repos/{ID}/map").json()["parts"] == 5
-    assert asked == ["file", "class", "function", "contains", "imports"]
+    assert asked == ["section", "file", "class", "function", "contains", "imports"]

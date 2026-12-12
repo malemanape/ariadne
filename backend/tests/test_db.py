@@ -55,7 +55,7 @@ def test_node_links_joins_both_ends(monkeypatch):
     seen = mock(monkeypatch, [])
     db.node_links("n7")
     p = seen[0].url.params
-    assert p["or"] == "(source_id.eq.n7,target_id.eq.n7)" and p["kind"] == "neq.contains"
+    assert p["or"] == "(source_id.eq.n7,target_id.eq.n7)" and "kind" not in p
     assert "source:nodes!source_id" in p["select"] and "target:nodes!target_id" in p["select"]
 
 
