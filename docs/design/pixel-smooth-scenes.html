@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--
+  Ariadne smooth pixel scenes: the reference prototype for Phase 7 (docs/plan.md) and docs/design/spec.md.
+  Open in a browser (three.js loads from a CDN). Drag to orbit, scroll to zoom. URL parameters pick what to show:
+    ?mode=golden | night | dusk                    the city in each mood (thread, hotspots, blast radius)
+    ?scene=archipelago | leaf | routes             islands and bridges, one folder up close, routes as gates
+    ?scene=keep-inside | library-inside            interiors: stairs = inheritance, strings = calls, chests = code
+    ?scene=start | indexing | problem              the first screens' scenes
+    ?who=ariadne | lantern | minotaur | daedalus | critters  (&rot=0|45|90)   character sheets
+  Builders worth reusing: keep(), library(), workshop(), house(), crate(), dock(), islandRich(), bridge(), gate(),
+  ariadne(), minotaur(), daedalus(), the pixel pass (palette + Bayer dither + depth outlines) and the C palette.
+  This is design code, written to render stills: reuse the shapes and the pass, not the structure.
+-->
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariadne · smooth pixel scenes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+  /* Same palette and type as pixel-3d-prototype.html; see pixel-3d.md */
+  :root { --bg: #1a1c2c; --panel: #29366f; --ink: #f4f4f4; --muted: #94b0c2; --thread: #ef7d57; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Silkscreen', monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .hud { position: fixed; top: 12px; left: 12px; max-width: 320px; padding: 12px; background: var(--panel);
+         border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--bg); }
+  .hud h1 { margin: 0 0 4px; font-size: 22px; font-weight: 400; letter-spacing: 1px; }
+  .hud p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  .hud label { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 6px; }
+  input[type=range] { accent-color: var(--thread); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="hud">
+  <h1>Ariadne</h1>
+  <p>Smooth pixel test: signer.py built from round shapes, lit by a low sun, then reduced to a small palette with
+     ordered dithering and outlines. Drag to orbit, scroll to zoom.</p>
+  <label>Pixel size <input id="px" type="range" min="1" max="4" step="1" value="2"> <span id="pxv">2</span></label>
+  <label><input id="pass" type="checkbox" checked> Palette, dither and outlines</label>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+
+// ---- Palette: Sweetie 16 plus warm ramps for stone, skin and dusk -----------------------------------
+const C = { bg: '#1a1c2c', plum: '#5d275d', wine: '#b13e53', thread: '#ef7d57', impact: '#ffcd75', lime: '#a7f070',
+            green: '#38b764', teal: '#257179', navy: '#29366f', blue: '#3b5dc9', sky: '#41a6f6', glow: '#73eff7',
+            ink: '#f4f4f4', light: '#94b0c2', stone: '#566c86', slate: '#333c57', skin: '#e8b796', cream: '#fff1c1',
+            sand: '#d9a066', terra: '#a8604a', brown: '#7a3f3a', dusk: '#8a4f6b', sunset: '#f2a65a', mid: '#7590ab',
+            deep: '#3e2b3f' }
+const PALETTE = Object.values(C)
+const Q = new URLSearchParams(location.search)
+const WHO = Q.get('who')
+const SCENE = Q.get('scene')
+const MODE = WHO ? 'sheet' : SCENE?.endsWith('inside') ? 'sheet' : (Q.get('mode') ?? 'golden')
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// ---- Renderer: draw the scene small into a target, then the pixel pass, scaled up crisp -------------
+const stage = document.getElementById('stage')
+const renderer = new THREE.WebGLRenderer({ antialias: false })
+renderer.setPixelRatio(1)
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = THREE.BasicShadowMap  // hard-edged shadows suit pixels
+stage.appendChild(renderer.domElement)
+
+const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter,
+                                                   magFilter: THREE.NearestFilter })
+target.depthTexture = new THREE.DepthTexture(1, 1)
+
+const scene = new THREE.Scene()
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
+camera.position.set(30, 22, 30)
+const controls = new OrbitControls(camera, renderer.domElement)
+controls.target.set(0, 3.5, 0)
+controls.enableDamping = true
+controls.enablePan = false
+controls.minZoom = 0.6
+controls.maxZoom = 3
+controls.autoRotate = !reduced
+controls.autoRotateSpeed = 0.4
+controls.addEventListener('start', () => { controls.autoRotate = false })
+
+// ---- Golden-hour sky: a gradient with a sun and a few clouds (dithered later by the pixel pass) -----
+function sky() {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 288
+  const g = c.getContext('2d')
+  const grad = g.createLinearGradient(0, 0, 0, c.height)
+  const stops = { golden: [[0, C.navy], [0.32, C.plum], [0.55, C.wine], [0.74, C.thread], [0.88, C.impact], [1, C.cream]],
+    night: [[0, C.bg], [0.5, C.navy], [0.85, C.blue], [1, C.teal]],
+    dusk: [[0, C.deep], [0.35, C.plum], [0.65, C.wine], [0.9, C.terra], [1, C.thread]],
+    sheet: [[0, C.slate], [1, C.bg]] }[MODE]
+  ;stops
+    .forEach(([at, col]) => grad.addColorStop(at, col))
+  g.fillStyle = grad
+  g.fillRect(0, 0, c.width, c.height)
+  if (MODE === 'sheet') {
+    // plain backdrop for character sheets
+  } else if (MODE === 'night') {
+    g.fillStyle = C.ink
+    for (let i = 0; i < 70; i++) g.fillRect((i * 137) % 512, (i * 71) % 180, 2, 2)
+    g.fillStyle = C.light; g.beginPath(); g.arc(400, 70, 22, 0, Math.PI * 2); g.fill()
+    g.fillStyle = C.bg; g.beginPath(); g.arc(410, 64, 20, 0, Math.PI * 2); g.fill()
+  } else {
+    g.fillStyle = MODE === 'dusk' ? C.thread : C.impact
+    g.beginPath(); g.arc(380, MODE === 'dusk' ? 250 : 196, 44, 0, Math.PI * 2); g.fill()
+    g.fillStyle = MODE === 'dusk' ? C.sunset : C.cream
+    g.beginPath(); g.arc(380, MODE === 'dusk' ? 250 : 196, 32, 0, Math.PI * 2); g.fill()
+  }
+  g.fillStyle = MODE === 'night' ? C.navy : C.dusk
+  if (MODE !== 'sheet')
+  for (const [x, y, w] of [[60, 70, 120], [110, 58, 70], [300, 110, 150], [350, 98, 80], [440, 40, 90]]) {
+    g.beginPath(); g.roundRect(x, y, w, 14, 7); g.fill()
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+scene.background = sky()
+
+// ---- Light: warm low sun from one side, cool rim from behind, soft sky fill -------------------------
+const LIGHT = { golden: [C.cream, 1.0, C.impact, 2.8], night: [C.blue, 0.7, C.light, 0.9], dusk: [C.thread, 1.1, C.wine, 2.6], sheet: [C.cream, 1.0, C.impact, 2.6] }[MODE]
+scene.add(new THREE.HemisphereLight(LIGHT[0], C.slate, LIGHT[1]))
+const sun = new THREE.DirectionalLight(LIGHT[2], LIGHT[3])
+sun.position.set(-8, 14, 22)  // front-left of the camera, low: lit fronts, long shadows to the right
+sun.castShadow = true
+sun.shadow.mapSize.set(1024, 1024)
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 60 })
+scene.add(sun)
+const rim = new THREE.DirectionalLight(C.glow, 1.1)
+rim.position.set(14, 6, -16)
+scene.add(rim)
+
+// ---- Building blocks ----------------------------------------------------------------------------
+const mats = new Map()
+function mat(color, emissive) {  // shared Lambert materials: smooth light gradients for the palette pass to band
+  const key = color + (emissive ?? '')
+  if (!mats.has(key)) mats.set(key, new THREE.MeshLambertMaterial({ color, emissive: emissive ?? '#000000' }))
+  return mats.get(key)
+}
+function mesh(geometry, material, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geometry, material)
+  m.position.set(x, y, z)
+  m.castShadow = m.receiveShadow = true
+  return m
+}
+const around = (r, a) => [Math.sin(a) * r, Math.cos(a) * r]  // a point on a circle, angle 0 faces +z
+const FRONT = Math.PI / 4  // faces the default camera
+
+// An arched window (or door): a slab with a round top, set into the wall at angle a.
+function arch(w, h, color, emissive) {
+  const g = new THREE.Group()
+  g.add(mesh(new THREE.BoxGeometry(w, h, 0.25), mat(color, emissive), 0, h / 2, 0))
+  const top = mesh(new THREE.CylinderGeometry(w / 2, w / 2, 0.25, 12), mat(color, emissive), 0, h, 0)
+  top.rotation.x = Math.PI / 2
+  g.add(top)
+  return g
+}
+
+// A keep for one file: a round tower, one floor per class (a band marks each floor), arched windows, a cone roof.
+function keep({ floors, r, floorH = 1.7, lit = [], glow = [C.impact, C.sunset], glowAll = false, ring = null }) {
+  const g = new THREE.Group()
+  if (ring) {
+    const m = mesh(new THREE.TorusGeometry(r + 1.0, 0.12, 6, 40), mat(ring, ring), 0, 0.08, 0)
+    m.rotation.x = Math.PI / 2
+    g.add(m)
+  }
+  g.add(mesh(new THREE.CylinderGeometry(r + 0.5, r + 0.75, 0.8, 28), mat(C.slate), 0, 0.4, 0))  // plinth
+  let y = 0.8
+  for (let f = 0; f < floors; f++) {
+    g.add(mesh(new THREE.CylinderGeometry(r, r, floorH, 28), mat(C.mid), 0, y + floorH / 2, 0))
+    g.add(mesh(new THREE.CylinderGeometry(r + 0.14, r + 0.14, 0.2, 28), mat(C.light), 0, y + floorH, 0))
+    const n = f === 0 ? 3 : 4
+    for (let k = 0; k < n; k++) {
+      const a = FRONT + Math.PI / 4 + (k * Math.PI * 2) / n
+      const on = lit.includes(f) || (glowAll && k % 2 === 0)
+      const w = arch(0.45, 0.6, on ? glow[0] : C.bg, on ? glow[1] : undefined)
+      const [x, z] = around(r - 0.06, a)
+      w.position.set(x, y + 0.45, z)
+      w.rotation.y = a
+      g.add(w)
+    }
+    y += floorH
+  }
+  const door = arch(0.9, 1.0, C.brown)  // front door on the ground floor
+  const [dx, dz] = around(r - 0.04, FRONT)
+  door.position.set(dx, 0.8, dz)
+  door.rotation.y = FRONT
+  g.add(door)
+  // Parapet with battlements, then the roof, a gold finial and a flag.
+  g.add(mesh(new THREE.CylinderGeometry(r + 0.35, r + 0.15, 0.5, 28), mat(C.light), 0, y + 0.25, 0))
+  for (let k = 0; k < 10; k++) {
+    const a = (k * Math.PI * 2) / 10
+    const [x, z] = around(r + 0.18, a)
+    const m = mesh(new THREE.BoxGeometry(0.5, 0.5, 0.35), mat(C.light), x, y + 0.75, z)
+    m.rotation.y = a
+    g.add(m)
+  }
+  const roofH = 1.4 + r
+  g.add(mesh(new THREE.ConeGeometry(r + 0.05, roofH, 28), mat(C.wine), 0, y + 0.5 + roofH / 2, 0))
+  const tip = y + 0.5 + roofH
+  g.add(mesh(new THREE.SphereGeometry(0.16, 12, 8), mat(C.impact), 0, tip, 0))
+  g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), mat(C.brown), 0, tip + 0.75, 0))
+  const flag = mesh(new THREE.PlaneGeometry(1.3, 0.75, 10, 1), new THREE.MeshLambertMaterial({ color: C.wine,
+    side: THREE.DoubleSide }), 0.68, tip + 1.1, 0)
+  flag.geometry.userData.rest = flag.geometry.attributes.position.array.slice()
+  g.add(flag)
+  g.userData = { flag, height: tip }
+  return g
+}
+
+// Ariadne: a bell-shaped dress, a red-thread belt, a yarn ball in hand.
+function ariadne({ ballR = 0.22, lantern = false } = {}) {
+  const g = new THREE.Group()
+  const dress = [[0, 0], [0.55, 0], [0.52, 0.25], [0.38, 0.8], [0.24, 1.15], [0, 1.2]].map(([x, y]) => new THREE.Vector2(x, y))
+  g.add(mesh(new THREE.LatheGeometry(dress, 20), mat(C.ink)))
+  const belt = mesh(new THREE.TorusGeometry(0.25, 0.06, 6, 20), mat(C.thread), 0, 1.02, 0)
+  belt.rotation.x = Math.PI / 2
+  g.add(belt)
+  g.add(mesh(new THREE.CapsuleGeometry(0.2, 0.3, 4, 12), mat(C.ink), 0, 1.35, 0))
+  for (const side of [-1, 1]) {
+    const up = lantern && side > 0
+    const arm = mesh(new THREE.CapsuleGeometry(0.075, 0.45, 4, 8), mat(C.skin), side * 0.3, up ? 1.62 : 1.32, 0.08)
+    arm.rotation.set(side < 0 ? -0.9 : 0.1, 0, up ? 2.6 : side * 0.25)
+    g.add(arm)
+  }
+  if (lantern) {  // held up high in her right hand
+    const l = new THREE.Group()
+    l.add(mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.24, 8), mat(C.cream, C.impact)))
+    l.add(mesh(new THREE.ConeGeometry(0.15, 0.12, 8), mat(C.navy), 0, 0.18, 0))
+    l.add(mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 8), mat(C.navy), 0, -0.13, 0))
+    const glow = new THREE.PointLight(C.impact, 16, 9, 1.2)
+    l.add(glow)
+    l.position.set(0.62, 2.05, 0.12)
+    g.add(l)
+  }
+  g.add(mesh(new THREE.SphereGeometry(0.28, 16, 12), mat(C.skin), 0, 1.86, 0))
+  const hair = mesh(new THREE.SphereGeometry(0.31, 16, 12), mat(C.plum), 0, 1.93, -0.06)
+  hair.scale.set(1, 0.95, 1)
+  g.add(hair)
+  g.add(mesh(new THREE.SphereGeometry(0.16, 12, 8), mat(C.plum), 0, 2.08, -0.3))  // bun
+  for (const side of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.06, 0.08, 0.04), mat(C.bg), side * 0.1, 1.88, 0.27))
+  const ball = mesh(new THREE.SphereGeometry(ballR, 14, 10), mat(C.thread), -0.32, 1.12, 0.42)
+  g.add(ball)
+  g.userData.ball = ball
+  return g
+}
+
+// The Minotaur: where a blast radius starts. Bulky, horned, a gold nose ring, glowing eyes.
+function minotaur() {
+  const g = new THREE.Group()
+  for (const side of [-1, 1]) {
+    g.add(mesh(new THREE.CapsuleGeometry(0.17, 0.45, 4, 10), mat(C.deep), side * 0.22, 0.42, 0))
+    g.add(mesh(new THREE.BoxGeometry(0.26, 0.14, 0.32), mat(C.bg), side * 0.22, 0.07, 0.04))
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.4, 0.46, 0.38, 16), mat(C.wine), 0, 0.88, 0))
+  const belt = mesh(new THREE.TorusGeometry(0.41, 0.05, 6, 20), mat(C.impact), 0, 1.06, 0)
+  belt.rotation.x = Math.PI / 2
+  g.add(belt)
+  const chest = mesh(new THREE.CapsuleGeometry(0.42, 0.42, 4, 14), mat(C.brown), 0, 1.45, 0)
+  chest.scale.set(1.2, 1, 0.85)
+  g.add(chest)
+  for (const side of [-1, 1]) {
+    const arm = mesh(new THREE.CapsuleGeometry(0.15, 0.55, 4, 10), mat(C.brown), side * 0.66, 1.35, 0.05)
+    arm.rotation.z = side * 0.25
+    g.add(arm)
+    g.add(mesh(new THREE.SphereGeometry(0.17, 10, 8), mat(C.deep), side * 0.75, 0.95, 0.08))
+  }
+  const head = mesh(new THREE.SphereGeometry(0.32, 16, 12), mat(C.brown), 0, 2.12, 0.02)
+  head.scale.set(1, 0.95, 1.05)
+  g.add(head)
+  const snout = mesh(new THREE.SphereGeometry(0.21, 14, 10), mat(C.terra), 0, 2.0, 0.27)
+  snout.scale.set(1.15, 0.8, 0.9)
+  g.add(snout)
+  const ring = mesh(new THREE.TorusGeometry(0.07, 0.02, 6, 12), mat(C.impact, C.sunset), 0, 1.9, 0.44)
+  g.add(ring)
+  for (const side of [-1, 1]) {
+    g.add(mesh(new THREE.BoxGeometry(0.07, 0.06, 0.04), mat(C.wine, C.wine), side * 0.13, 2.18, 0.3))
+    const horn = mesh(new THREE.ConeGeometry(0.075, 0.5, 8), mat(C.cream), side * 0.42, 2.36, 0)
+    horn.rotation.z = -side * 0.95
+    g.add(horn)
+    const ear = mesh(new THREE.ConeGeometry(0.06, 0.18, 6), mat(C.terra), side * 0.33, 2.16, -0.05)
+    ear.rotation.z = -side * 1.7
+    g.add(ear)
+  }
+  // A giant labrys (the double axe of Minoan Crete), held upright in his right hand.
+  const axe = new THREE.Group()
+  axe.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 3.0, 8), mat(C.brown), 0, 1.5, 0))
+  for (const y of [0.85, 1.05]) axe.add(mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.1, 8), mat(C.wine), 0, y, 0))
+  const blade = new THREE.Shape()
+  blade.moveTo(0.05, -0.2)
+  blade.quadraticCurveTo(0.35, -0.25, 0.62, -0.5)
+  blade.quadraticCurveTo(0.82, 0, 0.62, 0.5)
+  blade.quadraticCurveTo(0.35, 0.25, 0.05, 0.2)
+  blade.lineTo(0.05, -0.2)
+  const bladeGeo = new THREE.ExtrudeGeometry(blade, { depth: 0.06, bevelEnabled: false, curveSegments: 10 })
+  bladeGeo.translate(0, 0, -0.03)
+  const steel = new THREE.MeshLambertMaterial({ color: C.light, side: THREE.DoubleSide })
+  for (const side of [-1, 1]) {
+    const b = mesh(bladeGeo, steel, 0, 2.7, 0)
+    b.scale.x = side
+    axe.add(b)
+  }
+  axe.add(mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.5, 10), mat(C.impact), 0, 2.7, 0))
+  axe.add(mesh(new THREE.ConeGeometry(0.09, 0.25, 8), mat(C.light), 0, 3.1, 0))
+  axe.position.set(0.6, 0.1, 0.12)  // the grip sits in his right fist, the head clears his horns
+  axe.rotation.z = -0.22
+  g.add(axe)
+  return g
+}
+
+// Daedalus: the builder. He raises the city while a repo is indexing. Robe, beard, wings he made, a blueprint.
+function daedalus() {
+  const g = new THREE.Group()
+  const robe = [[0, 0], [0.5, 0], [0.47, 0.3], [0.34, 1.0], [0.25, 1.3], [0, 1.34]].map(([x, y]) => new THREE.Vector2(x, y))
+  g.add(mesh(new THREE.LatheGeometry(robe, 20), mat(C.teal)))
+  const sash = mesh(new THREE.TorusGeometry(0.29, 0.05, 6, 20), mat(C.sand), 0, 1.08, 0)
+  sash.rotation.x = Math.PI / 2
+  g.add(sash)
+  g.add(mesh(new THREE.CapsuleGeometry(0.21, 0.28, 4, 12), mat(C.teal), 0, 1.48, 0))
+  for (const side of [-1, 1]) {
+    const arm = mesh(new THREE.CapsuleGeometry(0.08, 0.42, 4, 8), mat(C.teal), side * 0.28, 1.36, 0.14)
+    arm.rotation.set(-0.9, 0, side * 0.15)
+    g.add(arm)
+  }
+  const scroll = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.62, 10), mat(C.sand), 0, 1.2, 0.42)
+  scroll.rotation.z = Math.PI / 2
+  g.add(scroll)
+  g.add(mesh(new THREE.SphereGeometry(0.26, 16, 12), mat(C.skin), 0, 1.95, 0))
+  const fringe = mesh(new THREE.TorusGeometry(0.2, 0.07, 6, 16, Math.PI), mat(C.light), 0, 1.93, -0.06)
+  fringe.rotation.set(0, 0, Math.PI)
+  fringe.rotation.x = -0.2
+  g.add(fringe)
+  const beard = mesh(new THREE.ConeGeometry(0.14, 0.34, 10), mat(C.ink), 0, 1.7, 0.17)
+  beard.rotation.x = Math.PI
+  g.add(beard)
+  for (const side of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), mat(C.bg), side * 0.09, 1.98, 0.24))
+  // The wings he made: a feathered outline (three scallops along the trailing edge), cream over sand.
+  const wingShape = new THREE.Shape()
+  wingShape.moveTo(0, 0)
+  wingShape.quadraticCurveTo(0.55, 0.15, 0.85, 0.75)
+  wingShape.quadraticCurveTo(0.7, 0.55, 0.62, 0.42)
+  wingShape.quadraticCurveTo(0.6, 0.25, 0.42, 0.22)
+  wingShape.quadraticCurveTo(0.4, 0.05, 0.2, 0.05)
+  wingShape.quadraticCurveTo(0.12, -0.08, 0, 0)
+  for (const side of [-1, 1]) {
+    for (const [col, s, dz] of [[C.cream, 1, 0], [C.sand, 0.72, 0.05]]) {
+      const wing = mesh(new THREE.ShapeGeometry(wingShape, 8), new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }),
+        side * 0.12, 1.5, -0.24 - dz)
+      wing.scale.set(side * s * 1.7, s * 1.7, s * 1.7)
+      wing.rotation.y = side * -0.5
+      g.add(wing)
+    }
+  }
+  return g
+}
+
+function firefly(x, y, z) { return mesh(new THREE.SphereGeometry(0.13, 6, 4), mat(C.lime, C.lime), x, y, z) }
+function bird(x, y, z, s = 1) {
+  const g = new THREE.Group()
+  for (const side of [-1, 1]) {
+    const w = mesh(new THREE.BoxGeometry(0.55 * s, 0.05, 0.16 * s), mat(C.bg), side * 0.25 * s, 0, 0)
+    w.rotation.z = side * 0.45
+    g.add(w)
+  }
+  g.add(mesh(new THREE.SphereGeometry(0.1 * s, 8, 6), mat(C.bg)))
+  const tail = mesh(new THREE.ConeGeometry(0.06 * s, 0.22 * s, 4), mat(C.bg), 0, 0, -0.16 * s)
+  tail.rotation.x = -Math.PI / 2
+  g.add(tail)
+  g.position.set(x, y, z)
+  return g
+}
+
+function tree(x, z, s = 1) {
+  const g = new THREE.Group()
+  g.add(mesh(new THREE.CylinderGeometry(0.15 * s, 0.22 * s, 1.2 * s, 8), mat(C.brown), 0, 0.6 * s, 0))
+  g.add(mesh(new THREE.IcosahedronGeometry(0.9 * s, 1), mat(C.green), 0, 1.7 * s, 0))
+  g.add(mesh(new THREE.IcosahedronGeometry(0.55 * s, 1), mat(C.lime), 0.25 * s, 2.25 * s, 0.2 * s))
+  g.position.set(x, 0, z)
+  return g
+}
+
+function lamp(x, z) {
+  const g = new THREE.Group()
+  g.add(mesh(new THREE.CylinderGeometry(0.07, 0.1, 1.3, 6), mat(C.slate), 0, 0.65, 0))
+  g.add(mesh(new THREE.SphereGeometry(0.18, 10, 8), mat(C.impact, C.impact), 0, 1.4, 0))
+  g.position.set(x, 0, z)
+  return g
+}
+
+// ---- The scene: a platform, signer.py (5 classes, 5 floors), encoding.py, Ariadne and her thread -------
+const tiles = new THREE.Group()
+for (let i = -4; i < 4; i++) {
+  for (let j = -4; j < 4; j++) {
+    tiles.add(mesh(new THREE.BoxGeometry(1.92, 0.6, 1.92), mat((i + j) % 2 ? C.stone : C.mid), i * 2 + 1, -0.3, j * 2 + 1))
+  }
+}
+tiles.add(mesh(new THREE.BoxGeometry(16.4, 0.9, 16.4), mat(C.slate), 0, -0.75, 0))
+scene.add(tiles)
+
+// signer.py: the top floor (Signer, where unsign() lives) is lit, as if the thread had just reached it.
+const SIGNER = { golden: { lit: [4] },
+  night: { lit: [0, 2, 4], glow: [C.glow, C.sky], glowAll: true },
+  dusk: { lit: [0, 1, 2, 3, 4], glow: [C.impact, C.thread], ring: C.impact } }[MODE]
+const signer = keep({ floors: 5, r: 2.0, ...SIGNER })
+scene.add(signer)
+const encoding = keep({ floors: 1, r: 1.3, lit: [0], ...(MODE === 'night' ? { glow: [C.glow, C.sky] } : {}),
+  ...(MODE === 'dusk' ? { glow: [C.thread, C.wine], ring: C.thread } : {}) })
+encoding.position.set(-5.5, 0, 1.2)
+scene.add(encoding)
+scene.add(tree(-5, -4, 1.1), tree(5.2, -5, 0.9), tree(6.2, 1.2, 0.75), lamp(3.6, -1.2), lamp(-2.5, 5.6))
+
+const guide = ariadne({ ballR: MODE === 'golden' ? 0.13 : 0.22, lantern: MODE === 'night' })
+guide.scale.setScalar(1.5)
+const SPOT = { golden: [[3.9, 0, 4.1], [1.6, 0, 1.6]], night: [[3.2, 0, 3.4], [0, 0, 0]], dusk: [[4.0, 0, 5.6], [-2.2, 0, 5.0]] }[MODE]
+  ?? [[0, 0, 0], [1, 0, 1]]
+guide.position.set(...SPOT[0])
+guide.lookAt(...SPOT[1])
+scene.add(guide)
+
+// The thread: from encoding.py's door, along the floor, up into the yarn ball.
+scene.updateMatrixWorld(true)
+const ballAt = guide.userData.ball.getWorldPosition(new THREE.Vector3())
+const path = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-4.4, 0.07, 2.4), new THREE.Vector3(-3.2, 0.07, 4.6), new THREE.Vector3(-0.6, 0.07, 5.6),
+  new THREE.Vector3(1.8, 0.07, 6.0), new THREE.Vector3(3.2, 0.07, 5.2), ballAt.clone().setY(0.4), ballAt,
+])
+if (MODE === 'golden') {
+  scene.add(mesh(new THREE.TubeGeometry(path, 120, 0.09, 6), mat(C.thread, C.wine)))
+  // Knots where she stopped, and beads of light flowing from caller to callee.
+  for (const t of [0.22, 0.5]) scene.add(mesh(new THREE.SphereGeometry(0.17, 10, 8), mat(C.wine), ...path.getPoint(t).toArray()))
+  for (const t of [0.1, 0.32, 0.62, 0.8]) scene.add(mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(C.cream, C.impact), ...path.getPoint(t).toArray()))
+  // A faded thread from an earlier question.
+  const old = new THREE.CatmullRomCurve3([[5.5, 0.05, -5.5], [4.2, 0.05, -2.5], [3.4, 0.05, -0.2], [2.6, 0.05, 1.2]].map((p) => new THREE.Vector3(...p)))
+  scene.add(mesh(new THREE.TubeGeometry(old, 60, 0.06, 5), mat(C.dusk)))
+  scene.add(bird(-4, 11, -7), bird(-2.6, 11.6, -7.6, 0.8), bird(6, 12, -4, 0.9))
+}
+if (MODE === 'night') {
+  const spots = [[-6, 1.2, 4], [-3, 2.2, 6], [5, 1.6, 3], [6.5, 2.6, -2], [-6.5, 2.4, -2], [1.5, 1.0, 6.5], [-1, 3.2, -6], [4, 2.8, -6.5],
+                 [-4.5, 0.8, -6], [6.5, 1.0, 5.5], [0.5, 2.5, 5.2], [-7, 1.6, 6.5]]
+  for (const p of spots) scene.add(firefly(...p))
+}
+if (MODE === 'dusk') {
+  const bull = minotaur()
+  bull.scale.setScalar(1.8)
+  bull.position.set(-2.2, 0, 5.0)
+  bull.lookAt(3.4, 0, 6.0)
+  scene.add(bull)
+  for (const [r, col] of [[2.9, C.wine], [3.6, C.plum]]) {  // the blast spreading out, hop by hop
+    const wave = mesh(new THREE.TorusGeometry(r, 0.07, 6, 48), mat(col, col), -5.5, 0.08, 1.2)
+    wave.rotation.x = Math.PI / 2
+    scene.add(wave)
+  }
+}
+if (WHO) {  // a character sheet: clear the city, one figure on a plinth
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  scene.add(mesh(new THREE.CylinderGeometry(1.3, 1.45, 0.3, 32), mat(C.stone), 0, -0.15, 0))
+  const make = { ariadne: () => ariadne(), lantern: () => ariadne({ lantern: true, ballR: 0.13 }), minotaur, daedalus,
+    critters: () => { const g = new THREE.Group(); g.add(bird(-0.5, 1.6, 0, 1.6), firefly(0.7, 1.0, 0.3), firefly(0.4, 0.6, -0.2), firefly(0.9, 1.4, -0.3)); return g } }[WHO]
+  const who = make()
+  who.rotation.y = Math.PI / 4 - (Number(Q.get('rot') ?? 0) * Math.PI) / 180
+  scene.add(who)
+  controls.target.set(WHO === 'minotaur' ? 0.3 : 0, WHO === 'minotaur' ? 1.6 : 1.1, 0)
+}
+
+// ---- Design scenes: the archipelago, and two interiors -------------------------------------------
+const box = (w, h, d, c, x, y, z, e) => mesh(new THREE.BoxGeometry(w, h, d), mat(c, e), x, y, z)
+function island(x, z, r) {
+  const g = new THREE.Group()
+  g.add(mesh(new THREE.CylinderGeometry(r, r, 0.3, 32), mat(C.green), 0, -0.15, 0))
+  g.add(mesh(new THREE.CylinderGeometry(r - 0.1, r * 0.92, 1.0, 32), mat(C.stone), 0, -0.8, 0))
+  g.add(mesh(new THREE.ConeGeometry(r * 0.92, r * 0.9, 12), mat(C.slate), 0, -1.3 - r * 0.45, 0))
+  const under = g.children[2]; under.rotation.x = Math.PI
+  g.position.set(x, 0, z)
+  return g
+}
+function library({ w = 2.4, d = 1.6, h = 1.6, roof = C.teal, banner = null } = {}) {
+  const g = new THREE.Group()
+  g.add(box(w + 0.3, 0.3, d + 0.3, C.light, 0, 0.15, 0))
+  g.add(box(w, h, d, C.sand, 0, 0.3 + h / 2, 0))
+  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.CylinderGeometry(0.09, 0.09, h, 8), mat(C.cream), -w / 2 + 0.25 + (i * (w - 0.5)) / 3, 0.3 + h / 2, d / 2 + 0.12))
+  const tri = new THREE.Shape(); tri.moveTo(-w / 2 - 0.2, 0); tri.lineTo(w / 2 + 0.2, 0); tri.lineTo(0, 0.8); tri.lineTo(-w / 2 - 0.2, 0)
+  const roofGeo = new THREE.ExtrudeGeometry(tri, { depth: d + 0.4, bevelEnabled: false }); roofGeo.translate(0, 0, -(d + 0.4) / 2)
+  g.add(mesh(roofGeo, mat(roof), 0, 0.3 + h, 0))
+  const win = mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 16), mat(C.impact, C.sunset), 0, 0.3 + h + 0.32, d / 2 + 0.22)
+  win.rotation.x = Math.PI / 2; g.add(win)
+  g.add(box(0.5, 0.8, 0.1, C.brown, 0, 0.7, d / 2 + 0.02))
+  if (banner) {
+    g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), mat(C.brown), w / 2 + 0.3, 1.4, d / 2))
+    g.add(box(0.06, 0.9, 0.55, banner, w / 2 + 0.3, 2.05, d / 2 + 0.3))
+  }
+  return g
+}
+function spire(g, y) {
+  g.add(mesh(new THREE.ConeGeometry(0.35, 2.2, 8), mat(C.impact), 0, y + 1.1, 0))
+  g.add(mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact), 0, y + 2.3, 0))
+}
+function workshop() {
+  const g = new THREE.Group()
+  g.add(box(1.3, 0.9, 1.1, C.terra, 0, 0.45, 0))
+  const r = box(1.5, 0.12, 1.3, C.brown, 0, 1.05, 0); r.rotation.z = 0.25; g.add(r)
+  g.add(mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.8, 8), mat(C.slate), 0.4, 1.3, -0.2))
+  return g
+}
+function house() {
+  const g = new THREE.Group()
+  g.add(box(0.9, 0.7, 0.9, C.light, 0, 0.35, 0))
+  const r = mesh(new THREE.ConeGeometry(0.8, 0.6, 4), mat(C.plum), 0, 1.0, 0); r.rotation.y = Math.PI / 4; g.add(r)
+  return g
+}
+function crate() {
+  const g = new THREE.Group()
+  g.add(box(0.7, 0.7, 0.7, C.brown, 0, 0.35, 0))
+  for (const y of [0.15, 0.55]) g.add(box(0.74, 0.08, 0.74, C.sand, 0, y, 0))
+  return g
+}
+function dock() {
+  const g = new THREE.Group()
+  g.add(box(2.2, 0.12, 0.8, C.sand, 1.2, 0.05, 0))
+  for (const x of [0.4, 1.4, 2.2]) g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), mat(C.brown), x, -0.1, 0.45))
+  const boat = mesh(new THREE.CapsuleGeometry(0.3, 0.9, 4, 8), mat(C.wine), 2.6, -0.05, -0.8); boat.rotation.z = Math.PI / 2; boat.scale.y = 0.5
+  g.add(boat)
+  return g
+}
+function walls(r, n = 18) {
+  const g = new THREE.Group()
+  for (let i = 0; i < n; i++) {
+    if (i === 0) continue  // the gate
+    const a = (i / n) * Math.PI * 2 + Math.PI / 4
+    const b = box(r * 0.36, 0.55, 0.22, C.light, Math.sin(a) * r, 0.27, Math.cos(a) * r); b.rotation.y = a + Math.PI / 2; g.add(b)
+  }
+  return g
+}
+// A bridge between two island edges: rope (sags, thin), wood (planks and rails), stone (arched, wide).
+function bridge(a, b, kind) {
+  const g = new THREE.Group()
+  const A = new THREE.Vector3(a[0], 0, a[1]), B = new THREE.Vector3(b[0], 0, b[1])
+  const len = A.distanceTo(B), n = Math.max(6, Math.round(len * 2.5))
+  const ang = Math.atan2(B.x - A.x, B.z - A.z)
+  const w = { rope: 0.5, wood: 0.9, stone: 1.5 }[kind]
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n
+    const sag = kind === 'rope' ? -Math.sin(t * Math.PI) * 0.6 : kind === 'stone' ? Math.sin(t * Math.PI) * 0.35 : 0
+    const p = A.clone().lerp(B, t)
+    const plank = box(w, kind === 'stone' ? 0.45 : 0.1, (len / n) * (kind === 'rope' ? 0.7 : 1.0), kind === 'stone' ? C.light : C.sand, p.x, sag - 0.05, p.z)
+    plank.rotation.y = ang; g.add(plank)
+    if (kind !== 'stone' || i % 2 === 0) for (const s of [-1, 1]) {
+      const off = new THREE.Vector3(Math.cos(ang) * s * w / 2, 0, -Math.sin(ang) * s * w / 2)
+      const postH = kind === 'stone' ? 0.35 : 0.5
+      if (kind !== 'rope' || i % 2 === 0) g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, postH, 5), mat(kind === 'stone' ? C.light : C.brown), p.x + off.x, sag + postH / 2, p.z + off.z))
+    }
+  }
+  if (kind === 'stone') for (const t of [0.33, 0.66]) {
+    const p = A.clone().lerp(B, t); g.add(mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.6, 8), mat(C.stone), p.x, -1.4, p.z))
+  }
+  return g
+}
+// A richer island: the tiled plaza on top, a grassy rim, an uneven rock below, and its own mix of
+// vines, waterfalls, bushes, trees, boulders and flowers, picked from a seed so no two look alike.
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+function islandRich(x, z, r, seed, { falls = 0, vines = 0, trees = 0, y0 = 0 } = {}) {
+  const g = new THREE.Group(), R = rng(seed)
+  const tile = r > 5 ? 1.6 : 1.0
+  for (let i = -Math.ceil(r / tile); i <= Math.ceil(r / tile); i++) for (let j = -Math.ceil(r / tile); j <= Math.ceil(r / tile); j++) {
+    const cx = (i + 0.5) * tile, cz = (j + 0.5) * tile
+    if (Math.hypot(cx, cz) > r - 0.55) continue
+    g.add(box(tile * 0.95, 0.3, tile * 0.95, (i + j) % 2 ? C.stone : C.mid, cx, -0.15, cz))
+  }
+  g.add(mesh(new THREE.CylinderGeometry(r, r + 0.1, 0.4, 40), mat(C.green), 0, -0.22, 0))
+  g.add(mesh(new THREE.CylinderGeometry(r + 0.1, r * 0.9, 1.2, 14), mat(C.stone), 0, -1.0, 0))
+  const under = mesh(new THREE.ConeGeometry(r * 0.9, r * (0.8 + R() * 0.6), 9), mat(C.slate), 0, -1.6 - r * 0.5, 0)
+  under.rotation.x = Math.PI; under.rotation.y = R() * 3; g.add(under)
+  for (let k = 0; k < 4; k++) {  // lumps of rock, so the underside isn't a perfect cone
+    const a = R() * Math.PI * 2, d = r * (0.3 + R() * 0.45)
+    g.add(mesh(new THREE.DodecahedronGeometry(r * (0.22 + R() * 0.18)), mat(R() > 0.5 ? C.stone : C.slate), Math.sin(a) * d, -1.6 - R() * r * 0.5, Math.cos(a) * d))
+  }
+  const rim = (a, inset = 0.25) => [Math.sin(a) * (r - inset), Math.cos(a) * (r - inset)]
+  for (let k = 0; k < vines; k++) {  // vines hanging over the edge, with leaves
+    const a = R() * Math.PI * 2, len = 0.8 + R() * 1.8, [vx, vz] = rim(a, -0.05)
+    g.add(box(0.09, len, 0.09, R() > 0.4 ? C.green : C.teal, vx, -0.4 - len / 2, vz))
+    for (let l = 0; l < 3; l++) g.add(mesh(new THREE.SphereGeometry(0.11, 6, 4), mat(C.lime), vx + 0.06, -0.5 - R() * len, vz))
+  }
+  for (let k = 0; k < falls; k++) {  // a waterfall: a channel across the rim, then a long fall with mist at the bottom
+    const a = Math.PI * (0.15 + R() * 0.7) + (k * Math.PI), [fx, fz] = rim(a, -0.12), len = r * 1.4 + R() * 2
+    const fall = box(0.95, len, 0.16, C.sky, fx, -0.25 - len / 2, fz, C.blue); fall.rotation.y = a; g.add(fall)
+    const lip = box(1.0, 0.12, 0.9, C.glow, ...rim(a, 0.3).flatMap((v, i) => (i ? [-0.02, v] : [v])), C.sky); lip.rotation.y = a; g.add(lip)
+    for (let m = 0; m < 4; m++) g.add(mesh(new THREE.SphereGeometry(0.25 + R() * 0.2, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.8, -0.3 - len, fz + (R() - 0.5) * 0.8))
+  }
+  for (let k = 0; k < 5 + Math.floor(R() * 5); k++) {  // bushes and flowers along the rim
+    const [bx, bz] = rim(R() * Math.PI * 2, 0.35)
+    g.add(mesh(new THREE.IcosahedronGeometry(0.28 + R() * 0.25, 0), mat(R() > 0.5 ? C.green : C.lime), bx, 0.15, bz))
+    if (R() > 0.5) g.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), mat(R() > 0.5 ? C.wine : C.impact), bx + 0.25, 0.1, bz))
+  }
+  for (let k = 0; k < trees; k++) { const [tx, tz] = rim(R() * Math.PI * 2, 0.6); g.add(tree(tx, tz, 0.55 + R() * 0.4)) }
+  if (R() > 0.4) { const [rx, rz] = rim(R() * Math.PI * 2, 0.5); g.add(mesh(new THREE.DodecahedronGeometry(0.35), mat(C.light), rx, 0.2, rz)) }
+  g.position.set(x, y0, z)
+  return g
+}
+const LABELS = []
+const mark = (name, x, y, z) => LABELS.push({ name, p: new THREE.Vector3(x, y, z) })
+
+if (SCENE === 'archipelago') {
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const put = (o, x, z, y = 0) => { o.position.set(x, y, z); scene.add(o); return o }
+  // root: README library with the spire, a config workshop, a binary crate
+  scene.add(islandRich(0, 0, 4.2, 11, { falls: 1, vines: 5, trees: 1 }))
+  const readme = put(library({ w: 2.6, d: 1.8 }), 0, 0); spire(readme, 2.7)
+  put(workshop(), 2.3, -1.6); put(crate(), -2.4, 1.6); put(house(), -2.2, -1.6)
+  mark('acme/archipelago  ·  README.md', 0, 5.4, 0)
+  // src/app: code keeps around the front-door keep, plus a walled district for src/app/api/v1
+  scene.add(islandRich(12, -3, 5.4, 23, { vines: 9, trees: 2 }))
+  const front = put(keep({ floors: 3, r: 1.1, floorH: 1.1, lit: [2] }), 12, -3); spire(front, front.userData.height)
+  for (const [x, z, f] of [[14.6, -1.2, 2], [9.6, -1.6, 4], [12.6, -6, 1], [9.8, -5.2, 2]]) put(keep({ floors: f, r: 0.8, floorH: 1.1, lit: f > 2 ? [1] : [] }), x, z)
+  put(walls(1.7), 15, -5.2); put(keep({ floors: 1, r: 0.55, floorH: 1.0 }), 15.3, -5.6); put(keep({ floors: 2, r: 0.5, floorH: 1.0 }), 14.4, -4.7)
+  mark('src/app', 12, 6.6, -3); mark('api/v1 (district)', 15, 3.2, -5.2)
+  // docs: libraries
+  scene.add(islandRich(-10, 5, 4.2, 37, { falls: 2, vines: 3, trees: 1 }))
+  put(library({ w: 2.2 }), -10, 5); put(library({ w: 1.6, d: 1.3, h: 1.2 }), -12.2, 6.8); put(library({ w: 1.8, d: 1.4, h: 1.4 }), -8, 7.4)
+  mark('docs', -10, 4.6, 5)
+  // skills/pdf: a walled compound around its SKILL.md library
+  scene.add(islandRich(-4, -12, 3.4, 41, { vines: 7, trees: 2 }))
+  put(library({ w: 1.8, d: 1.4, banner: C.lime }), -4, -12); put(walls(2.7, 22), -4, -12); put(workshop(), -5.6, -13.2)
+  mark('skills/pdf  ·  SKILL.md', -4, 4.4, -12)
+  // src/main/java/com/acme collapsed into one island of square keeps
+  scene.add(islandRich(7, 11, 3.8, 53, { falls: 1, vines: 2 }))
+  for (const [x, z, h] of [[7, 11, 2.6], [5.2, 12.4, 1.6], [8.8, 12.2, 2.0], [6.4, 9.2, 1.2]]) {
+    const k = new THREE.Group(); k.add(box(1.3, h, 1.3, C.mid, 0, h / 2, 0)); k.add(mesh(new THREE.ConeGeometry(1.0, 0.9, 4), mat(C.wine), 0, h + 0.45, 0)).rotation.y = Math.PI / 4
+    for (let i = 0; i < Math.floor(h / 0.7); i++) k.add(box(0.3, 0.35, 0.05, i % 2 ? C.bg : C.impact, 0.3, 0.45 + i * 0.6, 0.66, i % 2 ? undefined : C.sunset))
+    put(k, x, z)
+  }
+  mark('src/main/java/com/acme', 7, 4.6, 11)
+  // a submodule far out: a small island with a ferry dock
+  scene.add(islandRich(-15, -9, 1.8, 67, { vines: 4 })); put(dock(), -15.2, -8.4)
+  mark('vendor/lib (submodule)', -15, 2.2, -9)
+  // bridges: stone 10+ imports, wood 2–9, rope 1
+  scene.add(bridge([3.6, -1.0], [7.0, -2.3], 'stone'), bridge([-3.4, 2.4], [-6.4, 3.9], 'wood'), bridge([2.6, 3.4], [4.6, 8.0], 'wood'),
+    bridge([-7.4, 1.8], [-5.4, -9.0], 'rope'), bridge([10.2, 2.0], [8.8, 7.6], 'rope'))
+  scene.add(bird(-6, 9, -16), bird(-4.5, 9.5, -17, 0.8), bird(14, 10, 4, 0.9))
+  controls.target.set(1, -1, -1.5)
+}
+
+if (SCENE === 'leaf') {  // one folder up close: the plaza you liked, on its island, with bridge stubs and neighbours behind
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  scene.fog = new THREE.Fog(C.dusk, 42, 95)
+  scene.add(islandRich(0, 0, 8.6, 101, { falls: 1, vines: 10, trees: 0 }))
+  const sk = keep({ floors: 5, r: 2.0, lit: [4] }); scene.add(sk)
+  const ek = keep({ floors: 1, r: 1.3, lit: [0] }); ek.position.set(-5, 0, 1.5); scene.add(ek)
+  for (const [x, z, f] of [[4.2, -3.5, 3], [-2.2, -5, 2], [0.5, 5.2, 1]]) { const k = keep({ floors: f, r: 1.0, floorH: 1.4 }); k.position.set(x, 0, z); scene.add(k) }
+  scene.add(tree(-5.6, -3.8, 0.9), tree(6, 2.5, 0.8), lamp(3.2, 1.2), lamp(-2.6, 4.2))
+  const ad = ariadne({ ballR: 0.13 }); ad.scale.setScalar(1.5); ad.position.set(3.6, 0, 4.6); ad.lookAt(1.6, 0, 1.6); scene.add(ad)
+  scene.updateMatrixWorld(true)
+  const ball = ad.userData.ball.getWorldPosition(new THREE.Vector3())
+  const path = new THREE.CatmullRomCurve3([[-4.2, 0.07, 2.9], [-3.0, 0.07, 5.0], [-0.5, 0.07, 6.6], [2.0, 0.07, 6.4], [3.3, 0.07, 5.6]].map((p) => new THREE.Vector3(...p)).concat([ball.clone().setY(0.4), ball]))
+  scene.add(mesh(new THREE.TubeGeometry(path, 120, 0.09, 6), mat(C.thread, C.wine)))
+  for (const t of [0.15, 0.45, 0.75]) scene.add(mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(C.cream, C.impact), ...path.getPoint(t).toArray()))
+  // bridge stubs off the plaza edge, each with a signpost
+  scene.add(bridge([8.0, -2.5], [13.5, -4.5], 'stone'), bridge([-6.5, -5.6], [-10.5, -9.5], 'wood'), bridge([-2.5, 8.2], [-3.5, 13.5], 'rope'))
+  for (const [x, z, name] of [[7.6, -1.4, '→ src/app'], [-6.2, -4.4, '→ docs'], [-1.4, 8.0, '→ skills/pdf']]) {
+    scene.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6), mat(C.brown), x, 0.7, z))
+    scene.add(box(1.0, 0.35, 0.08, C.sand, x, 1.3, z)); mark(name, x, 2.0, z)
+  }
+  // neighbours in the distance, hazy
+  scene.add(islandRich(-36, -14, 6, 23, { vines: 6, trees: 2, y0: -6 }), islandRich(-10, -38, 5, 37, { falls: 1, vines: 3, y0: -4 }),
+    islandRich(-46, -34, 4, 41, { vines: 4, y0: -2 }))
+  controls.target.set(0, 1.5, 0)
+  mark('src/itsdangerous', 0, 13.5, 0)
+}
+
+const tube = (pts, r, m) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, r, 5), m)
+function rug(w, d, c) { const g = new THREE.Group(); g.add(box(w, 0.04, d, c, 0, 0.12, 0)); g.add(box(w * 0.8, 0.045, d * 0.7, C.cream, 0, 0.125, 0)); g.add(box(w * 0.7, 0.05, d * 0.6, c, 0, 0.13, 0)); return g }
+function banner(c) { const g = new THREE.Group(); g.add(box(0.7, 1.3, 0.05, c)); g.add(box(0.8, 0.08, 0.08, C.impact, 0, 0.68, 0)); g.add(box(0.7, 0.12, 0.06, C.impact, 0, -0.45, 0)); return g }
+function skyWindow() { const w = arch(0.55, 0.75, C.sunset, C.thread); w.add(box(0.06, 1.0, 0.27, C.brown, 0, 0.5, 0)); w.add(box(0.6, 0.06, 0.27, C.brown, 0, 0.5, 0)); return w }
+function chest() { const g = new THREE.Group(); g.add(box(0.42, 0.26, 0.28, C.brown, 0, 0.13, 0)); g.add(box(0.44, 0.05, 0.3, C.impact, 0, 0.2, 0)); g.add(box(0.08, 0.1, 0.04, C.impact, 0, 0.14, 0.15)); return g }
+
+function scaffold(h, r) {  // poles and planks around a keep that is still being built
+  const g = new THREE.Group()
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; const [x, z] = around(r + 0.35, a); g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, h, 5), mat(C.sand), x, h / 2, z)) }
+  for (let y = 0.8; y < h; y += 0.9) { const ring = mesh(new THREE.TorusGeometry(r + 0.35, 0.05, 4, 6), mat(C.brown), 0, y, 0); ring.rotation.x = Math.PI / 2; g.add(ring) }
+  return g
+}
+if (SCENE === 'start' || SCENE === 'indexing' || SCENE === 'problem') {
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  scene.fog = new THREE.Fog(C.dusk, 42, 95)
+  const r = SCENE === 'problem' ? 4.5 : 7.5
+  scene.add(islandRich(0, 0, r, SCENE === 'problem' ? 67 : 101, { falls: SCENE === 'problem' ? 0 : 1, vines: 8, trees: 0 }))
+  scene.add(islandRich(-36, -14, 6, 23, { vines: 6, trees: 2, y0: -6 }), islandRich(-10, -38, 5, 37, { falls: 1, vines: 3, y0: -4 }))
+  if (SCENE === 'start') {  // an empty plaza: Daedalus waits with his blueprint
+    const d = daedalus(); d.scale.setScalar(1.6); d.position.set(1.5, 0, 2.5); d.lookAt(30, 0, 30); scene.add(d)
+    const table = box(1.6, 0.7, 1.0, C.brown, -1.2, 0.35, 1.5); scene.add(table)
+    const plan = box(1.3, 0.04, 0.8, C.cream, -1.2, 0.72, 1.5); scene.add(plan)
+    for (const [x, z] of [[-1.5, 1.4], [-0.9, 1.7], [-1.2, 1.25]]) scene.add(box(0.25, 0.05, 0.12, C.blue, x, 0.75, z))
+    for (const [x, z] of [[-3.6, -2.2], [3.2, -3.4], [-2.4, 4.4]]) scene.add(box(0.7, 0.7, 0.7, C.sand, x, 0.35, z))
+  }
+  if (SCENE === 'indexing') {  // the city rising: two keeps done, two in scaffolding, blocks on the way up
+    scene.add(keep({ floors: 3, r: 1.3, lit: [2] }), )
+    const done2 = keep({ floors: 1, r: 1.0 }); done2.position.set(-4, 0, 1.5); scene.add(done2)
+    for (const [x, z, h] of [[3.6, -2.6, 2.6], [-1.8, -4.2, 1.6]]) {
+      const half = new THREE.Group()
+      half.add(mesh(new THREE.CylinderGeometry(1.0, 1.0, h, 24, 1, true), new THREE.MeshLambertMaterial({ color: C.mid, side: THREE.DoubleSide }), 0, h / 2 + 0.8, 0))
+      half.add(mesh(new THREE.CylinderGeometry(1.45, 1.6, 0.8, 24), mat(C.slate), 0, 0.4, 0))
+      half.add(scaffold(h + 1.4, 1.0)); half.position.set(x, 0, z); scene.add(half)
+    }
+    for (const [x, y, z] of [[3.0, 4.8, -2.2], [3.9, 5.6, -2.9], [-1.4, 3.6, -4.0]]) scene.add(box(0.5, 0.35, 0.35, C.mid, x, y, z, C.slate))
+    const d = daedalus(); d.scale.setScalar(1.5); d.position.set(1.8, 0, 2.6); d.lookAt(3.6, 0, -2.6); scene.add(d)
+  }
+  if (SCENE === 'problem') {  // nothing to build: an empty plaza, a sealed crate, Ariadne with a slack thread
+    const c = crate(); c.position.set(-0.8, 0, -0.6); scene.add(c)
+    const ad = ariadne(); ad.scale.setScalar(1.5); ad.position.set(1.0, 0, 1.4); ad.lookAt(30, 0, 30); scene.add(ad)
+    scene.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6), mat(C.brown), 2.4, 0.7, -0.6))
+    scene.add(box(1.0, 0.35, 0.08, C.sand, 2.4, 1.3, -0.6))
+  }
+  controls.target.set(0, 1.5, 0)
+}
+
+function gate(color) {  // a route's gate: two pillars, a lintel, a banner in the method's colour
+  const g = new THREE.Group()
+  for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.22, 0.26, 2.4, 10), mat(C.light), s * 0.9, 1.2, 0))
+  g.add(box(2.4, 0.35, 0.5, C.light, 0, 2.5, 0))
+  g.add(box(1.3, 0.9, 0.06, color, 0, 1.85, 0.3, color === C.green ? undefined : undefined))
+  g.add(box(1.3, 0.1, 0.08, C.impact, 0, 2.32, 0.31))
+  return g
+}
+if (SCENE === 'routes') {  // backend/app/api/routes from the FastAPI template: gates on the rim, roads to handler keeps
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  scene.fog = new THREE.Fog(C.dusk, 42, 95)
+  scene.add(islandRich(0, 0, 8.6, 131, { falls: 1, vines: 9 }))
+  scene.add(islandRich(-36, -14, 6, 23, { vines: 6, trees: 2, y0: -6 }), islandRich(-10, -38, 5, 37, { falls: 1, vines: 3, y0: -4 }))
+  const keeps = { 'items.py': [-1.5, -2.5, 3], 'users.py': [3.5, -1.0, 4], 'login.py': [-3.0, 2.8, 2] }
+  for (const [name, [x, z, f]] of Object.entries(keeps)) { const k = keep({ floors: f, r: 1.2, floorH: 1.3, lit: [f - 1] }); k.position.set(x, 0, z); scene.add(k); mark(name, x, f * 1.3 + 4.2, z) }
+  const roadMat = mat(C.sand)
+  const GATES = [['GET /items/{id}', C.blue, Math.PI * 0.12, 'items.py'], ['POST /items/', C.green, Math.PI * 0.32, 'items.py'],
+                 ['POST /login/access-token', C.green, Math.PI * 0.62, 'login.py'], ['GET /users/me', C.blue, -Math.PI * 0.12, 'users.py']]
+  for (const [label, col, a, file] of GATES) {
+    const [gx, gz] = around(7.7, a), g = gate(col); g.position.set(gx, 0, gz); g.rotation.y = a; scene.add(g)
+    const [kx, kz] = keeps[file], [dx, dz] = [kx + (gx - kx) * 0.22, kz + (gz - kz) * 0.22]
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(gx * 0.94, 0.04, gz * 0.94), new THREE.Vector3((gx + dx) / 2 + 0.6, 0.04, (gz + dz) / 2 - 0.4), new THREE.Vector3(dx, 0.04, dz)])
+    for (let i = 0; i < 24; i++) { const p = curve.getPoint(i / 23), t = curve.getTangent(i / 23); const seg = box(0.55, 0.06, 0.45, C.sand, p.x, 0.04, p.z); seg.rotation.y = Math.atan2(t.x, t.z); scene.add(seg) }
+    mark(label, gx, 3.6, gz)
+  }
+  scene.add(tree(-5.8, -4.2, 0.9), lamp(1.2, 3.2), lamp(-4.6, -0.8))
+  controls.target.set(0, 1.5, 0)
+}
+
+if (SCENE === 'keep-inside') {  // signer.py cut open. Floors: classes. Desks: functions. Stairs: inheritance. Strings: calls.
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const FLOORS = [[null, ['_lazy_sha1', '_make_keys_list'], C.slate], ['SigningAlgorithm', ['get_signature', 'verify_signature'], C.teal],
+    ['NoneAlgorithm', ['get_signature'], C.plum], ['HMACAlgorithm', ['__init__', 'get_signature'], C.blue],
+    ['Signer', ['__init__', 'derive_key', 'get_signature', 'sign', 'verify_signature', 'unsign', 'validate'], C.wine]]
+  const R = 4.6, H = 2.1, back = Math.PI / 4 + Math.PI / 2
+  const wallMat = new THREE.MeshLambertMaterial({ color: C.mid, side: THREE.DoubleSide })
+  const at = {}  // 'Class.fn' -> desk top position
+  FLOORS.forEach(([cls, fns, col], f) => {
+    const y = f * H
+    const lamp = new THREE.PointLight(C.impact, 14, 9, 1.2); lamp.position.set(-1, y + 1.5, -1); scene.add(lamp)
+    scene.add(mesh(new THREE.CylinderGeometry(R, R, 0.2, 40, 1, false, back - 0.2, Math.PI + 0.4), mat(f % 2 ? C.sand : C.terra), 0, y, 0))
+    scene.add(mesh(new THREE.CylinderGeometry(R, R, H, 40, 1, true, back, Math.PI), wallMat, 0, y + H / 2, 0))
+    const r = rug(2.6, 1.6, col); r.position.set(-1.6, y, -1.6); r.rotation.y = Math.PI / 4; scene.add(r)
+    const b = banner(col); const [bx, bz] = around(R - 0.08, back + Math.PI / 2); b.position.set(bx, y + 1.35, bz); b.rotation.y = back + Math.PI / 2 + Math.PI; scene.add(b)
+    for (const t of [0.18, 0.82]) { const w = skyWindow(); const a = back + t * Math.PI; const [wx, wz] = around(R - 0.05, a); w.position.set(wx, y + 0.85, wz); w.rotation.y = a + Math.PI; scene.add(w) }
+    fns.forEach((fn, i) => {
+      const a = back + ((i + 0.5) / fns.length) * Math.PI
+      const visited = cls === 'Signer' && fn === 'unsign'
+      const [x, z] = around(R - 1.0, a)
+      const desk = box(0.9, 0.5, 0.5, visited ? C.thread : C.brown, x, y + 0.35, z, visited ? C.wine : undefined); desk.rotation.y = a; scene.add(desk)
+      scene.add(mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(C.impact, C.impact), x, y + 0.75, z))
+      const [cx, cz] = around(R - 1.7, a); scene.add(box(0.35, 0.4, 0.35, C.plum, cx, y + 0.3, cz))
+      at[`${cls}.${fn}`] = new THREE.Vector3(x, y + 0.62, z)
+      if (fn.startsWith('_') && !fn.startsWith('__')) {  // private: a curtain drawn half across
+        const [qx, qz] = around(R - 2.0, a + 0.12); const c = box(0.75, 1.4, 0.05, C.wine, qx, y + 0.8, qz); c.rotation.y = a; scene.add(c)
+        const [rx, rz] = around(R - 2.0, a + 0.3); scene.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 5), mat(C.brown), rx, y + 0.85, rz))
+      }
+      if (i > 0) { const pa = back + (i / fns.length) * Math.PI; const [px, pz] = around(R - 0.8, pa); const p = box(0.08, H * 0.6, 1.5, C.light, px, y + H * 0.3, pz); p.rotation.y = pa; scene.add(p) }
+      if (visited) { const ad = ariadne({ ballR: 0.13 }); ad.scale.setScalar(0.85); const [ax, az] = around(R - 2.1, a + 0.15); ad.position.set(ax, y + 0.1, az); ad.lookAt(x, y + 0.1, z); scene.add(ad) }
+    })
+    mark(cls ? `class ${cls}` : 'top-level functions', ...around(R + 0.4, back + Math.PI + 0.25).flatMap((v, k) => k ? [y + 1.0, v] : [v]))
+  })
+  // Inheritance: gold stairs from the parent's floor up to each child's floor.
+  for (const [from, to, a0] of [[1, 2, back + 0.25], [1, 3, back + Math.PI - 0.55]]) {
+    const steps = 9 * (to - from)
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, a = a0 + (to === 2 ? 0.35 : -0.35) * t, [sx, sz] = around(R - 2.4 + t * 0.6, a)
+      const st = box(0.7, 0.12, 0.32, C.impact, sx, from * H + 0.15 + t * H * (to - from), sz); st.rotation.y = a; scene.add(st)
+    }
+    const [lx, lz] = around(R - 2.1, a0 + (to === 2 ? 0.2 : -0.2)); mark(to === 2 ? 'inherits ↑' : 'inherits ↑↑', lx, from * H + H * 0.75 * (to - from), lz)
+  }
+  // Calls: white strings between desks, sagging a little.
+  const string = new THREE.MeshLambertMaterial({ color: C.ink, emissive: C.light })
+  for (const [p, q] of [['Signer.unsign', 'Signer.verify_signature'], ['Signer.verify_signature', 'Signer.derive_key'],
+    ['Signer.sign', 'Signer.get_signature'], ['Signer.get_signature', 'Signer.derive_key'], ['Signer.verify_signature', 'SigningAlgorithm.verify_signature']]) {
+    const A = at[p], B = at[q], mid = A.clone().lerp(B, 0.5); mid.y = Math.max(A.y, B.y) + (A.y === B.y ? 0.55 : 0.2)
+    scene.add(tube([A, mid, B], 0.03, string))
+  }
+  mark('calls', ...at['Signer.sign'].clone().lerp(at['Signer.get_signature'], 0.5).add(new THREE.Vector3(0, 0.9, 0)).toArray())
+  controls.target.set(0, 4.6, 0)
+}
+
+if (SCENE === 'library-inside') {  // a docs file cut open. Floors: headings. Tables: sections. Doorways: links. Chests: code. Paintings: images.
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const FLOORS = [['Installing', [['From PyPI', true], ['From source', true]], C.teal, false],
+    ['A simple example', [['Signing', true], ['Unsigning', true], ['Expiring', false]], C.wine, true],
+    ['Serializers', [['JSON', true], ['URL-safe', false]], C.blue, true]]
+  const W = 9, D = 6, H = 2.4
+  const wallMat = new THREE.MeshLambertMaterial({ color: C.sand, side: THREE.DoubleSide })
+  const BOOKS = [C.wine, C.teal, C.blue, C.plum, C.thread, C.green, C.navy, C.terra]
+  FLOORS.forEach(([title, secs, col, painting], f) => {
+    const y = f * H
+    const lamp = new THREE.PointLight(C.impact, 14, 10, 1.2); lamp.position.set(0, y + 1.6, 0.5); scene.add(lamp)
+    scene.add(box(W, 0.2, D, f % 2 ? C.terra : C.brown, 0, y, 0))
+    scene.add(mesh(new THREE.PlaneGeometry(W, H), wallMat, 0, y + H / 2, -D / 2))
+    const lw = mesh(new THREE.PlaneGeometry(D, H), wallMat, -W / 2, y + H / 2, 0); lw.rotation.y = Math.PI / 2; scene.add(lw)
+    for (let s = 0; s < 5; s++) {
+      const sx = -W / 2 + 2.2 + s * 1.45
+      scene.add(box(1.3, 1.6, 0.4, C.brown, sx, y + 0.95, -D / 2 + 0.25))
+      for (let r = 0; r < 3; r++) for (let b = 0; b < 5; b++) scene.add(box(0.2, 0.36, 0.3, BOOKS[(s * 7 + r * 3 + b + f) % BOOKS.length], sx - 0.48 + b * 0.24, y + 0.45 + r * 0.5, -D / 2 + 0.3))
+    }
+    const bn = banner(col); bn.position.set(-W / 2 + 0.85, y + 1.35, -D / 2 + 0.05); scene.add(bn)
+    const r = rug(W - 2.5, 1.8, col); r.position.set(0.3, y, 0.6); scene.add(r)
+    secs.forEach(([sec, code], i) => {
+      const x = -W / 2 + 2.3 + i * 2.5, z = 0.5
+      const visited = sec === 'Unsigning'
+      scene.add(box(1.4, 0.45, 0.8, visited ? C.thread : C.sand, x, y + 0.33, z, visited ? C.wine : undefined))
+      scene.add(box(1.4, 0.25, 0.3, C.plum, x, y + 0.2, z + 0.75))
+      scene.add(mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(C.impact, C.impact), x + 0.5, y + 0.75, z - 0.2))
+      if (code) { const c = chest(); c.position.set(x - 0.3, y + 0.56, z); scene.add(c) }
+      if (visited) { const book = box(0.5, 0.05, 0.35, C.cream, x + 0.2, y + 0.59, z + 0.1); scene.add(book); const ad = ariadne({ ballR: 0.13 }); ad.scale.setScalar(0.8); ad.position.set(x + 1.0, y + 0.1, z + 0.9); ad.lookAt(x, y + 0.1, z); scene.add(ad) }
+    })
+    // left wall: a link doorway, a painting (embedded image) and a window with the sky
+    const door = arch(0.9, 1.3, C.bg); door.position.set(-W / 2 + 0.05, y + 0.1, 1.6); door.rotation.y = Math.PI / 2; scene.add(door)
+    scene.add(box(0.1, 1.7, 1.2, C.thread, -W / 2 + 0.02, y + 0.95, 1.6, C.wine))
+    const win = skyWindow(); win.position.set(-W / 2 + 0.05, y + 0.9, -1.6); win.rotation.y = Math.PI / 2; scene.add(win)
+    if (painting) {
+      scene.add(box(0.08, 0.85, 1.1, C.impact, -W / 2 + 0.06, y + 1.35, 0))
+      scene.add(box(0.09, 0.7, 0.95, C.sky, -W / 2 + 0.07, y + 1.35, 0))
+      scene.add(box(0.1, 0.25, 0.95, C.green, -W / 2 + 0.08, y + 1.1, 0))
+      scene.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), mat(C.cream, C.impact), -W / 2 + 0.1, y + 1.55, 0.25))
+      if (f === 1) mark('image', -W / 2, y + 2.05, 0)
+    }
+    if (f < FLOORS.length - 1) for (const s of [-1, 1]) scene.add(box(0.06, H, 0.06, C.brown, W / 2 - 1 + s * 0.25, y + H / 2, -D / 2 + 1.2))
+    mark(`# ${title}`, -W / 2 - 0.2, y + 1.9, D / 2 + 0.2)
+    if (f === 0) { mark('link', -W / 2, y + 1.85, 1.6); mark('code', -W / 2 + 2.0, y + 1.1, 0.5) }
+  })
+  controls.target.set(0, 3.3, 0)
+}
+
+if (SCENE?.endsWith('inside')) camera.position.set(30, 8, 30)  // near eye level, so floors don't hide each other
+globalThis.ariadneLabels = () => LABELS.map(({ name, p }) => {
+  const v = p.clone().project(camera)
+  return { name, x: Math.round((v.x + 1) / 2 * stage.clientWidth), y: Math.round((1 - v.y) / 2 * stage.clientHeight) }
+})
+
+// ---- The pixel pass: palette with ordered (Bayer) dithering, dark outlines on depth edges -----------
+const post = new THREE.ShaderMaterial({
+  uniforms: {
+    tColor: { value: target.texture }, tDepth: { value: target.depthTexture }, res: { value: new THREE.Vector2(1, 1) },
+    pal: { value: PALETTE.map((h) => new THREE.Color(h).convertLinearToSRGB()) }, on: { value: true }, spread: { value: 0.07 },
+  },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `
+    #define N ${PALETTE.length}
+    uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 res; uniform vec3 pal[N];
+    uniform bool on; uniform float spread;
+    varying vec2 vUv;
+    vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+    float bayer(vec2 p) {
+      float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+      return m[int(mod(p.x, 4.0)) + int(mod(p.y, 4.0)) * 4] / 16.0;
+    }
+    void main() {
+      vec3 c = toSRGB(clamp(texture2D(tColor, vUv).rgb, 0.0, 1.0));
+      if (on) {
+        c += (bayer(gl_FragCoord.xy) - 0.5) * spread;
+        vec3 best = pal[0]; float bd = 1e9;
+        for (int i = 0; i < N; i++) {
+          vec3 d = c - pal[i];
+          float dist = dot(d * d, vec3(2.0, 4.0, 3.0));
+          if (dist < bd) { bd = dist; best = pal[i]; }
+        }
+        c = best;
+        float d = texture2D(tDepth, vUv).r;
+        vec2 px = 1.0 / res;
+        float far = max(max(texture2D(tDepth, vUv + vec2(px.x, 0.0)).r, texture2D(tDepth, vUv - vec2(px.x, 0.0)).r),
+                        max(texture2D(tDepth, vUv + vec2(0.0, px.y)).r, texture2D(tDepth, vUv - vec2(0.0, px.y)).r));
+        if (far - d > 0.004) c = pal[0];  // this pixel is an object's edge in front of something farther away
+      }
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+})
+const postScene = new THREE.Scene()
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post))
+const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+
+// ---- Pixel size, resize, animation -----------------------------------------------------------------
+let pixel = 2
+const VIEW = WHO ? (WHO === 'minotaur' ? 4.4 : 3.2) : SCENE === 'archipelago' ? 24 : SCENE === 'leaf' || SCENE === 'start' || SCENE === 'indexing' || SCENE === 'routes' ? 26 : SCENE === 'problem' ? 20 : SCENE ? 13 : 20  // world units visible top to bottom
+function resize() {
+  const w = stage.clientWidth
+  const h = stage.clientHeight
+  const sw = Math.max(1, Math.floor(w / pixel))
+  const sh = Math.max(1, Math.floor(h / pixel))
+  renderer.setSize(sw, sh, false)
+  target.setSize(sw, sh)
+  post.uniforms.res.value.set(sw, sh)
+  Object.assign(camera, { left: (-VIEW / 2) * (w / h), right: (VIEW / 2) * (w / h), top: VIEW / 2, bottom: -VIEW / 2 })
+  camera.updateProjectionMatrix()
+}
+addEventListener('resize', resize)
+const px = document.getElementById('px')
+px.addEventListener('input', () => {
+  pixel = Number(px.value)
+  document.getElementById('pxv').textContent = px.value
+  resize()
+})
+document.getElementById('pass').addEventListener('change', (e) => { post.uniforms.on.value = e.target.checked })
+resize()
+
+const clock = new THREE.Clock()
+function frame() {
+  const t = clock.getElapsedTime()
+  if (!reduced) {
+    for (const k of [signer, encoding]) {
+      const { flag } = k.userData
+      const p = flag.geometry.attributes.position
+      const rest = flag.geometry.userData.rest
+      for (let i = 0; i < p.count; i++) {
+        const x = rest[i * 3]
+        p.setZ(i, Math.sin(x * 4 + t * 4) * 0.12 * (x + 0.65))
+      }
+      p.needsUpdate = true
+      flag.geometry.computeVertexNormals()
+    }
+    guide.position.y = Math.abs(Math.sin(t * 2)) * 0.05
+  }
+  controls.update()
+  renderer.setRenderTarget(target)
+  renderer.render(scene, camera)
+  renderer.setRenderTarget(null)
+  renderer.render(postScene, postCamera)
+  requestAnimationFrame(frame)
+}
+frame()
+
+// For screenshots and comparisons.
+globalThis.ariadneSmooth = {
+  setPixel(p) { px.value = String(p); px.dispatchEvent(new Event('input')) },
+  setPass(on) { post.uniforms.on.value = on },
+  still() { controls.autoRotate = false },
+}
+</script>
+</body>
+</html>

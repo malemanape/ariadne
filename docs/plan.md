@@ -104,8 +104,51 @@ One task per Claude Code session. Plan first, check the **Done when** line, comm
 - ✅ **5.5 Framework-specific parsing:** tree-sitter rules for common frameworks (FastAPI / Flask routes, Django URLconf → view) that add route nodes and edges, still parse-only.
   **Done when:** a FastAPI repo shows `GET /path` route nodes linked to their handler functions.
 
+## Phase 6 — Every repo gets a city (languages and docs)
+Today only `.py` files are fetched, so a docs-only or skills repo indexes nothing. Same rule as always: structure comes from parsing, never the LLM.
+- **6.1 Plain files:** fetch any text file (extension allow-list, size cap); chunk by size and embed; node kind `file` with its language. No floors, no edges.
+  **Done when:** a markdown-only repo indexes, shows its files, and answers questions about them.
+- **6.2 One spec per language:** refactor `parser.py` so each language is a spec (definitions, calls, imports, resolver). No behaviour change.
+  **Done when:** all Python tests pass unchanged.
+- **6.3 Markdown:** headings become `section` nodes (top level = floors, nested = rooms); `[text](x.md)` links become `links` edges, images `embeds`, backtick mentions of known paths or symbols `mentions`. Chunk by section.
+  **Done when:** a docs repo shows sections and link edges, and answers cite sections.
+- **6.4 Skills:** `SKILL.md` frontmatter becomes a `skill` node (name, description); files in its folder get `uses` edges.
+  **Done when:** a skills repo shows one compound per skill with its description on hover.
+- **6.5 Many languages at once:** classes and functions for every grammar that ships a tags query (tree-sitter-language-pack).
+  **Done when:** a JS repo and a Go repo show their classes and functions.
+- **6.6 Imports, one language at a time:** JS/TS, then Java, Go, Rust, C/C++. Each its own small resolver with tests.
+  **Done when:** each language's sample repo shows correct import edges.
+- **6.7 Other shapes:** config files (`.yaml`, `.json`, `.toml`: top-level keys), notebooks (cells as floors), binaries as sealed markers.
+
+## Phase 7 — The archipelago (3D)
+Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth pixel 3D".
+- **7.1 Smooth pixel style:** the pixel pass (palette, Bayer dither, depth outlines; pixel size 2; screen scaling), smooth builders replace `voxels.ts`, a pixel-size control (1–4).
+- **7.2 Moods per mode:** golden hour (map, tour, thread), night (hotspots), dusk (blast radius).
+- **7.3 Islands:** folders are islands; subfolders are islands up to 2 levels deep, deeper ones are walled districts; single-child folder chains collapse into one island (`src/main/java/com/acme`); the front-door file (`__init__.py`, `index.js`, `README.md`) is the island's centre; zoomed out, islands become labelled shapes.
+- **7.4 Bridges and roads:** imports within a folder are roads; imports across folders are bridges, sturdier with more imports (rope 1, wood 2–9, stone 10+).
+- **7.5 Building types:** keep (code), library (docs), library with banner (skill), workshop (config), house (other text), crate (binary), ferry dock (submodule).
+- **7.6 Interiors:** cutaways that show structure, not just decoration. Each interior has a key that says what every detail means.
+  - Keep (code): floors = classes, desks = functions; gold staircases = inheritance (parent floor to child floor); white strings between desks = calls; curtains = private functions (`_name`); a banner and rug in each class's colour; windows show the current mood's sky.
+  - Library (docs): floors = headings, tables = sections, doorways = links; locked chests = code blocks; framed paintings = embedded images; banners, rugs and windows as in keeps.
+  **Done when:** inside `signer.py`, the stairs from `SigningAlgorithm` to `NoneAlgorithm` and `HMACAlgorithm` and the call strings from `Signer.unsign` are visible and named in the key.
+- **7.7 Characters:** Ariadne (shrinking yarn ball, lantern, reactions), the Minotaur (blast origin, double axe), Daedalus (builds the city while indexing), critters (birds, fireflies).
+- **7.8 Motion:** flow beads along the thread (caller to callee), arrival pulse, blast ring wave, hotspots that breathe; reduced motion turns all of it into steady highlights.
+
+- **7.9 First screens:** start (paste a link; Daedalus waits on an empty island; example repos), indexing (Daedalus raises the city: keeps rise in scaffolding as files are parsed; steps fetch, parse, embed, link with a file count), problems (not found, private, too big, nothing readable), each with one clear sentence and a way forward.
+  **Done when:** a new user can go from an empty page to the archipelago without reading any docs.
+- **7.10 Moving between levels:** archipelago, then an island (the camera glides to its plaza), then inside a building (the walls open), with "Back" at every level and the 2D graph one click away.
+- **7.11 Modes across islands:** the thread crosses bridges (the bridge glows while Ariadne is on it), blast rings spread over bridges into other folders, hotspots light whole islands at night.
+- **7.12 Hover and click:** a hover card (name, one-line summary, line count, "Open code"); clicking opens a code panel beside the scene with the cited lines highlighted; folder names as banners on the islands.
+- **7.13 Small interior details:** beads showing which way a call goes, scrolls for docstrings, brass plaques for decorators, a workbench for `__init__`.
+- **7.14 List view:** the same structure as a plain list (folders, files, classes, functions, with calls and inheritance written out) for screen readers, reduced motion, or a quick read.
+
+- **7.15 Routes as gates:** each route is a gate on its island's rim with a banner (method and path, coloured by method) and a road to its handler's keep; requests come from outside the city.
+  **Done when:** the FastAPI template shows `GET /items/{id}` as a gate with a road to `read_item` in `items.py`.
+- **7.16 The 2D view matches:** the React Flow graph uses the same palette, Space Grotesk labels, the orange thread, the hover card and the code panel; the top bar's 2D/3D toggle keeps your place.
+  **Done when:** switching 2D and 3D mid-answer keeps the same step selected.
+
 ## Later
-Hover-to-focus, search, 2D/3D toggle, more languages.
+Hover-to-focus, search.
 
 ## Cost rules
 1. LLM and embeddings are swappable (one function each)
