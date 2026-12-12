@@ -1,5 +1,4 @@
 import logging
-import posixpath
 
 import httpx
 
@@ -7,6 +6,7 @@ from app import db
 from app.config import settings
 from app.embeddings import embed
 from app.github import fetch_repo
+from app.lang import spec_for
 from app.parser import Node, parse_file
 
 log = logging.getLogger(__name__)
@@ -90,13 +90,18 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
     """(source_id, target_id, kind): a file/class `contains` its direct children; a file `imports` repo files;
     a function `calls` repo functions; a route `handles` -> its handler function."""
     by_key = {(n.path, "" if n.kind == "file" else n.name): i for n, i in zip(nodes, ids)}
-    modules = {_module_path(n.path): n.path for n in nodes if n.kind == "file"}
+    # Imports resolve within one language: {language: {module key: path}}.
+    modules: dict[str, dict[str, str]] = {}
+    for n in nodes:
+        if n.kind == "file" and (spec := spec_for(n.path)):
+            modules.setdefault(spec.name, {})[spec.module_path(n.path)] = n.path
     imported: dict[str, set[str]] = {}  # file path -> repo files it imports
     edges = set()
     for n, i in zip(nodes, ids):
         if n.kind == "file":
-            for module in n.imports:
-                target = _resolve(module, n.path, modules)
+            spec = spec_for(n.path)
+            for module in n.imports if spec else ():  # plain files have none
+                target = spec.resolve_import(module, n.path, modules[spec.name])
                 if target and target != n.path:
                     edges.add((i, by_key[(target, "")], "imports"))
                     imported.setdefault(n.path, set()).add(target)
@@ -109,44 +114,9 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
             edges.add((by_key.get((n.path, parent)) or by_key[(n.path, "")], i, "contains"))
     functions = {(n.path, n.name): i for n, i in zip(nodes, ids) if n.kind == "function"}
     for n, i in zip(nodes, ids):
-        for call in n.calls:
-            target = _resolve_call(call, n, functions, sorted(imported.get(n.path, ())))
+        spec = spec_for(n.path)
+        for call in n.calls if spec else ():
+            target = spec.resolve_call(call, n, functions, sorted(imported.get(n.path, ())))
             if target and target != i:
                 edges.add((i, target, "calls"))
     return sorted(edges)
-
-
-def _resolve_call(call: str, caller: Node, functions: dict[tuple[str, str], str], imported: list[str]) -> str | None:
-    """A callee as the parser wrote it ("f", "self.f", "x.f") -> a repo function's id, or None."""
-    # shortcut: no type inference; inherited methods, obj.method() and functions passed around are missed.
-    head, _, name = call.rpartition(".")
-    if head in ("self", "cls"):
-        owner = caller.name.rpartition(".")[0]  # "Signer.sign" -> "Signer"
-        return functions.get((caller.path, f"{owner}.{name}")) if owner else None
-    if not head and (same_file := functions.get((caller.path, name))):
-        return same_file
-    # `from .m import f; f()` or `m.f()`: a top-level function in a file this one imports.
-    return next((functions[(p, name)] for p in imported if (p, name) in functions), None)
-
-
-def _module_path(path: str) -> str:
-    """'pkg/sub/mod.py' -> 'pkg/sub/mod'; 'pkg/__init__.py' -> 'pkg'; '__init__.py' -> ''."""
-    path = path.removesuffix(".py")
-    return "" if path == "__init__" else path.removesuffix("/__init__")
-
-
-def _resolve(module: str, importer: str, modules: dict[str, str]) -> str | None:
-    """An import as written -> the repo file it refers to, or None (stdlib / third-party / not found)."""
-    # shortcut: `from . import x` resolves to the package, not module x (parser keeps only the module part); record names if graphs miss edges.
-    rest = module.lstrip(".")
-    if dots := len(module) - len(rest):  # relative: "." is the importer's package, each extra dot one level up
-        base = posixpath.dirname(importer)
-        for _ in range(dots - 1):
-            base = posixpath.dirname(base)
-        target = posixpath.join(base, *rest.split(".")) if rest else base
-        return modules.get(target)
-    # Absolute: match the end of a file's module path, so src/ layouts resolve.
-    # shortcut: a repo file named like a stdlib module (pkg/types.py) catches `import types`; fine for v1 graphs.
-    suffix = rest.replace(".", "/")
-    matches = [p for m, p in modules.items() if m == suffix or m.endswith("/" + suffix)]
-    return min(matches, key=len, default=None)
