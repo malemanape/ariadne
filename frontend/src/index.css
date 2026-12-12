@@ -75,7 +75,7 @@
   @apply text-left underline decoration-light hover:decoration-ink;
 }
 
-/* React Flow in the palette (the full 2D restyle is plan 7.16). */
+/* React Flow in the palette: navy file cards, Space Grotesk labels, 2 px stone edges (spec: The 2D view). */
 .react-flow {
   color-scheme: dark;
   --xy-background-color: var(--color-bg);
@@ -86,8 +86,20 @@
   --xy-node-border-radius-default: 0;
   --xy-node-boxshadow-selected-default: 0 0 0 2px var(--color-ink);
   --xy-edge-stroke-default: var(--color-stone);
+  --xy-edge-stroke-width-default: 2;
   --xy-controls-button-background-color: var(--color-slate);
   --xy-controls-button-background-color-hover: var(--color-stone);
   --xy-controls-button-color: var(--color-ink);
   --xy-controls-button-border-color: var(--color-stone);
+}
+.react-flow__node {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+/* The hovered or focused file breathes softly; never with reduced motion (Graph.tsx skips the class). */
+.pulse-soft {
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+@keyframes pulse-soft {
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-glow) 45%, transparent); }
 }
