@@ -1,17 +1,18 @@
 // The repo as a pixel-art city: folders are plazas, files are keeps, imports are floor paths.
-// Smooth shapes under a low golden sun, then the pixel pass (pixel.ts) turns the render into palette pixels.
+// Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { ariadne as buildAriadne, interior, keep as buildKeep, plaza, plaque, type Keep, type Section } from './builders'
+import { ariadne as buildAriadne, interior, keep as buildKeep, mat, mesh, plaza, plaque, type Keep, type Section } from './builders'
+import { GLOW, LIGHTS, sky, type Mood } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
 export type RepoMap = { files: MapFile[]; imports: { source_id: string; target_id: string }[] }
-type Placed = { file: MapFile; keep: Keep; x: number; z: number; base: string }
+type Placed = { file: MapFile; keep: Keep; x: number; z: number }
 
 const GAP = 4
-const MAX_FLOORS = 7
+export const MAX_FLOORS = 7
 const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
 const MAP_VIEW = new THREE.Vector3(30, 24.2, 30)  // camera offset from its target
 const ROOM_VIEW = new THREE.Vector3(30, 8, 30)  // near eye level, so an opened keep's floors don't hide each other
@@ -23,33 +24,6 @@ function entryIds(files: MapFile[]) {
   const named = files.filter((f) => ENTRY_NAMES.has(basename(f.path)))
   const inits = files.filter((f) => basename(f.path) === '__init__.py').sort((a, b) => a.path.split('/').length - b.path.split('/').length)
   return new Set((named.length ? named : inits.slice(0, 1)).map((f) => f.id))
-}
-
-// Golden hour: navy high up, through plum and wine, down to a low sun on cream (dithered by the pixel pass).
-function goldenSky() {
-  const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 288
-  const g = c.getContext('2d')!
-  const grad = g.createLinearGradient(0, 0, 0, c.height)
-  for (const [at, col] of [[0, C.navy], [0.32, C.plum], [0.55, C.wine], [0.74, C.thread], [0.88, C.impact], [1, C.cream]] as const) grad.addColorStop(at, col)
-  g.fillStyle = grad
-  g.fillRect(0, 0, c.width, c.height)
-  for (const [r, col] of [[44, C.impact], [32, C.cream]] as const) {
-    g.fillStyle = col
-    g.beginPath()
-    g.arc(380, 196, r, 0, Math.PI * 2)
-    g.fill()
-  }
-  g.fillStyle = C.dusk
-  for (const [x, y, w] of [[60, 70, 120], [110, 58, 70], [300, 110, 150], [350, 98, 80], [440, 40, 90]]) {
-    g.beginPath()
-    g.roundRect(x, y, w, 14, 7)
-    g.fill()
-  }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
 }
 
 export type CityOptions = {
@@ -65,9 +39,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const el = px.renderer.domElement
 
   const scene = new THREE.Scene()
-  scene.background = goldenSky()
-  // Light: soft sky fill, a warm low sun from the front left, a cool rim from behind.
-  scene.add(new THREE.HemisphereLight(C.cream, C.slate, 1.0))
+  // Light: soft sky fill, a low sun from the front left, a cool rim from behind; colours from the mood.
+  const fill = new THREE.HemisphereLight(C.cream, C.slate, 1.0)
+  scene.add(fill)
   const sun = new THREE.DirectionalLight(C.impact, 2.8)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -105,12 +79,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     world.add(sign)
     files.forEach((file, i) => {
       const x = offsetX + (i % cols) * GAP, z = Math.floor(i / cols) * GAP
-      const base = file.path.endsWith('.md') ? C.sand : C.mid
-      const keep = buildKeep({ floors: Math.min(MAX_FLOORS, Math.max(1, file.sections.length)), wall: base, entry: entries.has(file.id) })
+      const wall = file.path.endsWith('.md') ? C.sand : C.mid
+      const keep = buildKeep({ floors: Math.min(MAX_FLOORS, Math.max(1, file.sections.length)), wall, entry: entries.has(file.id) })
       keep.group.position.set(x, 0, z)
       keep.group.userData.fileId = file.id
       world.add(keep.group)
-      placed.set(file.id, { file, keep, x, z, base })
+      placed.set(file.id, { file, keep, x, z })
     })
     offsetX += w + GAP
   }
@@ -267,16 +241,45 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     shown = steps
   }
 
-  // Recent commits light a keep's windows: the busiest file glows on every floor.
-  function setHeat(counts: Map<string, number> | null) {
-    const busiest = Math.max(0, ...(counts?.values() ?? []))
+  let mood: Mood = 'golden'
+  function setMood(m: Mood) {
+    mood = m
+    const l = LIGHTS[m]
+    ;(scene.background as THREE.Texture | null)?.dispose()
+    scene.background = sky(m)
+    fill.color.set(l.sky)
+    fill.intensity = l.fill
+    sun.color.set(l.sun)
+    sun.intensity = l.sunPower
+    rim.intensity = l.rim
+  }
+  setMood('golden')
+
+  // What glows in this mode: lit floors (file id -> floor indexes) in the mood's window colour, rings around keeps
+  // (file id -> colour), and import paths between two `linked` files in `pathColor`.
+  const ringGroup = new THREE.Group()
+  world.add(ringGroup)
+  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky }: {
+    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string
+  }) {
+    const [glass, glow] = GLOW[mood]
     for (const [id, p] of placed) {
-      const lit = Math.round((busiest ? (counts?.get(id) ?? 0) / busiest : 0) * p.keep.windows.length)
+      const lit = new Set(floors.get(id) ?? [])
       p.keep.windows.forEach((w, i) => {
-        w.color.set(i < lit ? C.glow : C.bg)
-        w.emissive.set(i < lit ? C.sky : '#000000')
+        w.color.set(lit.has(i) ? glass : C.bg)
+        w.emissive.set(lit.has(i) ? glow : '#000000')
       })
     }
+    for (const o of ringGroup.children) (o as THREE.Mesh).geometry.dispose()
+    ringGroup.clear()
+    for (const [id, color] of rings) {
+      const p = placed.get(id)
+      if (!p) continue
+      const ring = mesh(new THREE.TorusGeometry(1.7, 0.1, 6, 40), mat(color, color), p.x, 0.1, p.z)
+      ring.rotation.x = Math.PI / 2
+      ringGroup.add(ring)
+    }
+    for (const e of paths) e.line.material.color.set(linked.has(e.source_id) && linked.has(e.target_id) ? pathColor : C.sky)
   }
 
   let pulsing: THREE.Group | null = null
@@ -319,20 +322,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     enter,
     exit,
     setThread,
-    setHeat,
+    setMood,
+    show,
     pulse,
     setPixel(p: number) {
       pixel = p
       resize()
-    },
-    // Color keeps (file id -> color); paths between two colored keeps take `pathColor`. Everything else
-    // keeps its own color, or dims when `dim` is set.
-    paint(colors: Map<string, string>, dim: boolean, pathColor?: string) {
-      for (const [id, p] of placed) p.keep.walls.color.set(colors.get(id) ?? (dim ? C.slate : p.base))
-      for (const e of paths) {
-        const lit = pathColor && colors.has(e.source_id) && colors.has(e.target_id)
-        e.line.material.color.set(lit ? pathColor : dim ? C.slate : C.sky)
-      }
     },
     dispose() {
       px.renderer.setAnimationLoop(null)
@@ -348,7 +343,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
           for (const m of [o.material].flat()) { (m as THREE.SpriteMaterial).map?.dispose(); m.dispose() }
         }
       })
-      ;(scene.background as THREE.Texture).dispose()
+      ;(scene.background as THREE.Texture | null)?.dispose()
       px.dispose()
     },
   }

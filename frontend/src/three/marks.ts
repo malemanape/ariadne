@@ -1,0 +1,65 @@
+// What the city shows for the current mode, worked out from the map alone (no three.js, so it is testable):
+// the mood, the floors that glow, rings around keeps, the files the thread walks through and the keep that pulses.
+import type { Impact, ThreadStep } from '../Graph'
+import { moodFor, type Mood } from './mood'
+import { C } from './palette'
+import type { RepoMap } from './scene'
+
+const MAX_FLOORS = 7  // as in scene.ts: deeper sections share the top floor
+
+export type Marks = {
+  mood: Mood
+  floors: Map<string, number[]>  // file id -> lit floor indexes
+  rings: Map<string, string>  // file id -> ring colour
+  linked: Set<string>  // files whose import paths between each other light up
+  pathColor: string
+  walk: string[]  // file ids the thread visits, in order (consecutive steps in one file are one stop)
+  pulse: string | null
+}
+
+export function marks(map: RepoMap, { thread, step, impact, heat }: {
+  thread: ThreadStep[]; step?: number; impact?: Impact | null; heat?: Record<string, number> | null
+}): Marks {
+  const byPath = new Map(map.files.map((f) => [f.path, f]))
+  const floorOf = new Map<string, number>()  // class or function id -> its floor
+  for (const f of map.files) f.sections.forEach((s, i) => {
+    for (const id of [s.class?.id, ...s.functions.map((fn) => fn.id)]) if (id) floorOf.set(id, Math.min(i, MAX_FLOORS - 1))
+  })
+  const all = (path: string) => Array.from({ length: Math.min(MAX_FLOORS, Math.max(1, byPath.get(path)?.sections.length ?? 1)) }, (_, i) => i)
+  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null }
+
+  if (impact) {  // dusk: a thread ring at the origin, impact rings on everything that may be affected
+    const root = byPath.get(impact.root.path)
+    for (const a of impact.affected) {
+      const f = byPath.get(a.path)
+      if (!f) continue
+      out.rings.set(f.id, C.impact)
+      out.floors.set(f.id, all(a.path))
+      out.linked.add(f.id)
+    }
+    if (root) {
+      out.rings.set(root.id, C.thread)
+      out.linked.add(root.id)
+      out.pulse = root.id
+    }
+    out.pathColor = C.impact
+    return out
+  }
+  if (heat) {  // night: windows by commit count, bottom up, the busiest file lit on every floor
+    const busiest = Math.max(0, ...Object.values(heat))
+    for (const f of map.files) {
+      const n = all(f.path).length, lit = busiest ? Math.round(((heat[f.path] ?? 0) / busiest) * n) : 0
+      if (lit) out.floors.set(f.id, all(f.path).slice(0, lit))
+    }
+  }
+  // Golden hour (or the thread at night): the floor each step reached glows; a step on the file itself lights the ground.
+  for (const s of step === undefined ? thread : thread.slice(0, step)) {
+    const f = byPath.get(s.file_path)
+    if (!f) continue
+    if (out.walk[out.walk.length - 1] !== f.id) out.walk.push(f.id)
+    if (out.mood === 'golden') out.floors.set(f.id, [...new Set([...(out.floors.get(f.id) ?? []), floorOf.get(s.node_id) ?? 0])])
+  }
+  out.linked = new Set(out.walk)
+  out.pathColor = C.thread
+  return out
+}
