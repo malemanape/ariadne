@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { layout, SLOT } from './layout'
+import { connections, layout, SLOT } from './layout'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
 const byPath = (paths: string[]) => new Map(layout(refs(paths)).map((i) => [i.path, i]))
@@ -39,5 +39,22 @@ describe('layout', () => {
     }
     expect(layout(refs(paths))).toEqual(islands)
     expect(islands.flatMap((i) => [...i.files, ...i.districts.flatMap((d) => d.files)]).length).toBe(paths.length)
+  })
+})
+
+describe('connections', () => {
+  it('imports within an island are roads; across islands one bridge per pair, by count', () => {
+    const paths = ['a/x.py', 'a/y.py', 'b/z.py', 'c/w.py']
+    const islands = layout(refs(paths))
+    const imports = [
+      { source_id: 'a/x.py', target_id: 'a/y.py' },
+      { source_id: 'a/x.py', target_id: 'b/z.py' },
+      ...Array.from({ length: 4 }, () => ({ source_id: 'b/z.py', target_id: 'c/w.py' })),
+      ...Array.from({ length: 11 }, () => ({ source_id: 'c/w.py', target_id: 'a/y.py' })),
+      { source_id: 'gone.py', target_id: 'a/x.py' },
+    ]
+    const { roads, bridges } = connections(islands, imports)
+    expect(roads).toEqual([imports[0]])
+    expect(bridges.map((b) => [b.a, b.b, b.count, b.kind])).toEqual([['a', 'b', 1, 'rope'], ['b', 'c', 4, 'wood'], ['a', 'c', 11, 'stone']])
   })
 })

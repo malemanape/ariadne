@@ -1,16 +1,16 @@
-// The repo as a pixel-art archipelago: folders are islands, files are keeps, imports are floor paths.
+// The repo as a pixel-art archipelago: folders are islands, files are keeps, imports are roads and bridges.
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, ariadne as buildAriadne, interior, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
-import { layout, seedOf, type Spot } from './layout'
+import { around, FRONT, ariadne as buildAriadne, box, bridge as buildBridge, own, sagAt, interior, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
+import { connections, layout, seedOf, type Spot } from './layout'
 import { GLOW, LIGHTS, sky, type Mood } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
 export type RepoMap = { files: MapFile[]; imports: { source_id: string; target_id: string }[] }
-type Placed = { file: MapFile; keep: Keep; x: number; z: number }
+type Placed = { file: MapFile; keep: Keep; x: number; z: number; island: string }
 
 export const MAX_FLOORS = 7
 const LOD_SEEN = 130  // world units top to bottom beyond which islands drop their buildings
@@ -69,10 +69,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const fileById = new Map(map.files.map((f) => [f.id, f]))
   const islands = layout(map.files)
   const lod: { decor: THREE.Object3D; label: THREE.Sprite; size: THREE.Vector3 }[] = []
+  const islandAt = new Map(islands.map((i) => [i.path, i]))
+  const lands = new Map<string, ReturnType<typeof buildIsland>>()
   for (const isl of islands) {
     const land = buildIsland(isl.r, seedOf(isl.path))
     land.group.position.set(isl.x, 0, isl.z)
     world.add(land.group)
+    lands.set(isl.path, land)
     let top = 0
     const put = (spot: Spot, x: number, z: number) => {
       const file = fileById.get(spot.id)!
@@ -82,7 +85,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       keep.group.position.set(x, 0, z)
       keep.group.userData.fileId = file.id
       land.decor.add(keep.group)
-      placed.set(file.id, { file, keep, x: isl.x + x, z: isl.z + z })
+      placed.set(file.id, { file, keep, x: isl.x + x, z: isl.z + z, island: isl.path })
       top = Math.max(top, keep.height)
     }
     for (const s of isl.files) put(s, s.x, s.z)
@@ -101,20 +104,45 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     lod.push({ decor: land.decor, label, size: label.scale.clone() })
   }
 
-  // Imports as paths on the floor from door to door. (Roads and bridges replace them in 7.4.)
+  // ---- Imports: roads on the plaza within an island, one bridge per pair of islands ------------------
   const [doorX, doorZ] = around(1.5, FRONT)
-  const floorPath = (a: Placed, b: Placed, y: number) => {
-    const from = new THREE.Vector3(a.x + doorX, y, a.z + doorZ), to = new THREE.Vector3(b.x + doorX, y, b.z + doorZ)
-    return [from, from.clone().lerp(to, 0.5), to]
+  const door = (p: Placed, y = 0.03) => new THREE.Vector3(p.x + doorX, y, p.z + doorZ)
+  const { roads: roadEdges, bridges: bridgeEdges } = connections(islands, map.imports)
+  const roads = new Map<string, { a: string; b: string; mat: THREE.MeshLambertMaterial }>()
+  for (const e of roadEdges) {
+    const key = [e.source_id, e.target_id].sort().join('\n')
+    if (roads.has(key)) continue
+    const pa = placed.get(e.source_id)!, pb = placed.get(e.target_id)!, isl = islandAt.get(pa.island)!
+    const from = door(pa), to = door(pb), len = from.distanceTo(to)
+    if (len < 0.01) continue
+    const roadMat = own(C.light)  // pale stone: sand would read as thread orange at golden hour
+    const strip = box(0.4, 0.04, len, roadMat, (from.x + to.x) / 2 - isl.x, 0.02, (from.z + to.z) / 2 - isl.z)
+    strip.rotation.y = Math.atan2(to.x - from.x, to.z - from.z)
+    lands.get(pa.island)!.decor.add(strip)
+    roads.set(key, { a: e.source_id, b: e.target_id, mat: roadMat })
   }
-  const paths = map.imports.flatMap((e, k) => {
-    const a = placed.get(e.source_id), b = placed.get(e.target_id)
-    if (!a || !b) return []
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(floorPath(a, b, 0.03 + (k % 50) * 0.002)),
-                                new THREE.LineBasicMaterial({ color: C.sky }))
-    world.add(line)
-    return [{ ...e, line }]
+  // shortcut: a bridge runs straight between its islands, even over a third one; route around them if it gets busy.
+  const bridges = bridgeEdges.map((e) => {
+    const A = islandAt.get(e.a)!, B = islandAt.get(e.b)!
+    const dir = new THREE.Vector2(B.x - A.x, B.z - A.z).normalize()
+    const ends: [[number, number], [number, number]] = [[A.x + dir.x * (A.r - 0.4), A.z + dir.y * (A.r - 0.4)], [B.x - dir.x * (B.r - 0.4), B.z - dir.y * (B.r - 0.4)]]
+    const built = buildBridge(ends[0], ends[1], e.kind)
+    world.add(built.group)
+    return { ...e, ends, deck: built.deck, plain: built.deck.color.clone() }
   })
+  const bridgeOf = (a: string, b: string) => bridges.find((br) => (br.a === a && br.b === b) || (br.a === b && br.b === a))
+  // The way from one keep's door to another's: straight across a plaza, or over the bridge between their islands.
+  const floorPath = (a: Placed, b: Placed, y: number) => {
+    const from = door(a, y), to = door(b, y)
+    const br = a.island === b.island ? undefined : bridgeOf(a.island, b.island)
+    if (!br) return [from, from.clone().lerp(to, 0.5), to]
+    const [e0, e1] = br.a === a.island ? br.ends : [br.ends[1], br.ends[0]]
+    const deck = Array.from({ length: 9 }, (_, i) => {
+      const t = i / 8
+      return new THREE.Vector3(e0[0] + (e1[0] - e0[0]) * t, y + sagAt(br.kind, br.a === a.island ? t : 1 - t), e0[1] + (e1[1] - e0[1]) * t)
+    })
+    return [from, ...deck, to]
+  }
 
   const guide = buildAriadne({ ballR: 0.13 })
   guide.group.scale.setScalar(0.7)
@@ -272,7 +300,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   setMood('golden')
 
   // What glows in this mode: lit floors (file id -> floor indexes) in the mood's window colour, rings around keeps
-  // (file id -> colour), and import paths between two `linked` files in `pathColor`.
+  // (file id -> colour), and the roads between two `linked` files (bridges between their islands) in `pathColor`.
   const ringGroup = new THREE.Group()
   world.add(ringGroup)
   function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky }: {
@@ -295,7 +323,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       ring.rotation.x = Math.PI / 2
       ringGroup.add(ring)
     }
-    for (const e of paths) e.line.material.color.set(linked.has(e.source_id) && linked.has(e.target_id) ? pathColor : C.sky)
+    for (const r of roads.values()) r.mat.color.set(linked.has(r.a) && linked.has(r.b) ? pathColor : C.light)
+    const litIslands = new Set([...linked].map((id) => placed.get(id)?.island))
+    for (const br of bridges) br.deck.color.copy(litIslands.has(br.a) && litIslands.has(br.b) ? new THREE.Color(pathColor) : br.plain)
   }
 
   let pulsing: THREE.Group | null = null
