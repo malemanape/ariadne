@@ -41,7 +41,7 @@ def test_refs_skip_fenced_code_and_keep_links_images_and_mentions():
 
 
 def test_frontmatter_is_not_a_heading():
-    assert parse_file("SKILL.md", DOC)[1].name == "Install"
+    assert next(n.name for n in parse_file("SKILL.md", DOC) if n.kind == "section") == "Install"
 
 
 def test_refs_become_edges_to_repo_files_and_symbols():
@@ -56,3 +56,23 @@ def test_refs_become_edges_to_repo_files_and_symbols():
     assert ("file:docs/README.md", "section:Install", "contains") in edges
     assert not any(k == "embeds" for *_, k in edges)  # img/logo.png isn't a repo text file
     assert not any("pip install" in t for _, t, _ in edges)
+
+
+SKILL = "---\nname: pdf\ndescription: >\n  Read and fill\n  PDF forms.\nlicense: MIT\n---\n# Usage\nRun `scripts/fill.py`.\n"
+
+
+def test_skill_frontmatter_becomes_a_skill_node_with_its_description():
+    file_node, skill, section = parse_file("skills/pdf/SKILL.md", SKILL)
+    assert (skill.kind, skill.name, skill.start_line, skill.end_line) == ("skill", "pdf", 1, 7)
+    assert skill.summary == "Read and fill PDF forms."
+    assert section.name == "Usage" and file_node.summary is None
+    assert [n.kind for n in parse_file("docs/SKILLS.md", SKILL)] == ["file", "section"]  # only SKILL.md
+
+
+def test_a_skill_uses_every_file_in_its_folder():
+    files = {"skills/pdf/SKILL.md": SKILL, "skills/pdf/scripts/fill.py": "def fill(): ...\n", "skills/other/x.md": "# X\n"}
+    nodes = [n for path, src in files.items() for n in parse_file(path, src)]
+    edges = indexer.build_edges(nodes, [f"{n.kind}:{n.name}" for n in nodes])
+    uses = sorted(t for s, t, k in edges if k == "uses")
+    assert uses == ["file:skills/pdf/SKILL.md", "file:skills/pdf/scripts/fill.py"]
+    assert ("section:Usage", "file:skills/pdf/scripts/fill.py", "mentions") in edges
