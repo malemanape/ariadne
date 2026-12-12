@@ -67,9 +67,10 @@ function hopsByNode(nodes: GraphNode[], impact: Impact) {
   return hops
 }
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact, onClearImpact, threeD = false }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact, onClearImpact, threeD = false, pixel }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   threeD?: boolean  // the 3D city instead of the 2D graph (toggled in the top bar; thread and step carry over)
+  pixel?: number  // the 3D pixel size, 1–4 (top bar)
   selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
   impact?: Impact | null  // a blast radius to show instead of the thread
@@ -235,7 +236,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   if (threeD) {
     return (
       <div className="relative h-full">
-        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heatOn && heat ? heat : null} onSelect={onSelect} />
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heatOn && heat ? heat : null} onSelect={onSelect} pixel={pixel} />
         <div className="absolute left-2 top-2 flex flex-wrap items-center gap-2">{tools}</div>
       </div>
     )
