@@ -141,7 +141,8 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
   Stage B uses the renders in `docs/design/screens/` as static backdrops; the live scenes (Daedalus building) come with 7.1 and 7.7. "Explore the city so far" waits for partial graphs during indexing.
 - **7.10 Moving between levels:** archipelago, then an island (the camera glides to its plaza), then inside a building (the walls open), with "Back" at every level and the 2D graph one click away.
 - **7.11 Modes across islands:** the thread crosses bridges (the bridge glows while Ariadne is on it), blast rings spread over bridges into other folders, hotspots light whole islands at night.
-- **7.12 Hover and click:** a hover card (name, one-line summary, line count, "Open code"); clicking opens a code panel beside the scene with the cited lines highlighted; folder names as banners on the islands.
+- ✅ **7.12 Hover and click:** a hover card (name, one-line summary, line count, "Open code"); clicking opens a code panel beside the scene with the cited lines highlighted; folder names as banners on the islands.
+  Stage B: the hover card and code panel are in the 2D graph; the 3D card and the island banners come with the Phase 7 scene (7.1, 7.3).
 - **7.13 Small interior details:** beads showing which way a call goes, scrolls for docstrings, brass plaques for decorators, a workbench for `__init__`.
 - **7.14 List view:** the same structure as a plain list (folders, files, classes, functions, with calls and inheritance written out) for screen readers, reduced motion, or a quick read.
 
