@@ -47,6 +47,11 @@ TREE = [
     blob("pkg/tests/helpers.py"),
     blob("pkg/test_core.py"),
     blob("pkg/testing.py"),  # only "test_" files are skipped; kept
+    blob("docs/guide.md"),
+    blob("logo.png"),  # not text
+    blob("package-lock.json"),  # generated
+    blob("web/app.min.js"),  # generated
+    blob("Dockerfile"),
 ]
 
 
@@ -76,26 +81,29 @@ def fake_github(monkeypatch):
     return seen
 
 
-def test_list_python_files_filters(fake_github):
-    assert github.list_python_files("octo", "hello", "dev") == [
+def test_list_files_filters_and_puts_python_first(fake_github):
+    assert github.list_files("octo", "hello", "dev") == [
         "pkg/__init__.py",
         "pkg/core.py",
         "pkg/testing.py",
         "setup.py",
         "venv_tools.py",
+        "Dockerfile",
+        "README.md",
+        "docs/guide.md",
     ]
 
 
 def test_cap(fake_github, monkeypatch):
     monkeypatch.setattr(github, "MAX_FILES", 2)
-    assert github.list_python_files("octo", "hello", "dev") == ["pkg/__init__.py", "pkg/core.py"]
+    assert github.list_files("octo", "hello", "dev") == ["pkg/__init__.py", "pkg/core.py"]
 
 
 def test_fetch_repo(fake_github):
     branch, files = github.fetch_repo("https://github.com/octo/hello")
     assert branch == "dev"
     assert files["pkg/core.py"] == "# /octo/hello/dev/pkg/core.py"
-    assert len(files) == 5
+    assert len(files) == 8
 
 
 def test_token_sent_when_set(fake_github, monkeypatch):

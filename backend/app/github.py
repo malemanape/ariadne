@@ -6,6 +6,7 @@ from urllib.parse import quote
 import httpx
 
 from app.config import settings
+from app.languages import language_of
 
 API = "https://api.github.com"
 RAW = "https://raw.githubusercontent.com"
@@ -47,18 +48,19 @@ def get_default_branch(owner: str, repo: str) -> str:
     return _get(f"{API}/repos/{owner}/{repo}").json()["default_branch"]
 
 
-def list_python_files(owner: str, repo: str, branch: str) -> list[str]:
-    """Paths of indexable .py files, sorted, filtered and capped."""
+def list_files(owner: str, repo: str, branch: str) -> list[str]:
+    """Paths of indexable text files (languages.py), filtered and capped; Python first, so code wins the cap."""
     # shortcut: if GitHub truncates the tree (very large repos) we index what came back; fine under the 300-file cap.
     tree = _get(f"{API}/repos/{owner}/{repo}/git/trees/{quote(branch, safe='')}?recursive=1").json()["tree"]
     paths = sorted(
-        item["path"]
+        (item["path"]
         for item in tree
         if item["type"] == "blob"
-        and item["path"].endswith(".py")
+        and language_of(item["path"])
         and item.get("size", 0) <= MAX_FILE_BYTES
         and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
-        and not item["path"].rpartition("/")[2].startswith("test_")
+        and not item["path"].rpartition("/")[2].startswith("test_")),
+        key=lambda p: (language_of(p) != "python", p),
     )
     return paths[:MAX_FILES]
 
@@ -69,10 +71,10 @@ def download_file(owner: str, repo: str, branch: str, path: str) -> str:
 
 
 def fetch_repo(url: str) -> tuple[str, dict[str, str]]:
-    """URL -> (default branch, {path: source}) for every indexable .py file."""
+    """URL -> (default branch, {path: source}) for every indexable text file."""
     owner, repo = parse_repo_url(url)
     branch = get_default_branch(owner, repo)
-    paths = list_python_files(owner, repo, branch)
+    paths = list_files(owner, repo, branch)
     with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:  # httpx.Client is safe to share across threads
         sources = pool.map(lambda p: download_file(owner, repo, branch, p), paths)
     return branch, dict(zip(paths, sources))
