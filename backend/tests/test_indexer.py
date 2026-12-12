@@ -44,6 +44,14 @@ def test_index_repo_failure_sets_failed(monkeypatch):
     assert inserted == []
 
 
+def test_index_repo_without_python_files_fails(monkeypatch):
+    statuses, inserted, _ = fake(monkeypatch, lambda url: ("main", {}))
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1][0] == "failed"
+    assert "No Python files" in statuses[-1][1]
+    assert inserted == []
+
+
 def test_build_edges_resolves_calls():
     files = {
         "pkg/util.py": "def helper():\n    pass\n",
