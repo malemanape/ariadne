@@ -3,9 +3,16 @@
 import { api } from './api'
 import { createCity, type RepoMap } from './three/scene'
 import { marks } from './three/marks'
+import { createStage, type StageKind } from './three/stage'
 import type { Impact } from './Graph'
 
 const q = new URLSearchParams(location.search)
+// ?stage=start|indexing|problem (&built=0..1): a first screen's scene instead of a city.
+const stage = q.get('stage') as StageKind | null
+if (stage) {
+  createStage(document.getElementById('city')!, stage, { reduced: q.get('reduced') !== '0' }).setBuilt(Number(q.get('built') ?? 0))
+  await new Promise(() => {})
+}
 // ?paths=a.py:3,docs/x.md,... builds a made-up map instead (path:floors), to see any shape without indexing.
 const fake = (q.get('paths') ?? '').split(',').filter(Boolean).map((p) => p.split(':'))
 const map: RepoMap = fake.length

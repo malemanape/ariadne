@@ -110,33 +110,6 @@ export function tree(x: number, z: number, s = 1) {
   return g
 }
 
-export type Ariadne = { group: THREE.Group; ball: THREE.Mesh }
-
-// Ariadne: a bell-shaped dress, a red-thread belt, a yarn ball in hand.
-export function ariadne({ ballR = 0.22 } = {}): Ariadne {
-  const g = new THREE.Group()
-  const dress = [[0, 0], [0.55, 0], [0.52, 0.25], [0.38, 0.8], [0.24, 1.15], [0, 1.2]].map(([x, y]) => new THREE.Vector2(x, y))
-  g.add(mesh(new THREE.LatheGeometry(dress, 20), mat(C.ink)))
-  const belt = mesh(new THREE.TorusGeometry(0.25, 0.06, 6, 20), mat(C.thread), 0, 1.02, 0)
-  belt.rotation.x = Math.PI / 2
-  g.add(belt)
-  g.add(mesh(new THREE.CapsuleGeometry(0.2, 0.3, 4, 12), mat(C.ink), 0, 1.35, 0))
-  for (const side of [-1, 1]) {
-    const arm = mesh(new THREE.CapsuleGeometry(0.075, 0.45, 4, 8), mat(C.skin), side * 0.3, 1.32, 0.08)
-    arm.rotation.set(side < 0 ? -0.9 : 0.1, 0, side * 0.25)
-    g.add(arm)
-  }
-  g.add(mesh(new THREE.SphereGeometry(0.28, 16, 12), mat(C.skin), 0, 1.86, 0))
-  const hair = mesh(new THREE.SphereGeometry(0.31, 16, 12), mat(C.plum), 0, 1.93, -0.06)
-  hair.scale.set(1, 0.95, 1)
-  g.add(hair)
-  g.add(mesh(new THREE.SphereGeometry(0.16, 12, 8), mat(C.plum), 0, 2.08, -0.3))  // bun
-  for (const side of [-1, 1]) g.add(box(0.06, 0.08, 0.04, mat(C.bg), side * 0.1, 1.88, 0.27))
-  const ball = mesh(new THREE.SphereGeometry(ballR, 14, 10), mat(C.thread), -0.32, 1.12, 0.42)
-  g.add(ball)
-  return { group: g, ball }
-}
-
 // A text label that stays facing the camera (a canvas sprite, nearest filtering so it pixelates with the scene).
 export function plaque(text: string, { size = 28, unit = 56, bg = C.navy as string, fg = C.ink as string } = {}) {
   const c = document.createElement('canvas')
