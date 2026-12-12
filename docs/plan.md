@@ -112,8 +112,9 @@ Today only `.py` files are fetched, so a docs-only or skills repo indexes nothin
 - ✅ **6.2 One spec per language:** refactor `parser.py` so each language is a spec (definitions, calls, imports, resolver). No behaviour change.
   **Done when:** all Python tests pass unchanged.
   Specs live in `backend/app/lang/` (`base.py`: `Node`, `LanguageSpec`; `python.py`; `__init__.py`: `spec_for`).
-- **6.3 Markdown:** headings become `section` nodes (top level = floors, nested = rooms); `[text](x.md)` links become `links` edges, images `embeds`, backtick mentions of known paths or symbols `mentions`. Chunk by section.
+- ✅ **6.3 Markdown:** headings become `section` nodes (top level = floors, nested = rooms); `[text](x.md)` links become `links` edges, images `embeds`, backtick mentions of known paths or symbols `mentions`. Chunk by section.
   **Done when:** a docs repo shows sections and link edges, and answers cite sections.
+  Needs `migrations/006_markdown.sql`. A line scanner (ATX + setext headings, frontmatter and fences skipped); reference-style links and HTML tags are missed.
 - **6.4 Skills:** `SKILL.md` frontmatter becomes a `skill` node (name, description); files in its folder get `uses` edges.
   **Done when:** a skills repo shows one compound per skill with its description on hover.
 - **6.5 Many languages at once:** classes and functions for every grammar that ships a tags query (tree-sitter-language-pack).
