@@ -134,6 +134,8 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 - **7.7 Characters:** Ariadne (shrinking yarn ball, lantern, reactions), the Minotaur (blast origin, double axe), Daedalus (builds the city while indexing), critters (birds, fireflies).
 - **7.8 Motion:** flow beads along the thread (caller to callee), arrival pulse, blast ring wave, hotspots that breathe; reduced motion turns all of it into steady highlights.
 
+- ✅ **B.1 Shared look (Stage B, before 7.9):** the spec palette and its four fonts, panel / button / field / label styles, applied to every existing view; a top bar with the wordmark and repo chip (the 2D/3D toggle moves there in 7.16).
+  **Done when:** no grey or oklch colours are left, every text/background pair the UI uses passes 4.5:1 (`theme.test.ts`), and index → ask → play the thread → tour → blast radius still works.
 - **7.9 First screens:** start (paste a link; Daedalus waits on an empty island; example repos), indexing (Daedalus raises the city: keeps rise in scaffolding as files are parsed; steps fetch, parse, embed, link with a file count), problems (not found, private, too big, nothing readable), each with one clear sentence and a way forward.
   **Done when:** a new user can go from an empty page to the archipelago without reading any docs.
 - **7.10 Moving between levels:** archipelago, then an island (the camera glides to its plaza), then inside a building (the walls open), with "Back" at every level and the 2D graph one click away.
