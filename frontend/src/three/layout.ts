@@ -130,6 +130,22 @@ export function seedOf(path: string) {
 
 export type Bridge = { a: string; b: string; count: number; kind: 'rope' | 'wood' | 'stone' }
 
+// The bridges from one island to another, fewest first (breadth-first), each with the island you step on from.
+// Empty when no chain of bridges joins them.
+export function route<B extends { a: string; b: string }>(from: string, to: string, bridges: B[]): { bridge: B; from: string }[] {
+  const came = new Map<string, { bridge: B; from: string } | null>([[from, null]])
+  for (const at of came.keys()) {  // a Map keeps visiting keys added while it loops
+    if (at === to) break
+    for (const bridge of bridges) {
+      const next = bridge.a === at ? bridge.b : bridge.b === at ? bridge.a : null
+      if (next !== null && !came.has(next)) came.set(next, { bridge, from: at })
+    }
+  }
+  const legs: { bridge: B; from: string }[] = []
+  for (let leg = came.get(to); leg; leg = came.get(leg.from)) legs.unshift(leg)
+  return legs
+}
+
 // Imports within an island are roads; imports across islands are one bridge per island pair, sturdier with more
 // imports: rope (1), wood (2 to 9), stone (10 or more).
 export function connections(islands: Island[], imports: { source_id: string; target_id: string }[]) {
