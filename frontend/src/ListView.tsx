@@ -34,8 +34,10 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
       for (const e of edges) if (names.has(e.target_id)) out.set(e.source_id, [...(out.get(e.source_id) ?? []), e.target_id])
       return out
     }
+    const serves = new Map<string, string>()  // handler function -> its routes
+    for (const r of map.routes) if (r.handler) serves.set(r.handler, serves.has(r.handler) ? `${serves.get(r.handler)}, ${r.name}` : r.name)
     return {
-      names, folders: [...folders].sort(([a], [b]) => a.localeCompare(b)),
+      names, serves, folders: [...folders].sort(([a], [b]) => a.localeCompare(b)),
       calls: targets(map.calls), inherits: targets(map.inherits), imports: targets(map.imports), links: targets(map.links),
     }
   }, [map])
@@ -96,7 +98,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
                           {s.functions.length > 0 && (
                             <ul className={s.class ? 'ml-4 space-y-1' : 'space-y-1'}>
                               {s.functions.map((fn) => (
-                                <li key={fn.id}>{item(fn.id, code ? `${fn.name}()` : fn.name)}{refs('calls', read.calls.get(fn.id), f.path)}{refs('links to', read.links.get(fn.id), f.path)}</li>
+                                <li key={fn.id}>{item(fn.id, code ? `${fn.name}()` : fn.name)}{read.serves.has(fn.id) && <span className="text-light"> serves <span className="font-mono">{read.serves.get(fn.id)}</span></span>}{refs('calls', read.calls.get(fn.id), f.path)}{refs('links to', read.links.get(fn.id), f.path)}</li>
                               ))}
                             </ul>
                           )}

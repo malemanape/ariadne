@@ -5,7 +5,7 @@ import type { CityOptions, RepoMap } from './three/scene'
 
 const MAP: RepoMap = {
   files: [{ id: 'a', path: 'app/a.py', lines: 9, sections: [{ class: null, functions: [{ id: 'f', name: 'f' }] }] }, { id: 'b', path: 'docs/b.md', lines: 2, sections: [] }],
-  code: [], documented: [], decorated: [], imports: [], calls: [], inherits: [], links: [], embeds: [],
+  code: [], documented: [], decorated: [], routes: [], imports: [], calls: [], inherits: [], links: [], embeds: [],
 }
 let opts: CityOptions
 const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), pulse: vi.fn(), setPixel: vi.fn(), dispose: vi.fn() }

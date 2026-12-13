@@ -364,3 +364,11 @@ export function spire(g: THREE.Group, y: number) {
   g.add(mesh(new THREE.ConeGeometry(0.35, 2.2, 8), mat(C.impact), 0, y + 1.1, 0))
   g.add(mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact), 0, y + 2.3, 0))
 }
+
+// A web route's gate on an island's rim: two pillars, a lintel and a banner in its method's colour. It faces out.
+export function gate(color: string) {
+  const g = new THREE.Group()
+  for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.22, 0.26, 2.4, 10), mat(C.light), s * 0.9, 1.2, 0))
+  g.add(box(2.4, 0.35, 0.5, mat(C.light), 0, 2.5, 0), box(1.3, 0.9, 0.06, mat(color, color), 0, 1.85, 0.3), box(1.3, 0.1, 0.08, mat(C.impact), 0, 2.32, 0.31))
+  return g
+}

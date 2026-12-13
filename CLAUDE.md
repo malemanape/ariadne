@@ -21,6 +21,7 @@ Deployment (Phase 4) is postponed: Ariadne runs locally only. The work ahead run
 - **Stage C, every repo gets a city:** Phase 6 in `docs/plan.md` (plain files, markdown, skills, more languages).
 - **Stage D, the archipelago:** the rest of Phase 7 (smooth pixel style, moods, islands, interiors, characters, motion).
 
+All four stages are built (every Phase 6 and 7 step is ✅ in the plan). What is left is under "Later" there, plus deployment.
 Find the next unchecked step with `/next-step`. The UI target for B and D is in `docs/design/` (see Design below).
 
 ## Workflow

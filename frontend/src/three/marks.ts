@@ -1,6 +1,7 @@
 // What the city shows for the current mode, worked out from the map alone (no three.js, so it is testable):
 // the mood, the floors that glow, rings around keeps, the files the thread walks through and the keep that pulses.
 import type { Impact, ThreadStep } from '../Graph'
+import type { Island } from './layout'
 import { moodFor, type Mood } from './mood'
 import { C } from './palette'
 import type { RepoMap } from './scene'
@@ -29,6 +30,12 @@ export function flows(map: RepoMap) {
     ...map.imports.map((e) => `${e.source_id}\n${e.target_id}`),
     ...map.calls.map((e) => `${fileOf.get(e.source_id)}\n${fileOf.get(e.target_id)}`),
   ])
+}
+
+// The routes whose gates stand on an island: those handled in its files.
+export const routesOn = (map: RepoMap, isl: Island) => {
+  const paths = new Set([...isl.files, ...isl.districts.flatMap((d) => d.files)].map((f) => f.path))
+  return map.routes.filter((r) => paths.has(r.path))
 }
 
 export function marks(map: RepoMap, { thread, step, impact, heat }: {

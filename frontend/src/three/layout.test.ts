@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildingOf, connections, layout, route, SLOT, squareKeeps } from './layout'
+import { buildingOf, connections, gateAngles, layout, route, SLOT, squareKeeps } from './layout'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
 const byPath = (paths: string[]) => new Map(layout(refs(paths)).map((i) => [i.path, i]))
@@ -65,6 +65,19 @@ describe('route', () => {
     expect(route('a', 'c', [ab, bc])).toEqual([{ bridge: ab, from: 'a' }, { bridge: bc, from: 'b' }])
     expect(route('a', 'd', [ab, bc, cd, ad])).toEqual([{ bridge: ad, from: 'a' }])
     expect([route('a', 'x', [ab]), route('a', 'a', [ab])]).toEqual([[], []])
+  })
+})
+
+describe('gateAngles', () => {
+  it('keeps gates apart, close to the side they want, in the order given', () => {
+    expect(gateAngles([2, 0], 10)).toEqual([2, 0])
+    const [a, b, c] = gateAngles([1, 1, 1], 10)
+    expect([a, b, c]).toEqual([expect.closeTo(0.72), expect.closeTo(1), expect.closeTo(1.28)])
+  })
+
+  it('spreads them evenly when the rim is full', () => {
+    const all = gateAngles(Array(8).fill(0), 3)
+    expect(all.map((a) => a - all[0])).toEqual(all.map((_, i) => expect.closeTo((i * Math.PI) / 4)))
   })
 })
 
