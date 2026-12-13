@@ -2,29 +2,31 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, box, bridge as buildBridge, gate as buildGate, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, mat, mesh, plaque, rng, walls, type Keep, type Section } from './builders'
+import { around, FRONT, box, bridge as buildBridge, gate as buildGate, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
-import { keepInterior, libraryInterior, type Interior } from './interiors'
+import { fade, type Fade } from './fade'
+import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
+import { createLabels, type Label } from './labels'
 import { buildingOf, connections, GATE, gateAngles, layout, route, seedOf, squareKeeps, type Building, type Spot } from './layout'
 import { flows } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPixelRenderer } from './pixel'
-import { roomOf } from './room'
+import { MAX_FLOORS, roomOf } from './room'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
 type Edge = { source_id: string; target_id: string }
-// Ids: doc sections that hold a `code` block; functions and classes that are `documented` (a docstring) or `decorated`.
+// Ids: doc sections that hold a `code` block; functions and classes that are `documented` (a docstring), `decorated`, or typing `overloads`.
 export type Route = { id: string; name: string; path: string; handler: string | null }  // name: "GET /items/{id}"
-export type RepoMap = { files: MapFile[]; routes: Route[]; code: string[]; documented: string[]; decorated: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
-type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string }
+export type RepoMap = { files: MapFile[]; routes: Route[]; code: string[]; documented: string[]; decorated: string[]; overloads: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
+type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string; reach: number }  // reach: from its middle to its doorstep
 
-export const MAX_FLOORS = 7
 const HAS_FLOORS = new Set<Building>(['keep', 'library', 'skill'])
 const LOD_SEEN = 130  // world units top to bottom beyond which islands drop their buildings
-const LABEL_SEEN = 45  // labels are drawn for this view height and grow past it
+const GUIDE_PX = 76, GUIDE_H = 2.3  // Ariadne is at least this tall on screen, whatever the zoom; her height in units
+const FADE_S = 0.4  // walls, then the camera: never both at once
+const DIM = { above: 0.06, below: 0.12 }  // the other floors, while one is in focus
 const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
-const ROOM_VIEW = new THREE.Vector3(30, 8, 30)  // near eye level, so an opened keep's floors don't hide each other
 
 const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
@@ -34,12 +36,13 @@ function entryIds(files: MapFile[]) {
   return new Set((named.length ? named : inits.slice(0, 1)).map((f) => f.id))
 }
 
-// Where you are: the whole archipelago (both null), over one island, or inside one of its buildings.
-export type Place = { island: string | null; file: string | null }
+// Where you are: the whole archipelago (all null), over one island, inside one of its buildings, or at one floor of it.
+export type Place = { island: string | null; file: string | null; floor: number | null }
+// The step the thread is at, for the plaque on its keep.
+export type Step = { file: string; node: string; small: string; name: string }
 
 export type CityOptions = {
   reduced: boolean
-  pixel: number  // screen pixels per rendered pixel, 1–4
   onPick: (id: string) => void  // a keep (file id) or, inside a file, a desk (function id)
   onHover: (label: string | null, x: number, y: number) => void
   onPlace?: (place: Place) => void  // moved to another level
@@ -48,6 +51,9 @@ export type CityOptions = {
 export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptions) {
   const px = createPixelRenderer(container)
   const el = px.renderer.domElement
+  el.setAttribute('role', 'img')
+  el.setAttribute('aria-label', '3D view of the repo: each file is a building, each folder an island')
+  const labels = createLabels(container)
 
   const scene = new THREE.Scene()
   // Light: soft sky fill, a low sun from the front left, a cool rim from behind; colours from the mood.
@@ -82,8 +88,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const placed = new Map<string, Placed>()
   const entries = entryIds(map.files)
   const fileById = new Map(map.files.map((f) => [f.id, f]))
-  const islands = layout(map.files)
-  const lod: { decor: THREE.Object3D; label: THREE.Sprite; size: THREE.Vector3 }[] = []
+  const widths = new Map(map.files.map((f) => [f.id, buildingOf(f.path) === 'keep' ? keepRadius(f.sections) : KEEP_R]))
+  const islands = layout(map.files.map((f) => ({ id: f.id, path: f.path, r: widths.get(f.id)! + 0.7 })))
+  const lod: THREE.Object3D[] = []
   const islandAt = new Map(islands.map((i) => [i.path, i]))
   const lands = new Map<string, ReturnType<typeof buildIsland>>()
   for (const isl of islands) {
@@ -99,7 +106,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const kind = buildingOf(file.path)
       const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length))
       const entry = spot.id === isl.frontDoor || entries.has(file.id)
-      const keep = kind === 'keep' ? buildKeep({ floors, entry, square })
+      const keep = kind === 'keep' ? buildKeep({ floors, entry, square, r: widths.get(file.id) })
         : kind === 'library' || kind === 'skill' ? buildLibrary({ floors, banner: kind === 'skill' ? C.lime : null })
         : { workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind]()
       if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
@@ -107,7 +114,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       keep.group.position.set(x, 0, z)
       keep.group.userData.fileId = file.id
       land.decor.add(keep.group)
-      placed.set(file.id, { file, keep, kind, x: isl.x + x, z: isl.z + z, island: isl.path })
+      placed.set(file.id, { file, keep, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: widths.get(file.id)! + 0.65 })
       top = Math.max(top, keep.height)
     }
     for (const s of isl.files) put(s, s.x, s.z)
@@ -118,19 +125,17 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       w.position.set(d.x, 0, d.z)
       land.decor.add(w)
       for (const s of d.files) put(s, d.x + s.x, d.z + s.z)
-      const sign = plaque(`${d.name} (district)`, { size: 24, unit: 44 })
-      sign.position.set(d.x, 2.6, d.z)
-      land.decor.add(sign)
+      labels.add('district', `${d.name} (district)`, { at: new THREE.Vector3(d.x, 2.6, d.z), parent: land.group, show: () => !inside && here.island === isl.path })
     }
-    const label = plaque(isl.name, { size: 28, unit: 40 })
-    label.position.set(0, top + 1.6, 0)
-    land.group.add(label)
-    lod.push({ decor: land.decor, label, size: label.scale.clone() })
+    labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside })
+    lod.push(land.decor)
   }
 
   // ---- Imports: roads on the plaza within an island, one bridge per pair of islands ------------------
-  const [doorX, doorZ] = around(1.5, FRONT)
-  const door = (p: Placed, y = 0.03) => new THREE.Vector3(p.x + doorX, y, p.z + doorZ)
+  const door = (p: Placed, y = 0.03) => {
+    const [x, z] = around(p.reach, FRONT)
+    return new THREE.Vector3(p.x + x, y, p.z + z)
+  }
   const { roads: roadEdges, bridges: bridgeEdges } = connections(islands, map.imports)
   const roads = new Map<string, { a: string; b: string; mat: THREE.MeshLambertMaterial }>()
   for (const e of roadEdges) {
@@ -157,9 +162,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // Signposts at an island's bridges, naming where each leads; they stand only while you're over that island.
   const signs = new Map(islands.map((i) => [i.path, new THREE.Group()]))
   for (const br of bridges) for (const [from, to, end] of [[br.a, br.b, br.ends[0]], [br.b, br.a, br.ends[1]]] as const) {
-    const s = plaque(`→ ${islandAt.get(to)!.name}`, { size: 24, unit: 60, bg: C.sand, fg: C.bg })
-    s.position.set(end[0], 1.5, end[1])
-    signs.get(from)!.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 6), mat(C.brown), end[0], 0.6, end[1]), s)
+    labels.add('sign', `→ ${islandAt.get(to)!.name}`, { at: new THREE.Vector3(end[0], 1.2, end[1]), parent: landscape, show: () => !inside && here.island === from })
+    signs.get(from)!.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 6), mat(C.brown), end[0], 0.6, end[1]))
   }
   // ---- Routes: gates on the rim, each with a sand road to its handler's keep; requests come in from outside ----
   const fileAt = new Map(map.files.map((f) => [f.path, f.id]))
@@ -187,10 +191,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       m.visible = false
       requests.push({ m, from: new THREE.Vector3(ox, 2.5, oz), gate: new THREE.Vector3(x, 0.6, z), to: to.setY(0.3), phase: i * 1.7 })
       decor.add(g, road, m)
-      const label = plaque(r.name, { size: 24, unit: 40, bg: methodColor(r.name) })
-      const [lx, lz] = around(rim, angles[i])
-      label.position.set(isl.x + lx, 3.6 * size, isl.z + lz)
-      signs.get(path)!.add(label)
+      labels.add('gate', r.name, { at: new THREE.Vector3(isl.x + x, 2.9 * size, isl.z + z), parent: landscape, color: methodColor(r.name), show: () => !inside && here.island === path })
     })
   }
   // A light flies in from outside the city, through the gate and up the road to the handler.
@@ -233,7 +234,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   guide.group.scale.setScalar(0.7)
   world.add(guide.group)
   const start = placed.get(islands[0]?.frontDoor ?? '') ?? placed.values().next().value  // by the first island's front door
-  if (start) guide.group.position.set(start.x + doorX, 0, start.z + doorZ)
+  if (start) guide.group.position.copy(door(start, 0))
 
   // The Minotaur waits out of sight until there is a blast; he stands left of the origin's door, Ariadne keeps away.
   const bull = minotaur()
@@ -277,19 +278,23 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   moveCritters(0)
 
   // The sun stays low at the front left, far enough out to light (and shadow) the whole city.
-  const reach = Math.max(14, span * 0.75)
-  sun.position.set(-8, 14, 22).multiplyScalar(reach / 14)
-  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 5 })
-  sun.shadow.camera.updateProjectionMatrix()
+  const aimSun = (at: THREE.Vector3, reach: number) => {
+    sun.target.position.copy(at)
+    sun.position.set(-8, 14, 22).multiplyScalar(reach / 14).add(at)
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: reach * 0.05, far: reach * 5 })
+    sun.shadow.camera.updateProjectionMatrix()
+  }
+  const wholeSun = () => aimSun(new THREE.Vector3(), Math.max(14, span * 0.75))
+  wholeSun()
 
   // ---- Size: draw small, scale up crisp -----------------------------------------------------------
-  let pixel = opts.pixel
+  const tallView = Math.max(8, span * 0.45)  // half the view's height, at zoom 1
   function resize() {
     const w = container.clientWidth || 1, h = container.clientHeight || 1
-    px.setPixel(pixel, w, h)
-    const view = Math.max(8, span * 0.45), aspect = w / h
-    controls.maxZoom = Math.max(5, view / 3)  // close enough to fill the view with one room, however big the repo
-    Object.assign(camera, { left: -view * aspect, right: view * aspect, top: view, bottom: -view, near: 0.1, far: Math.max(400, span * 8) })
+    px.resize(w, h)
+    const aspect = w / h
+    controls.maxZoom = tallView / 0.4  // close enough to fill the view with one desk, however big the repo
+    Object.assign(camera, { left: -tallView * aspect, right: tallView * aspect, top: tallView, bottom: -tallView, near: 0.1, far: Math.max(400, span * 8) })
     camera.updateProjectionMatrix()
   }
   const observer = new ResizeObserver(resize)
@@ -299,122 +304,308 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // ---- Picking ------------------------------------------------------------------------------------
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2()
   const landGroups = [...lands.values()].map((l) => l.group)
-  function hit(e: PointerEvent, targets: THREE.Object3D[]) {
+  function hits(e: PointerEvent, targets: THREE.Object3D[]) {
     const r = el.getBoundingClientRect()
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
     ray.setFromCamera(ndc, camera)
-    return ray.intersectObjects(targets, true)[0]?.object ?? null
+    return ray.intersectObjects(targets, true)
   }
   const fnNames = new Map(map.files.flatMap((f) => f.sections.flatMap((s) => s.functions.map((fn) => [fn.id, fn.name]))))
   const handlerOf = (r: Route) => `${r.handler && fnNames.has(r.handler) ? `${fnNames.get(r.handler)}() in ` : ''}${basename(r.path)}`
-  // Signposts and gate labels keep a readable size; ones that would cover another hide until you zoom in or hover.
-  const spot = new THREE.Vector3()
-  function settleSigns(seen: number) {
-    const kept: [number, number, number, number][] = []
-    for (const s of signs.get(here.island ?? '\n')?.children ?? []) {
-      if (!(s instanceof THREE.Sprite)) continue
-      const size = (s.userData.size ??= s.scale.clone()) as THREE.Vector3
-      s.scale.copy(size).multiplyScalar(Math.max(0.6, seen / LABEL_SEEN))
-      s.getWorldPosition(spot).project(camera)
-      const w = (s.scale.x / seen) * (container.clientHeight / container.clientWidth || 1), h = s.scale.y / seen  // half sizes, on a screen from -1 to 1
-      s.visible = !kept.some(([x, y, kw, kh]) => Math.abs(x - spot.x) < w + kw && Math.abs(y - spot.y) < h + kh)
-      if (s.visible) kept.push([spot.x, spot.y, w, h])
-    }
-  }
   // The building or gate under the pointer, or else its island. Zoomed far out the buildings are hidden: islands only.
   function pickAt(e: PointerEvent): { keep?: Placed; gate?: Route; island?: string } {
-    for (let o = inside ? null : hit(e, landGroups); o; o = o.parent) {
+    let o: THREE.Object3D | null = inside ? null : hits(e, landGroups)[0]?.object ?? null
+    for (; o; o = o.parent) {
       if (!far && o.userData.fileId) return { keep: placed.get(o.userData.fileId as string) }
       if (!far && o.userData.route) return { gate: o.userData.route as Route }
       if (o.userData.island !== undefined) return { island: o.userData.island as string }
     }
     return {}
   }
-  const deskAt = (e: PointerEvent) => (inside ? hit(e, inside.desks) : null)
+  // Inside: the desk under the pointer (its lamp and chair may stand just in front of it), or else the floor. With a
+  // floor in focus only that one answers: the faded ones are in front of it but not in the way.
+  function roomAt(e: PointerEvent): { desk?: THREE.Object3D; floor?: number } {
+    if (!inside || inside.leaving) return {}
+    const { floor } = inside
+    const desk = hits(e, inside.desks.filter((d) => floor === null || d.userData.floor === floor))[0]
+    const first = hits(e, floor === null ? inside.floors.map((f) => f.group) : [inside.floors[floor].group])[0]
+    if (desk && (floor !== null || desk.distance - first.distance < 1.2 * inside.scale)) return { desk: desk.object }
+    let o: THREE.Object3D | null = first?.object ?? null
+    for (; o; o = o.parent) if (o.userData.floor !== undefined) return { floor: o.userData.floor as number }
+    return {}
+  }
+  let hovered: string | null = null
+  function hoverDesk(id: string | null) {
+    if (id === hovered) return
+    hovered = id
+    markDesks()
+  }
   const onMove = (e: PointerEvent) => {
-    const desk = deskAt(e)
+    const { desk, floor } = roomAt(e)
+    hoverDesk((desk?.userData.id as string) ?? null)
+    el.style.cursor = desk || floor !== undefined ? 'pointer' : ''
     if (desk) return opts.onHover(desk.userData.label as string, e.clientX, e.clientY)
+    if (inside) return opts.onHover(floor !== undefined && inside.floor === null && inside.floors.length > 1 ? `Look at ${inside.floors[floor].name}` : null, e.clientX, e.clientY)
     const { keep: p, gate, island } = pickAt(e)
+    el.style.cursor = p || gate ? 'pointer' : ''
     if (gate) return opts.onHover(`${gate.name} · goes to ${handlerOf(gate)}`, e.clientX, e.clientY)
     const land = island !== undefined && island !== here.island ? `Fly to ${islandAt.get(island)!.name}` : null
-    opts.onHover(p ? `${p.file.path} · ${p.file.sections.length} floor(s)` : land, e.clientX, e.clientY)
+    opts.onHover(p ? `${p.file.path} · ${p.file.sections.length} floor${p.file.sections.length === 1 ? '' : 's'}` : land, e.clientX, e.clientY)
   }
   let down: [number, number] | null = null
   const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY] }
   const onUp = (e: PointerEvent) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return  // a drag, not a click
-    const desk = deskAt(e)
+    const { desk, floor } = roomAt(e)
     if (desk) return opts.onPick(desk.userData.id as string)
+    if (floor !== undefined && inside!.floor === null) return focus(floor)
+    if (inside) return
     const { keep: p, gate, island } = pickAt(e)
     if (gate) opts.onPick(gate.id)
     else if (p) opts.onPick(p.file.id)
     else if (island !== undefined && island !== here.island) flyTo(island)
   }
-  const onLeave = () => opts.onHover(null, 0, 0)
+  const onLeave = () => { hoverDesk(null); opts.onHover(null, 0, 0) }
   el.addEventListener('pointermove', onMove)
   el.addEventListener('pointerdown', onDown)
   el.addEventListener('pointerup', onUp)
   el.addEventListener('pointerleave', onLeave)
 
   // ---- Levels: the archipelago, one island, inside one building ------------------------------------
-  let here: Place = { island: null, file: null }
+  let here: Place = { island: null, file: null, floor: null }
   function move(place: Place) {
     here = place
     for (const [path, s] of signs) s.visible = path === place.island
     opts.onPlace?.(place)
   }
-  let inside: (Interior & { id: string }) | null = null
-  let opened = -9  // when its front walls started to open
+  type Inside = Interior & {
+    id: string
+    floor: number | null  // the one in focus
+    shell: Fade  // the building's own walls and roof, and what stands in front of it
+    dims: Map<number, Fade>  // floors faded behind the one in focus
+    signs: Label[]; names: Label[]  // the floors' names, and the desks' on the floor in focus
+    leaving: boolean
+  }
+  let inside: Inside | null = null
   let visited: string | null = null  // the function or section the thread is at
+  let selected: string | null = null  // the desk whose code is open
+  let allCalls = false
   const goal = { target: home.clone(), offset: MAP_VIEW.clone(), zoom: 1, moving: false }
   function aim(target: THREE.Vector3, zoom: number, offset: THREE.Vector3) {
     goal.target.copy(target)
     goal.offset.copy(offset)
-    goal.zoom = zoom
+    goal.zoom = Math.min(zoom, controls.maxZoom)
     goal.moving = true
     controls.autoRotate = false
   }
-  // Everything but the opened keep hides while you're inside it.
-  function others(visible: boolean) {
-    for (const o of world.children) if (o !== inside?.group) o.visible = visible
+  const angle = () => camera.position.clone().sub(controls.target)  // keep looking from where you are
+
+  // A fade, and what comes after it. The camera holds still until it's done.
+  let fading: { items: { f: Fade; from: number; to: number }[]; start: number; then: () => void } | null = null
+  function fadeThen(items: [Fade, number][], then: () => void) {
+    controls.autoRotate = controls.enableDamping = goal.moving = false
+    fading = { items: items.map(([f, to]) => ({ f, from: f.opacity, to })), start: clock.getElapsedTime(), then }
+    if (opts.reduced || !items.length) settle()
   }
-  function leaveRoom() {
-    if (!inside) return
-    world.remove(inside.group)
-    inside.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose()
-      if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose() }
+  function moveFade(u: number) {
+    if (!fading) return
+    for (const i of fading.items) i.f.set(u >= 1 ? i.to : i.from + (i.to - i.from) * u)
+    if (u < 1) return
+    const { then } = fading
+    fading = null
+    controls.enableDamping = true
+    then()
+  }
+  const settle = () => moveFade(1)
+
+  // What stands between the camera and a building (and its doorstep): anything nearer that overlaps it on screen.
+  function inFront(p: Placed) {
+    const shape = (o: THREE.Object3D) => {
+      const b = new THREE.Box3().setFromObject(o), v = new THREE.Vector3(), flat = new THREE.Box2()
+      for (let i = 0; i < 8; i++) {
+        v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(camera)
+        flat.expandByPoint(new THREE.Vector2(v.x, v.y))
+      }
+      return { flat, depth: b.getCenter(v).project(camera).z, top: b.max.y }
+    }
+    const own = shape(p.keep.group), step = door(p, 0).add(world.position)
+    for (const y of [0, 2]) for (const side of [-0.8, 0.8]) {
+      const v = new THREE.Vector3(side, 0, 0).applyQuaternion(camera.quaternion).add(step).setY(y).project(camera)
+      own.flat.expandByPoint(new THREE.Vector2(v.x, v.y))
+    }
+    const around = [
+      ...lands.get(p.island)!.decor.children.filter((o) => o !== p.keep.group),
+      ...[...lands].filter(([path]) => path !== p.island).map(([, l]) => l.group),
+      ...bridges.map((b) => b.group),
+    ]
+    return around.filter((o) => {
+      const it = shape(o)
+      return it.top > 0.5 && it.depth < own.depth && it.flat.intersectsBox(own.flat)
     })
-    others(true)
-    inside = null
+  }
+
+  // What's in front of the keep the thread reached turns see-through, so Ariadne is never hidden.
+  let ghosts: Fade | null = null
+  function solid() {
+    ghosts?.set(1)
+    ghosts = null
+  }
+
+  const floorOf = (id: string | null) => inside?.desks.find((d) => d.userData.id === id)?.userData.floor as number | undefined
+  function markDesks() {
+    if (!inside) return
+    const { floor } = inside, active = hovered ?? selected
+    inside.mark(hovered, selected)
+    inside.strings((a, b) => a === active || b === active || (allCalls && (floor === null || floorOf(a) === floor || floorOf(b) === floor)))
+  }
+  // Frame the whole building, or the floor in focus, from the angle you're at.
+  function aimRoom() {
+    if (!inside) return
+    const p = placed.get(inside.id)!, { floor, radius, floorH, height, base } = inside
+    const aspect = (container.clientWidth || 1) / (container.clientHeight || 1)
+    const y = base + (floor === null ? height / 2 : (floor + 0.4) * floorH), tall = floor === null ? height : floorH
+    const half = Math.max(radius * 0.5 + tall * 0.45 + 0.15, (radius * 1.3) / aspect)
+    aim(new THREE.Vector3(p.x, y, p.z).add(world.position), tallView / half, angle())
+  }
+  // How see-through each floor should be, as fades still to run.
+  function dimFor(room: Inside): [Fade, number][] {
+    const groups = [...room.floors.map((f) => f.group), room.between]
+    return groups.flatMap((g, i): [Fade, number][] => {
+      const stairs = i === room.floors.length
+      const to = room.floor === null || i === room.floor ? 1 : stairs ? 0 : i > room.floor ? DIM.above : DIM.below
+      let f = room.dims.get(i)
+      if (!f && to === 1) return []
+      if (!f) room.dims.set(i, f = fade([g]))
+      if (to === 1) room.dims.delete(i)
+      return [[f, to]]
+    })
+  }
+  function nameDesks(room: Inside) {
+    labels.remove(room.names)
+    room.names = room.desks.filter((d) => d.userData.floor === room.floor).map((d) => labels.add('desk', d.userData.name as string, {
+      at: new THREE.Vector3(0, 0.75, 0), parent: d, onClick: () => opts.onPick(d.userData.id as string),
+      show: () => inside === room && !room.leaving && !fading,
+    }))
+    room.signs.forEach((l, i) => l.el.setAttribute('aria-pressed', String(i === room.floor)))
+  }
+  // Look at one floor (the others fade, then the camera moves there), or at all of them (null).
+  function focus(floor: number | null) {
+    settle()
+    if (!inside || inside.floor === floor) return
+    inside.floor = floor
+    hoverDesk(null)
+    nameDesks(inside)
+    markDesks()
+    fadeThen(dimFor(inside), aimRoom)
+    move({ ...here, floor })
+  }
+
+  // The walls come back, then the room goes and `then` runs (the camera moves off).
+  function leaveRoom(then: () => void) {
+    if (!inside) return then()
+    const room = inside
+    if (!room.leaving) {
+      settle()
+      room.leaving = true
+      hoverDesk(null)
+    }
+    fadeThen([[room.shell, 1]], () => {
+      for (const f of room.dims.values()) f.set(1)
+      labels.remove([...room.signs, ...room.names])
+      world.remove(room.group)
+      room.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+      inside = null
+      px.setEdge(1)
+      wholeSun()
+      then()
+    })
   }
   // Glide to an island's plaza, or (null) out to the whole archipelago.
   function flyTo(path: string | null) {
-    leaveRoom()
     const isl = path === null ? null : islandAt.get(path)
-    if (isl) aim(new THREE.Vector3(isl.x, 1.5, isl.z).add(world.position), Math.max(8, span * 0.45) / Math.max(5.5, isl.r * 1.15), MAP_VIEW)
-    else aim(home, 1, MAP_VIEW)
-    move({ island: isl ? path : null, file: null })
+    leaveRoom(() => {
+      solid()
+      if (isl) aim(new THREE.Vector3(isl.x, 1.5, isl.z).add(world.position), tallView / Math.max(5.5, isl.r * 1.15), MAP_VIEW)
+      else aim(home, 1, MAP_VIEW)
+    })
+    move({ island: isl ? path : null, file: null, floor: null })
   }
-  const back = () => flyTo(here.file ? here.island : null)
+  // One level up: from a floor to the building, from the building to its island, from the island to all of them.
+  function back() {
+    if (inside && !inside.leaving && inside.floor !== null && !inside.crowded && inside.floors.length > 1) focus(null)
+    else flyTo(here.file ? here.island : null)
+  }
+  // Step inside: the camera holds still while the walls fade, then moves in at the same angle.
   function enter(id: string) {
     const p = placed.get(id)
-    if (!p || inside?.id === id || !HAS_FLOORS.has(p.kind)) return  // workshops, houses, crates and docks stay shut
-    leaveRoom()
+    if (!p || !HAS_FLOORS.has(p.kind)) return  // workshops, houses, crates and docks stay shut
+    settle()
+    if (inside?.id === id) return
+    if (inside) { leaveRoom(() => {}); settle() }
+    solid()
     const docs = p.kind !== 'keep'
     const room = (docs ? libraryInterior : keepInterior)(p.file.sections, roomOf(p.file, map, docs))
+    // Open towards the camera, wherever it is: a round keep turns, a hall mirrors.
+    const eye = angle(), az = Math.atan2(eye.x, eye.z)
+    if (docs) {
+      const sx = Math.sign(eye.x) || 1, sz = Math.sign(eye.z) || 1
+      room.group.scale.set(sx, 1, sz)
+      if (sx * sz < 0) for (const f of room.floors) { f.sign.x *= -1; f.sign.z *= -1 }  // the other corner is on the left now
+    } else room.group.rotation.y = az - FRONT
+    room.group.position.set(p.x, 0, p.z)
+    const shell = fade([p.keep.group, guide.group, cast, landscape, ...inFront(p)])
+    world.add(room.group)
     room.visit(visited)
     paint(room)
-    room.group.position.set(p.x, 0.3, p.z)
-    world.add(room.group)
-    inside = { id, ...room }
-    others(false)
-    const center = new THREE.Vector3(p.x, 0.3 + room.height / 2, p.z).add(world.position)
-    const view = Math.max(8, span * 0.45)
-    aim(center, view / Math.max(room.radius * 1.6, room.height * 0.75), ROOM_VIEW)
-    opened = opts.reduced ? -9 : clock.getElapsedTime()
-    room.open(opts.reduced ? 1 : 0)
-    move({ island: p.island, file: id })
+    const now: Inside = { ...room, id, floor: null, shell, dims: new Map(), signs: [], names: [], leaving: false }
+    inside = now
+    now.floor = room.crowded || room.floors.length === 1 ? floorOf(visited) ?? 0 : null
+    now.signs = room.floors.map((f, i) => labels.add('floor', f.name, {
+      at: f.sign, parent: room.floors[0].group.parent!, side: 'left', onClick: () => focus(now.floor === i && room.floors.length > 1 ? null : i),
+      show: () => inside === now && !now.leaving && !fading,
+    }))
+    nameDesks(now)
+    markDesks()
+    for (const [f, to] of dimFor(now)) f.set(to)
+    fadeThen([[shell, 0]], () => {
+      px.setEdge(room.scale)
+      aimSun(new THREE.Vector3(p.x, room.height / 2, p.z).add(world.position), Math.max(3, room.radius + room.height))
+      aimRoom()
+    })
+    move({ island: p.island, file: id, floor: now.floor })
+  }
+
+  // ---- Following the thread: the plaque on the keep it reached, and the camera easing there --------
+  let plaque: Label | null = null
+  let stepAt: Step | null = null
+  function follow(step: Step | null, color: string, camera: boolean) {
+    if (plaque) labels.remove([plaque])
+    plaque = null
+    stepAt = step
+    const p = step && placed.get(step.file)
+    if (!step || !p) return
+    plaque = labels.add('plaque', step.name, { at: new THREE.Vector3(), parent: world, small: step.small, color, show: () => (!inside || inside.id === step.file) })
+    if (!camera) return
+    if (inside && !inside.leaving && inside.id === step.file) {
+      const floor = floorOf(step.node)
+      if (inside.floor !== null && floor !== undefined) focus(floor)
+      return
+    }
+    settle()
+    leaveRoom(() => {
+      solid()
+      ghosts = fade(inFront(p))
+      fadeThen([[ghosts, 0.15]], () => aim(new THREE.Vector3(p.x, p.keep.height * 0.45, p.z).add(world.position), tallView / Math.max(5, p.keep.height * 0.95), angle()))
+    })
+    move({ island: p.island, file: null, floor: null })
+  }
+  // Over the keep's roof; inside, over the desk itself (or the room, for a step on the whole file).
+  function placePlaque() {
+    if (!plaque || !stepAt) return
+    const p = placed.get(stepAt.file)!, desk = inside?.desks.find((d) => d.userData.id === stepAt!.node)
+    plaque.parent = desk ?? world
+    if (desk) plaque.at.set(0, 1.2, 0)
+    else plaque.at.set(p.x, inside ? inside.base + inside.height : p.keep.height + 1.1, p.z)
   }
 
   // ---- The thread: yarn between steps, and Ariadne walking to the newest one -----------------------
@@ -470,7 +661,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       walk = null
       host?.scale.set(1, 1, 1)
       host = null
-      guide.group.position.set(last.x + doorX, 0, last.z + doorZ)
+      guide.group.position.copy(door(last, 0))
     }
     shown = steps
   }
@@ -541,7 +732,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const o = placed.get(origin ?? '')
     bull.group.visible = !!o
     if (o) {
-      bull.group.position.set(o.x + Math.sin(FRONT - 0.9) * 2, 0, o.z + Math.cos(FRONT - 0.9) * 2)
+      bull.group.position.set(o.x + Math.sin(FRONT - 0.9) * (o.reach + 0.4), 0, o.z + Math.cos(FRONT - 0.9) * (o.reach + 0.4))
       bull.group.rotation.y = FRONT
       guide.group.rotation.y = Math.atan2(bull.group.position.x - guide.group.position.x, bull.group.position.z - guide.group.position.z)  // she turns to look
     }
@@ -567,7 +758,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const [id, color] of rings) {
       const p = placed.get(id)
       if (!p) continue
-      const ring = mesh(new THREE.TorusGeometry(1.7, 0.1, 6, 40), mat(color, color), p.x, 0.1, p.z)
+      const ring = mesh(new THREE.TorusGeometry(p.reach + 0.1, 0.1, 6, 40), mat(color, color), p.x, 0.1, p.z)
       ring.rotation.x = Math.PI / 2
       ringGroup.add(ring)
       blast?.rings.push({ m: ring, hop: hops.get(id) ?? 1 })
@@ -650,7 +841,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if (u === 1) host = null
     }
     if (inside && !opts.reduced) inside.move(t)
-    if (inside && !opts.reduced) inside.open(Math.min(1, Math.max(0, (t - opened - 0.5) / 0.9)))
+    if (fading) moveFade((t - fading.start) / FADE_S)
     if (pulsing && !opts.reduced) {
       const k = 1 + 0.08 * Math.abs(Math.sin(t * 4))
       pulsing.scale.set(k, 1, k)
@@ -664,15 +855,14 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if (controls.target.distanceTo(goal.target) < 1e-3 && Math.abs(goal.zoom - camera.zoom) < 1e-3) goal.moving = false
     }
     controls.update()
-    // Zoomed far out, islands become labelled shapes: buildings and decoration hide, labels keep their size on screen.
+    // Zoomed far out, islands become labelled shapes: buildings and decoration hide.
     const seen = (camera.top - camera.bottom) / camera.zoom
     far = seen > LOD_SEEN
-    for (const l of lod) {
-      l.decor.visible = !far
-      l.label.scale.copy(l.size).multiplyScalar(Math.max(1, seen / LABEL_SEEN))
-    }
-    if (here.island !== null && !inside) settleSigns(seen)
+    for (const decor of lod) decor.visible = !far || inside !== null
+    guide.group.scale.setScalar(Math.min(3, Math.max(0.7, (GUIDE_PX * seen) / (container.clientHeight || 1) / GUIDE_H)))
+    placePlaque()
     px.render(scene, camera)
+    labels.update(camera)
   })
 
   return {
@@ -683,9 +873,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     setMood,
     show,
     pulse,
-    setPixel(p: number) {
-      pixel = p
-      resize()
+    focus,
+    follow,
+    // The desk whose code is open, and whether every call shows or only that desk's.
+    setDesk(id: string | null, all: boolean) {
+      selected = id
+      allCalls = all
+      markDesks()
     },
     dispose() {
       px.renderer.setAnimationLoop(null)
@@ -695,10 +889,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       el.removeEventListener('pointerup', onUp)
       el.removeEventListener('pointerleave', onLeave)
       controls.dispose()
+      labels.dispose()
       scene.traverse((o) => {
-        if (o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Sprite) {
-          o.geometry?.dispose()
-          for (const m of [o.material].flat()) { (m as THREE.SpriteMaterial).map?.dispose(); m.dispose() }
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose()
+          for (const m of [o.material].flat()) m.dispose()
         }
       })
       ;(scene.background as THREE.Texture | null)?.dispose()

@@ -4,9 +4,9 @@ import type { Impact, ThreadStep } from '../Graph'
 import type { Island } from './layout'
 import { moodFor, type Mood } from './mood'
 import { C } from './palette'
+import { MAX_FLOORS } from './room'
 import type { RepoMap } from './scene'
 
-const MAX_FLOORS = 7  // as in scene.ts: deeper sections share the top floor
 
 export type Marks = {
   mood: Mood

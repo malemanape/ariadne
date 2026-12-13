@@ -128,7 +128,7 @@ Today only `.py` files are fetched, so a docs-only or skills repo indexes nothin
 
 ## Phase 7 — The archipelago (3D)
 Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth pixel 3D".
-- ✅ **7.1 Smooth pixel style:** the pixel pass (palette, Bayer dither, depth outlines; pixel size 2; screen scaling), smooth builders replace `voxels.ts`, a pixel-size control (1–4).
+- ✅ **7.1 Smooth pixel style:** the pixel pass (palette, Bayer dither, depth outlines; pixel size 2; screen scaling), smooth builders replace `voxels.ts`, one fixed pixel size (1.5 CSS px; the earlier 1–4 control was removed).
 - ✅ **7.2 Moods per mode:** golden hour (map, tour, thread), night (hotspots), dusk (blast radius).
 - ✅ **7.3 Islands:** folders are islands; subfolders are islands up to 2 levels deep, deeper ones are walled districts; single-child folder chains collapse into one island (`src/main/java/com/acme`); the front-door file (`__init__.py`, `index.js`, `README.md`) is the island's centre; zoomed out, islands become labelled shapes.
 - ✅ **7.4 Bridges and roads:** imports within a folder are roads; imports across folders are bridges, sturdier with more imports (rope 1, wood 2–9, stone 10+).
@@ -145,7 +145,7 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 - ✅ **7.9 First screens:** start (paste a link; Daedalus waits on an empty island; example repos), indexing (Daedalus raises the city: keeps rise in scaffolding as files are parsed; steps fetch, parse, embed, link with a file count), problems (not found, private, too big, nothing readable), each with one clear sentence and a way forward.
   **Done when:** a new user can go from an empty page to the archipelago without reading any docs.
   Stage B uses the renders in `docs/design/screens/` as static backdrops; the live scenes (Daedalus building) come with 7.1 and 7.7. "Explore the city so far" waits for partial graphs during indexing.
-- ✅ **7.10 Moving between levels:** archipelago, then an island (the camera glides to its plaza), then inside a building (the walls open), with "Back" at every level and the 2D graph one click away.
+- ✅ **7.10 Moving between levels:** archipelago, then an island (the camera glides to its plaza), then inside a building (the walls fade in place, then the camera zooms in), with "Back" at every level and the 2D graph one click away.
 - ✅ **7.11 Modes across islands:** the thread crosses bridges (the bridge glows while Ariadne is on it), blast rings spread over bridges into other folders, hotspots light whole islands at night.
 - ✅ **7.12 Hover and click:** a hover card (name, one-line summary, line count, "Open code"); clicking opens a code panel beside the scene with the cited lines highlighted; folder names as banners on the islands.
   Stage B: the hover card and code panel are in the 2D graph; the 3D card and the island banners come with the Phase 7 scene (7.1, 7.3).
@@ -156,7 +156,7 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
   **Done when:** the FastAPI template shows `GET /items/{id}` as a gate with a road to `read_item` in `items.py`.
 - ✅ **7.16 The 2D view matches:** the React Flow graph uses the same palette, Space Grotesk labels, the orange thread, the hover card and the code panel; the top bar's 2D/3D toggle keeps your place.
   **Done when:** switching 2D and 3D mid-answer keeps the same step selected.
-  The top bar's pixel-size control comes with the pixel pass (7.1).
+  The pixel size is fixed (spec: The pixel look).
 
 ## Later
 Hover-to-focus, search.

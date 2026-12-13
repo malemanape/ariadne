@@ -11,7 +11,7 @@ def build(
     routes: list[dict] = (), handles: list[dict] = (),
 ) -> dict:
     """{files: [{id, path, lines, sections: [{class: {id, name} | None, functions: [{id, name}]}]}], routes: [{id, name, path, handler}], per detail
-    (code, documented, decorated): [node ids], and per kind in `edges` (imports, calls, inherits, links, embeds): [{source_id, target_id}]}
+    (code, documented, decorated, overloads): [node ids], and per kind in `edges` (imports, calls, inherits, links, embeds): [{source_id, target_id}]}
 
     A file's first section holds its top-level functions (class None); then one per class, in source order.
     Nested classes get their own section too, so every method has a floor.

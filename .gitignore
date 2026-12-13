@@ -12,3 +12,6 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Claude Code: personal settings
+.claude/settings.local.json

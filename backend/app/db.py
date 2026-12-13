@@ -161,15 +161,18 @@ def list_nodes(repo_id: str, kind: str) -> list[dict]:
 # A Python def or class whose first line is a string. shortcut: a signature with a quote in it ("x: str = 'a'") is
 # missed; store a flag at parse time if that matters.
 DOCSTRING = r"""^(\s*@[^\n]*\n)*\s*(async\s+)?(def|class)\s[^"']*?:\s*(#[^\n]*)?\n\s*[rRuU]?["']"""
+# A Python def whose decorators include typing's `@overload` (or `@t.overload`): a signature, not the function that runs.
+OVERLOAD = r"""^(\s*@[^\n]*\n)*\s*@([a-zA-Z_.]+\.)?overload\s*\n"""
 
 
 def details(repo_id: str) -> dict[str, list[str]]:
     """Node ids per small detail inside a building: sections with a fenced code block, functions and classes with a
-    docstring, and ones with a decorator. The database looks at the code, so none of it is sent over."""
+    docstring, ones with a decorator, and typing overloads. The database looks at the code, so none of it is sent over."""
     filters = {
         "code": {"kind": "eq.section", "or": "(code.like.*```*,code.like.*~~~*)"},
         "documented": {"kind": "in.(function,class)", "code": f"match.{DOCSTRING}"},
         "decorated": {"kind": "in.(function,class)", "code": "like.@*"},
+        "overloads": {"kind": "eq.function", "code": f"match.{OVERLOAD}"},
     }
     return {
         name: [r["id"] for r in _all_rows("/nodes", {"repo_id": f"eq.{repo_id}", "select": "id", "order": "id"} | f)]

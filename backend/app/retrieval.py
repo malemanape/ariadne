@@ -34,7 +34,10 @@ def answer(repo_id: str, question: str) -> dict:
     text, order = thread(ask_llm(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", SYSTEM), len(nodes))
     # No citations: list the hits as sources, but there's no thread to draw.
     shown = [nodes[i - 1] for i in order] or hits
-    sources = [{"node_id": n["id"], "file_path": n["path"], "start_line": n["start_line"], "end_line": n["end_line"]} for n in shown]
+    sources = [
+        {"node_id": n["id"], "kind": n["kind"], "name": n["name"], "file_path": n["path"], "start_line": n["start_line"], "end_line": n["end_line"]}
+        for n in shown
+    ]
     return {"answer": text, "sources": sources, "node_ids": [nodes[i - 1]["id"] for i in order]}
 
 

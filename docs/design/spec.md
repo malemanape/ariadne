@@ -41,15 +41,22 @@ UI roles: page `bg`, panels `navy` with a 2 px `ink` border and a 4 px `bg` offs
 
 | Use | Font |
 | --- | --- |
-| Labels (12 px, uppercase, 1.2 px tracking), headings, plaques, chips | Space Grotesk 600–700 |
+| Labels (13 px, uppercase, 1.2 px tracking), headings, plaques, chips, names in the 3D view | Space Grotesk 600–700 |
 | Questions, answers, explanations | Inter 400 / 600 |
 | The "Ariadne" wordmark only | Silkscreen |
 | Code | JetBrains Mono |
 
+Sizes: labels at least 13 px, body text at least 14 px. No pixel or monospace font anywhere else (code and the
+wordmark only).
+
+Text is always HTML at full resolution: every label, plaque, key and panel sits on top of the canvas and follows its
+point in the scene. Nothing with words in it is rendered into the 3D scene, where the pixel pass would blur it.
+Where two names in the 3D view would cover each other, the less important one hides until you zoom in.
+
 ## The pixel look
 
-1. Render the scene at 1/pixel of the canvas size (pixel size 2 by default; a 1–4 control in the top bar). Multiply by
-   `devicePixelRatio` so size 2 looks the same on every screen.
+1. Render the scene at a fixed pixel size: one rendered pixel is 1.5 CSS pixels (so 1.5 × `devicePixelRatio` device
+   pixels), the same on every screen. There is no control for it.
 2. Shapes are smooth (cylinders, cones, spheres, lathe curves), not cubes. Lambert materials; hard (basic) shadows.
 3. Light: hemisphere sky light, a warm low sun from the front left, a cool rim light from behind.
 4. Pass: convert to sRGB, add a 4x4 Bayer offset (spread 0.07), snap to the nearest palette colour (weights 2, 4, 3),
@@ -95,9 +102,15 @@ UI roles: page `bg`, panels `navy` with a 2 px `ink` border and a 4 px `bg` offs
 
 ### Interiors (cutaways)
 
-Keep: gold stairs = inheritance (parent floor up to each child floor); white strings = calls (sagging between desks,
-across floors too); curtains = private functions (`_name`); a banner and rug in each class's colour; windows show the
+Keep: gold stairs = inheritance (parent floor up to each child floor); thin white strings = calls (sagging between
+desks, across floors too; only the hovered or open desk's by default, all with "Show all calls"; one small bead runs
+from caller to callee); curtains = private functions (`_name`); a banner and rug in each class's colour; windows show the
 mood's sky; the visited desk glows `thread` with Ariadne beside it.
+
+A crowded floor gets a second ring of desks, then the whole keep grows wider (up to twice), inside and out. Click a
+floor (or its name) to look at it: the other floors fade and the camera moves there. Every desk shows a highlight
+and its name on hover, and opens its code on click. When floors would hide one another, the building opens on one
+floor at a time.
 
 Library: tables = sections; locked chests = code blocks; framed paintings = embedded images; arched doorways = links;
 the cited section's table holds an open book and Ariadne; shelves are decoration only.
@@ -113,8 +126,23 @@ the cited section's table holds an open book and Ariadne; shelves are decoration
 
 ## Motion
 
-Flow beads along the thread from caller to callee; a keep pulses when Ariadne arrives; blast rings spread hop by hop;
+Flow beads along the thread from caller to callee; while a thread plays, the camera eases to each keep it reaches
+(a drag takes over) and anything in front of that keep turns see-through, so Ariadne is never hidden; she never
+shrinks below about 76 px on screen; a keep pulses when Ariadne arrives; blast rings spread hop by hop;
 hot keeps breathe at night; waterfalls flow, vines sway, islands drift slightly, clouds pass. Rope bridges sway.
+
+## Moving between levels
+
+Archipelago, then one island (the camera glides to its plaza), then inside a building, with "Back" at every level
+(Escape too) and the 2D graph one click away.
+
+- Entering a building: the camera holds still while the front walls, the roof and anything standing in front of the
+  building fade out (0.4 s). The floors, desks and back wall are already there, built to the building's own size and
+  turned to face the camera, so you see the inside in place. Only then does the camera zoom in, at the same angle.
+  Fade first, then move: never both at once.
+- Leaving: the walls fade back in (0.4 s) while the camera holds still; then the camera moves out.
+- Focusing a floor works the same way: the other floors fade, then the camera moves.
+- Reduced motion: the walls switch at once and the view cuts straight to the zoomed-in shot.
 
 ## Screens and flow
 
@@ -123,20 +151,23 @@ a way back; Problem covers repos that can't be read.
 
 | Screen | Render | UI on top |
 | --- | --- | --- |
-| Start | `screens/start.png` | Card: "Understand any codebase", repo link field, "Build the city", example repo chips |
+| Start | `screens/start.png` | Card on the right (below the island on narrow screens), the island and Daedalus to its left: "Understand any codebase", repo link field, "Build the city", example repo chips |
 | Indexing | `screens/indexing.png` | Steps fetch, parse, embed, link (done / now / waiting), a file count bar, "Explore the city so far" |
 | Problem | `screens/problem.png` | One sentence why, other common reasons, "Try another link", "Open an example" |
 | Archipelago | `screens/archipelago.png` | Island labels; key for bridges and building types; "Fly to an island" |
 | One folder | `screens/island-close-up.png` | Folder name, "Back", bridge signposts ("→ docs") |
 | Inside a keep / library | `screens/inside-keep.png`, `screens/inside-library.png` | Floor labels, the key, "Open code" |
-| The answer | `screens/thread-golden-hour.png` | Ask panel with the thread steps; plaque on the reached floor; yarn ribbon with knots and play controls |
+| The answer | `screens/thread-golden-hour.png` | Ask panel with the thread steps (number, function, file; the current one highlighted; click to go there) above the answer (markdown, collapsible; citation badges jump to their step); plaque on the reached keep naming the function; yarn ribbon under the view with knots and play controls |
 | Hotspots, Blast radius | `screens/hotspots-night.png`, `screens/blast-radius-dusk.png` | Commit bars per file; first-hop list with reasons |
 | Routes | `screens/routes-as-gates.png` | Gate labels coloured by method; a short key |
 
 ### Shared parts
 
-- Top bar: wordmark, repo chip, mode tabs (Thread, Hotspots, Blast radius, each with its mood colour), 2D / 3D toggle,
-  pixel-size control.
+- Layout: the top bar; under it the view (2D, 3D or list) fills the rest of the height, beside a fixed side column
+  (about 360 px) that holds the ask panel, the mode's panel or the code. Panels never cover the scene; the interior
+  key opens from a "Key" button.
+- Top bar: wordmark, repo chip, mode tabs (Thread, Hotspots, Blast radius, each with its mood colour; one at a time,
+  the same in 2D, 3D and list), 2D / 3D / List toggle.
 - Plaque: `ink` card, `bg` text, offset shadow in the mode colour; small label line above the name.
 - Yarn ribbon: one stat ("Step 4 of 5 · Signer.unsign() in signer.py"), knots for progress, previous / pause / next.
 - Hover card: name, one-line summary (the cached summary), counts or line count, "Open code".
@@ -145,7 +176,10 @@ a way back; Problem covers repos that can't be read.
 
 ### The 2D view
 
-Same palette and fonts. File cards in `navy`; the thread in 4 px `thread` with numbered step badges; other imports
+Same palette and fonts. Files grouped by folder (functions by file), linked ones left to right; the view first fits
+every node. Cards show the file name (the path is in the hover card). No name is ever drawn under 12 px: zoomed out,
+only the folder labels, the entry file, the 10 most-connected files and whatever is on the thread, hovered or selected
+keep a name; other cards show a dot in their language's colour. While a thread shows, other edges dim. File cards in `navy`; the thread in 4 px `thread` with numbered step badges; other imports
 2 px `stone`. Hover or focus a file: its edges light up and pulse with flowing dashes from importer to imported
 (thread edges `thread`, others `blue`), the file gets a soft pulse, others fade to 0.3, and the hover card follows it.
 Switching 2D / 3D keeps the same step selected.

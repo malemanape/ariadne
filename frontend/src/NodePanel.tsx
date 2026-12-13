@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import BlastRadius from './BlastRadius'
-import type { Impact, ThreadStep } from './Graph'
+import type { ThreadStep } from './Graph'
+import { fileName } from './steps'
 
 type Link = { id: string; kind: string; name: string; path: string; edge: string }
 type NodeDetail = {
@@ -43,7 +43,7 @@ function citedLines(node: NodeDetail, thread: (ThreadStep & { start_line: number
 
 export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, onImpact, thread = [], onPlay }: {
   repoId: string; repoUrl: string; nodeId: string; onSelect: (id: string) => void; onClose: () => void
-  onImpact: (impact: Impact | null) => void
+  onImpact: (id: string) => void  // show what may be affected if this changes
   thread?: (ThreadStep & { start_line: number; end_line?: number })[]  // the answer or tour shown, to highlight cited lines
   onPlay?: () => void  // play the answer's thread from the start
 }) {
@@ -62,11 +62,11 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
     : []
 
   return (
-    <aside aria-label="Node details" className="flex h-full flex-col gap-3 overflow-y-auto border-l-2 border-ink bg-navy p-3 text-sm">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="label text-light">{node ? `${node.kind} · ${node.path}` : 'Code'}</p>
-          <h2 className="font-mono text-base break-all">{node ? (node.kind === 'file' ? node.path : node.name) : '…'}</h2>
+          <p className="label text-light">{node?.kind ?? 'Code'}</p>
+          <h2 className="font-mono text-base break-all">{node ? (node.kind === 'file' ? fileName(node.path) : node.name) : '…'}</h2>
         </div>
         <button onClick={onClose} className="btn shrink-0">Back</button>
       </div>
@@ -74,22 +74,21 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
       {error && <p role="alert" className="text-error">{error}</p>}
       {node && (
         <>
-          <p className="text-soft">
-            {node.kind} ·{' '}
-            <a className="underline" href={`${repoUrl}/blob/HEAD/${node.path}#L${node.start_line}-L${node.end_line}`} target="_blank" rel="noreferrer">
+          <p>
+            <a className="font-mono break-all text-soft underline" href={`${repoUrl}/blob/HEAD/${node.path}#L${node.start_line}-L${node.end_line}`} target="_blank" rel="noreferrer">
               {node.path}:{node.start_line}–{node.end_line}
             </a>
           </p>
           <Summary repoId={repoId} nodeId={node.id} />
-          <BlastRadius repoId={repoId} root={{ id: node.id, path: node.path }} onSelect={onSelect} onShow={onImpact} />
+          <button className="btn min-h-11 self-start" onClick={() => onImpact(node.id)}>Show what may be affected</button>
           <Code node={node} cited={citedLines(node, thread)} />
           {groups.map(([label, links]) => (
             <section key={label}>
               <h3 className="mb-1 label text-soft">{label} ({links.length})</h3>
-              <ul className="space-y-0.5 font-mono text-xs">
+              <ul className="space-y-1 font-mono">
                 {links.map((l) => (
                   <li key={l.id}>
-                    <button className="link" onClick={() => onSelect(l.id)}>
+                    <button className="link break-all" onClick={() => onSelect(l.id)}>
                       {l.kind === 'file' ? l.path : l.name}
                     </button>
                   </li>
@@ -99,14 +98,14 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
           ))}
         </>
       )}
-    </aside>
+    </div>
   )
 }
 
 // Line-numbered code; cited lines get a plum background and a thread-coloured left bar.
 function Code({ node, cited }: { node: NodeDetail; cited: Set<number> }) {
   return (
-    <pre aria-label={`Code, ${cited.size} cited lines highlighted`} className="max-h-[50vh] overflow-auto border-2 border-slate bg-bg py-2 font-mono text-xs">
+    <pre aria-label={`Code, ${cited.size} cited lines highlighted`} className="max-h-[55vh] shrink-0 overflow-auto border-2 border-slate bg-bg py-2 font-mono text-[13px]">
       {node.code.split('\n').map((text, i) => {
         const n = node.start_line + i
         const lit = cited.has(n)

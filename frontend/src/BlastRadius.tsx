@@ -1,79 +1,75 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import type { Impact } from './Graph'
+import { fileName } from './steps'
 
 type Affected = { id: string; kind: string; name: string; path: string; hops: number; via: string; reason?: string | null }
 type ImpactResult = { node_id: string; max_hops: number; affected: Affected[]; truncated: boolean }
+type Root = { id: string; kind: string; name: string; path: string }
 
 // "via" is how the affected place links to the one before it, read from its side.
 const VIA: Record<string, string> = { calls: 'calls it', imports: 'imports it', contains: 'contains it', handles: 'is served by it' }
-const BTN = 'btn'
 
-// What may be affected if this node changes: parsed edges walked backwards (no LLM), with optional
-// one-line LLM reasons on request, since those cost quota.
-export default function BlastRadius({ repoId, root, onSelect, onShow }: {
-  repoId: string; root: { id: string; path: string }
+// What may be affected if a file or function changes: parsed edges walked backwards (no LLM), with optional one-line
+// LLM reasons on request, since those cost quota. Mounted per root (key), so a new pick starts fresh.
+export default function BlastRadius({ repoId, rootId, onSelect, onShow }: {
+  repoId: string; rootId: string
   onSelect: (id: string) => void; onShow: (impact: Impact | null) => void
 }) {
+  const [root, setRoot] = useState<Root | null>(null)
   const [result, setResult] = useState<ImpactResult | null>(null)
-  const [loading, setLoading] = useState<'graph' | 'reasons' | null>(null)
+  const [explaining, setExplaining] = useState(false)
   const [error, setError] = useState('')
 
-  async function load(explain: boolean) {
-    setLoading(explain ? 'reasons' : 'graph')
+  const load = useCallback((explain: boolean) => api<ImpactResult>(`/repos/${repoId}/nodes/${rootId}/impact${explain ? '?explain=true' : ''}`), [repoId, rootId])
+
+  useEffect(() => {
+    let gone = false
+    Promise.all([api<Root>(`/repos/${repoId}/nodes/${rootId}`), load(false)]).then(([node, r]) => {
+      if (gone) return
+      setRoot(node)
+      setResult(r)
+      onShow({ root: { id: node.id, path: node.path }, affected: r.affected.map(({ id, path, hops }) => ({ id, path, hops })) })
+    }, (e: Error) => { if (!gone) setError(e.message) })
+    return () => { gone = true }
+  }, [repoId, rootId, load, onShow])
+
+  async function explain() {
+    setExplaining(true)
     setError('')
     try {
-      const r = await api<ImpactResult>(`/repos/${repoId}/nodes/${root.id}/impact${explain ? '?explain=true' : ''}`)
-      setResult(r)
-      onShow({ root, affected: r.affected.map(({ id, path, hops }) => ({ id, path, hops })) })
+      setResult(await load(true))
     } catch (e) {
       setError((e as Error).message)
     } finally {
-      setLoading(null)
+      setExplaining(false)
     }
   }
 
-  function hide() {
-    setResult(null)
-    onShow(null)
-  }
-
-  if (!result) {
-    return (
-      <section className="space-y-1">
-        <button className={BTN} onClick={() => load(false)} disabled={loading !== null}>
-          {loading ? 'Finding…' : 'Show what may be affected'}
-        </button>
-        {error && <p role="alert" className="text-error">{error}</p>}
-      </section>
-    )
-  }
+  if (!root || !result) return error ? <p role="alert" className="text-sm text-error">{error}</p> : <p className="text-sm text-soft">Finding what may be affected…</p>
 
   const explained = result.affected.some((a) => a.reason)
   return (
-    <section aria-label="Blast radius" className="space-y-2 border-2 border-impact p-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="label text-soft">
-          {result.affected.length ? `May be affected (${result.affected.length}${result.truncated ? '+' : ''})` : 'Nothing depends on this'}
-        </h3>
-        <div className="flex gap-1">
-          {result.affected.length > 0 && !explained && (
-            <button className={BTN} onClick={() => load(true)} disabled={loading !== null}>
-              {loading === 'reasons' ? 'Explaining…' : 'Explain why'}
-            </button>
-          )}
-          <button className={BTN} onClick={hide}>Hide</button>
-        </div>
+    <section aria-label="Blast radius" className="space-y-3 text-sm">
+      <div>
+        <p className="label text-light">If this changes</p>
+        <button className="link font-mono text-base break-all" onClick={() => onSelect(root.id)}>{root.kind === 'file' ? fileName(root.path) : root.name}</button>
       </div>
-      <p className="text-xs text-light">
+      <h2 className="text-base">
+        {result.affected.length ? `May be affected (${result.affected.length}${result.truncated ? '+' : ''})` : 'Nothing depends on this'}
+      </h2>
+      <p className="text-soft">
         From imports, calls and containment, up to {result.max_hops} steps away. Static analysis can miss dynamic calls.
       </p>
+      {result.affected.length > 0 && !explained && (
+        <button className="btn min-h-11" onClick={explain} disabled={explaining}>{explaining ? 'Explaining…' : 'Explain why'}</button>
+      )}
       {error && <p role="alert" className="text-error">{error}</p>}
-      <ul className="space-y-1 text-xs">
+      <ul className="space-y-2">
         {result.affected.map((a) => (
           <li key={a.id}>
             <span className="mr-1 rounded-full bg-impact px-1.5 font-semibold text-bg">+{a.hops}</span>
-            <button className="link font-mono" onClick={() => onSelect(a.id)}>
+            <button className="link font-mono break-all" onClick={() => onSelect(a.id)}>
               {a.kind === 'file' ? a.path : a.name}
             </button>
             <span className="text-light"> · {VIA[a.via] ?? a.via}</span>

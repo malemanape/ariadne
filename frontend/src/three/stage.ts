@@ -41,7 +41,7 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
   maker.group.scale.setScalar(1.5)
   const plots = kind !== 'indexing' ? [] : PLOTS.map(([x, z, floors, r]) => {
     const h = floors * FLOOR_H
-    const done = keep({ floors, r }).group
+    const done = keep({ floors, r, floorH: FLOOR_H }).group
     const half = new THREE.Group()  // an open shell in its scaffolding, with a block on the way up
     const shell = mesh(new THREE.CylinderGeometry(r, r, h, 24, 1, true), new THREE.MeshLambertMaterial({ color: C.mid, side: THREE.DoubleSide }))
     const block = box(0.5, 0.35, 0.35, mat(C.light))
@@ -71,10 +71,11 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
   camera.lookAt(0, 1.5, 0)
   function resize() {
     const w = container.clientWidth || 1, h = container.clientHeight || 1, view = 11, wide = w >= 1024
-    px.setPixel(2, w, h)
-    // The card sits on the left of a wide screen (Screens.tsx), so the island moves to the right half.
-    const shift = wide ? (view * w) / h * 0.3 : 0
-    Object.assign(camera, { left: (-view * w) / h - shift, right: (view * w) / h - shift, top: view, bottom: -view, near: 0.1, far: 200 })
+    px.resize(w, h)
+    // The card sits on the right of a wide screen and at the bottom of a narrow one (Screens.tsx): the island moves
+    // to the space that leaves.
+    const side = wide ? (view * w) / h * 0.3 : 0, up = wide ? 0 : view * 0.5
+    Object.assign(camera, { left: (-view * w) / h + side, right: (view * w) / h + side, top: view - up, bottom: -view - up, near: 0.1, far: 200 })
     camera.updateProjectionMatrix()
   }
   const observer = new ResizeObserver(resize)

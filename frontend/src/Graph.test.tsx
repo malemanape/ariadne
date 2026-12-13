@@ -20,12 +20,22 @@ describe('Graph 2D / 3D', () => {
     const props = { repoId: 'r', level: 'file' as const, onLevel: () => {}, selectedId: null, onSelect: () => {}, thread: THREAD, step: 1 }
     const { rerender } = render(<Graph {...props} />)
     await screen.findByText('a.py')
-    const badges = () => [...document.querySelectorAll('.react-flow__node .rounded-full')].map((b) => b.textContent)
+    const badges = () => [...document.querySelectorAll('.react-flow__node span.rounded-full')].map((b) => b.textContent)
     expect(badges()).toEqual(['1'])
     rerender(<Graph {...props} as="3D" />)
     expect(screen.getByText('3D at step 1')).toBeTruthy()
     rerender(<Graph {...props} />)
     await screen.findByText('a.py')
     expect(badges()).toEqual(['1'])
+  })
+})
+
+describe('Graph 2D cards', () => {
+  it('shows file names, keeping the path for the hover card', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ nodes: [{ ...NODES[0], path: 'pkg/deep/a.py', name: 'pkg/deep/a.py' }], edges: [] }) } as Response)
+    render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={[]} />)
+    expect(await screen.findByText('a.py')).toBeTruthy()
+    expect(screen.queryByText('pkg/deep/a.py')).toBeNull()
+    expect(screen.getByText('pkg/deep')).toBeTruthy()  // its folder's group
   })
 })

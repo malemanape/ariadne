@@ -30,7 +30,7 @@ function Scene({ image, built = 0, children }: { image: StageKind; built?: numbe
   }, [built])
   return (
     <section
-      className="relative grid min-h-[80vh] place-items-center bg-bg bg-cover bg-center p-4 [image-rendering:pixelated] lg:justify-items-start lg:pl-16"
+      className="relative grid min-h-[80vh] flex-1 place-items-end justify-items-center bg-bg bg-cover bg-center p-4 [image-rendering:pixelated] lg:place-items-center lg:justify-items-end lg:bg-[length:130%_auto] lg:bg-right lg:pr-16"
       style={{ backgroundImage: `url(/screens/${image}.png)` }}
     >
       <div ref={box} aria-hidden className="absolute inset-0" />
@@ -44,7 +44,7 @@ function Examples({ onPick }: { onPick: (repo: string) => void }) {
     <div className="flex flex-wrap items-center gap-2 text-sm text-light">
       <span className="label">Try</span>
       {EXAMPLES.map((e) => (
-        <button key={e} type="button" className="min-h-11 border-2 border-stone bg-slate px-2 font-mono text-xs hover:border-ink" onClick={() => onPick(e)}>
+        <button key={e} type="button" className="min-h-11 border-2 border-stone bg-slate px-2 font-mono text-sm hover:border-ink" onClick={() => onPick(e)}>
           {e}
         </button>
       ))}
@@ -142,7 +142,7 @@ export function Problem({ error, onRetry, onExample }: { error: string; onRetry:
           <li>The owner or repo name has a typo</li>
           <li>The repo holds only binaries (images, archives, builds)</li>
         </ul>
-        <p className="mt-2 font-mono text-xs break-all">Details: {error}</p>
+        <p className="mt-2 font-mono break-all">Details: {error}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button className="btn-primary min-h-11" onClick={onRetry}>Try another link</button>

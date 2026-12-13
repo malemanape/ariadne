@@ -1,0 +1,98 @@
+// Every name in the 3D view: HTML at full resolution over the canvas, never drawn into the pixelated picture.
+// A label follows a point in the scene; where two would cover each other, the more important one stays.
+import * as THREE from 'three'
+
+export type LabelKind = 'island' | 'district' | 'sign' | 'gate' | 'floor' | 'desk' | 'plaque'
+export type Label = {
+  el: HTMLElement
+  at: THREE.Vector3
+  parent: THREE.Object3D
+  show: () => boolean
+  rank: number  // lower wins
+  side: 'above' | 'left'  // which side of its point it sits on
+  w: number; h: number
+}
+
+const LOOK: Record<LabelKind, string> = {
+  island: 'border-2 border-ink bg-navy text-ink text-[15px]',
+  district: 'border border-light bg-navy text-ink',
+  sign: 'border border-bg bg-sand text-bg',
+  gate: 'border-2 border-l-8 bg-bg text-ink',
+  floor: 'pointer-events-auto border-2 border-bg bg-ink text-bg hover:bg-cream aria-pressed:bg-thread',
+  desk: 'pointer-events-auto border border-light bg-bg text-ink hover:border-ink',
+  plaque: 'bg-ink text-bg text-base',
+}
+const RANK: Record<LabelKind, number> = { plaque: 0, floor: 1, desk: 2, island: 3, gate: 4, sign: 5, district: 6 }
+
+export type Rect = { x: number; y: number; w: number; h: number }
+// Which boxes stay, given the important ones first: each that clears every one kept before it.
+export function declutter(boxes: Rect[], gap = 4) {
+  const kept: Rect[] = []
+  return boxes.map((b) => {
+    const clear = kept.every((k) => b.x + b.w + gap <= k.x || k.x + k.w + gap <= b.x || b.y + b.h + gap <= k.y || k.y + k.h + gap <= b.y)
+    if (clear) kept.push(b)
+    return clear
+  })
+}
+
+export function createLabels(container: HTMLElement) {
+  const layer = document.createElement('div')
+  layer.className = 'pointer-events-none absolute inset-0 overflow-hidden'
+  container.append(layer)
+  let labels: Label[] = []
+  const measure = (l: Label) => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
+  document.fonts?.ready.then(() => labels.forEach(measure))  // the web font is wider or narrower than its fallback
+
+  function add(kind: LabelKind, text: string, { at, parent, show = () => true, color, small, side = 'above', onClick }: {
+    at: THREE.Vector3; parent: THREE.Object3D; show?: () => boolean
+    color?: string  // a gate's edge, a plaque's shadow
+    small?: string  // a plaque's line above the name
+    side?: 'above' | 'left'; onClick?: () => void
+  }): Label {
+    const el = document.createElement(onClick ? 'button' : 'div')
+    el.className = `absolute top-0 left-0 px-2 py-0.5 font-display text-[13px] leading-5 font-semibold whitespace-nowrap ${LOOK[kind]}`
+    if (kind === 'gate') el.style.borderColor = color ?? ''
+    if (kind === 'plaque') el.style.boxShadow = `4px 4px 0 ${color}`
+    if (small) {
+      const line = document.createElement('div')
+      line.className = 'label'
+      line.textContent = small
+      el.append(line)
+    }
+    el.append(text)
+    if (onClick) el.addEventListener('click', onClick)
+    layer.append(el)
+    const label: Label = { el, at, parent, show, side, rank: RANK[kind], w: 0, h: 0 }
+    measure(label)
+    labels.push(label)
+    labels.sort((a, b) => a.rank - b.rank)
+    return label
+  }
+  function remove(gone: Label[]) {
+    labels = labels.filter((l) => !gone.includes(l))
+    for (const l of gone) l.el.remove()
+  }
+
+  const p = new THREE.Vector3()
+  function update(camera: THREE.Camera) {
+    const w = layer.clientWidth, h = layer.clientHeight
+    const on: { l: Label; box: Rect }[] = []
+    for (const l of labels) {
+      l.el.style.visibility = 'hidden'
+      if (!l.show()) continue
+      l.parent.localToWorld(p.copy(l.at)).project(camera)
+      const sx = ((p.x + 1) / 2) * w, sy = ((1 - p.y) / 2) * h
+      if (sx < 0 || sx > w || sy < 0 || sy > h) continue  // its place is off screen
+      const x = l.side === 'left' ? sx - l.w : sx - l.w / 2, y = l.side === 'left' ? sy - l.h / 2 : sy - l.h
+      // Keep the whole name on screen.
+      on.push({ l, box: { x: Math.round(Math.min(Math.max(4, x), w - l.w - 4)), y: Math.round(Math.min(Math.max(4, y), h - l.h - 4)), w: l.w, h: l.h } })
+    }
+    const keep = declutter(on.map((o) => o.box))
+    on.forEach(({ l, box }, i) => {
+      if (!keep[i]) return
+      l.el.style.transform = `translate(${box.x}px, ${box.y}px)`
+      l.el.style.visibility = 'visible'
+    })
+  }
+  return { add, remove, update, dispose: () => layer.remove() }
+}

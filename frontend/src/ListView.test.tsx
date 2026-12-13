@@ -9,7 +9,7 @@ const MAP: RepoMap = {
     { id: 's', path: 'src/signer.py', lines: 90, sections: [{ class: { id: 'B', name: 'Base' }, functions: [] }, { class: { id: 'S', name: 'Signer' }, functions: [{ id: 'u', name: 'unsign' }] }] },
     { id: 'e', path: 'src/encoding.py', lines: 1, sections: [{ class: null, functions: [{ id: 'w', name: 'want_bytes' }] }] },
   ],
-  code: [], documented: [], decorated: [], routes: [{ id: 'r', name: 'POST /sign', path: 'src/signer.py', handler: 'u' }], imports: [edge('s', 'e')], calls: [edge('u', 'w'), edge('u', 'gone')], inherits: [edge('S', 'B')], links: [], embeds: [],
+  code: [], documented: [], decorated: [], overloads: [], routes: [{ id: 'r', name: 'POST /sign', path: 'src/signer.py', handler: 'u' }], imports: [edge('s', 'e')], calls: [edge('u', 'w'), edge('u', 'gone')], inherits: [edge('S', 'B')], links: [], embeds: [],
 }
 vi.mock('./api', () => ({ api: () => Promise.resolve(MAP) }))
 
@@ -23,4 +23,13 @@ it('writes out calls, inheritance and the thread, and opens what you click', asy
   expect(screen.getByText('3 commits')).toBeTruthy()
   fireEvent.click(within(unsign).getByRole('button', { name: 'want_bytes' }))
   expect(onSelect).toHaveBeenCalledWith('w')
+})
+
+it('labels @overload signatures as such', async () => {
+  const fn = (id: string) => ({ id, name: 'loads' })
+  MAP.files.push({ id: 'o', path: 'src/ser.py', lines: 9, sections: [{ class: null, functions: [fn('o1'), fn('o2'), fn('o3')] }] })
+  MAP.overloads.push('o1', 'o2')
+  render(<ListView repoId="r" thread={[]} heat={null} onSelect={() => {}} />)
+  await screen.findAllByRole('heading', { name: 'src' })
+  expect(screen.getAllByRole('button', { name: /^loads\(\)/ }).map((b) => b.textContent)).toEqual(['loads() (overload)', 'loads() (overload)', 'loads()'])
 })

@@ -2,22 +2,25 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type Place, type RepoMap } from './three/scene'
+import { fileName, stepName } from './steps'
 import { buildingOf, layout } from './three/layout'
 import { marks, routesOn } from './three/marks'
-import { methodColor } from './three/palette'
+import { C, methodColor } from './three/palette'
 import { keyOf, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
 
 const ALL = '\n'  // the select's value for no island; a folder path can be "" (the root)
-const ARCHIPELAGO: Place = { island: null, file: null }
+const ARCHIPELAGO: Place = { island: null, file: null, floor: null }
 
 type Hotspots = { files: Record<string, number> }
 
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
-// Click a keep to open it (floors are classes, rooms are functions) and see it in the side panel.
-export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, pixel = 2 }: {
+// Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
+// its code in the side column, so nothing covers the room.
+export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true }: {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
-  heat: Hotspots | null; onSelect: (id: string) => void; pixel?: number
+  heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
+  stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<RepoMap | null>(null)
@@ -25,11 +28,11 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
   const [city, setCity] = useState<City | null>(null)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
   const [place, setPlace] = useState<Place>(ARCHIPELAGO)
+  const [allCalls, setAllCalls] = useState(false)
+  const [keyOpen, setKeyOpen] = useState(false)
   const reduced = useReducedMotion()
-  const select = useRef(onSelect)
-  useEffect(() => { select.current = onSelect })
-  const pixelRef = useRef(pixel)  // the city starts at the current size; later changes go through setPixel
-  useEffect(() => { pixelRef.current = pixel })
+  const pick = useRef({ onSelect, stepIn })
+  useEffect(() => { pick.current = { onSelect, stepIn } })
 
   useEffect(() => {
     api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
@@ -40,10 +43,9 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
     const fileIds = new Set(map.files.map((f) => f.id))
     const c = createCity(box.current, map, {
       reduced,
-      pixel: pixelRef.current,
       onPick: (id) => {
-        if (fileIds.has(id)) c.enter(id)  // a keep: step inside; a room: just select it
-        select.current(id)
+        if (fileIds.has(id) && pick.current.stepIn) c.enter(id)  // a keep: step inside; a desk: just open it
+        pick.current.onSelect(id)
       },
       onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
       onPlace: setPlace,
@@ -62,7 +64,14 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
     city.pulse(m.pulse)
   }, [city, map, thread, step, impact, heat])
 
-  useEffect(() => { city?.setPixel(pixel) }, [city, pixel])
+  // The plaque names the step on the keep it reached. While stepping through, the camera goes there too.
+  useEffect(() => {
+    if (!city || !map) return
+    const s = thread[(step ?? thread.length) - 1], file = s && map.files.find((f) => f.path === s.file_path)
+    city.follow(file ? { file: file.id, node: s.node_id, small: `Step ${step ?? thread.length} of ${thread.length}`, name: stepName(s) } : null, C.thread, step !== undefined)
+  }, [city, map, thread, step])
+
+  useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
 
   useEffect(() => {
     if (!city || place.island === null) return
@@ -74,57 +83,62 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
   const inside = map?.files.find((f) => f.id === place.file)
   const islands = useMemo(() => (map ? layout(map.files) : []), [map])
   const island = islands.find((i) => i.path === place.island)
+  const room = inside && roomOf(inside, map!, buildingOf(inside.path) !== 'keep')
   // One key row per method: every PUT or PATCH gate shares a colour, so they share a row.
   const methods = new Map<string, string[]>()
   for (const r of island && map ? routesOn(map, island) : []) {
     const m = r.name.split(' ')[0], same = methods.get(methodColor(r.name)) ?? []
     if (!same.includes(m)) methods.set(methodColor(r.name), [...same, m])
   }
+  const key: [string, string][] = inside ? keyOf(inside, room!) : [...methods].map(([color, names]) => [color, `Gate: ${names.join(' or ')} route`])
   return (
-    <div className="relative h-full w-full bg-bg">
-      <div ref={box} className="h-full w-full" aria-label="3D view of the repo: each file is a building, each folder a platform" role="img" />
-      {!map && <p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
-      {city && !inside && (
-        <div className="absolute bottom-2 right-2 flex max-w-64 flex-col items-start gap-2 panel p-2 text-xs text-ink">
-          <label className="flex flex-col gap-1">
-            <span className="label text-light">Fly to an island</span>
-            <select className="field min-h-11" value={place.island ?? ALL} onChange={(e) => city.flyTo(e.target.value === ALL ? null : e.target.value)}>
-              <option value={ALL}>The whole archipelago</option>
-              {islands.map((i) => <option key={i.path} value={i.path}>{i.name}</option>)}
-            </select>
-          </label>
-          {methods.size > 0 && (
-            <ul className="font-mono text-light" aria-label="Gates">
-              {[...methods].map(([color, names]) => (
-                <li key={color} className="flex items-center gap-2">
-                  <span className="size-3 shrink-0 border border-ink" style={{ background: color }} aria-hidden />
-                  Gate: {names.join(' or ')} route
-                </li>
-              ))}
-            </ul>
+    <div className="flex h-full w-full flex-col bg-bg">
+      {city && (
+        <div className="relative z-20 flex flex-wrap items-center gap-2 border-b-2 border-slate bg-bg px-3 py-2 text-sm">
+          {inside ? (
+            <>
+              <button className="btn min-h-11" onClick={() => city.flyTo(place.island)}>Back to {island?.name ?? 'the island'}</button>
+              <p className="font-display font-semibold" title={inside.path}>Inside {fileName(inside.path)}</p>
+              {place.floor !== null && inside.sections.length > 1 && <button className="btn min-h-11" onClick={() => city.focus(null)}>Show all floors</button>}
+              {room!.strings.length > 0 && (
+                <button className="btn min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={allCalls} onClick={() => setAllCalls(!allCalls)}>Show all calls</button>
+              )}
+            </>
+          ) : (
+            <>
+              {island && <button className="btn min-h-11" onClick={() => city.back()}>Back to the archipelago</button>}
+              <label className="flex items-center gap-2">
+                <span className="label text-light">Fly to an island</span>
+                <select className="field min-h-11 max-w-60" value={place.island ?? ALL} onChange={(e) => city.flyTo(e.target.value === ALL ? null : e.target.value)}>
+                  <option value={ALL}>The whole archipelago</option>
+                  {islands.map((i) => <option key={i.path} value={i.path}>{i.name}</option>)}
+                </select>
+              </label>
+            </>
           )}
-          {island && <button className="btn" onClick={() => city.back()}>Back to the archipelago</button>}
+          {key.length > 0 && (
+            <div className="relative ml-auto">
+              <button className="btn min-h-11" aria-expanded={keyOpen} onClick={() => setKeyOpen(!keyOpen)}>Key</button>
+              {keyOpen && (
+                <ul className="absolute top-full right-0 z-10 mt-2 w-72 space-y-1 panel p-3" aria-label="Key">
+                  {key.map(([color, text]) => (
+                    <li key={text} className="flex items-start gap-2">
+                      <span className="mt-1 size-3 shrink-0 border border-ink" style={{ background: color }} aria-hidden />
+                      {text}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
-      {inside && (
-        <div className="absolute bottom-2 right-2 max-w-64 panel p-2 font-mono text-xs text-ink">
-          <p className="mb-1 break-all">Inside {inside.path}</p>
-          <ul className="mb-2 text-light" aria-label="Key">
-            {keyOf(inside, roomOf(inside, map!, buildingOf(inside.path) !== 'keep')).map(([color, text]) => (
-              <li key={text} className="flex items-center gap-2">
-                <span className="size-3 shrink-0 border border-ink" style={{ background: color }} aria-hidden />
-                {text}
-              </li>
-            ))}
-          </ul>
-          <p className="mb-2 text-light">Click a {buildingOf(inside.path) === 'keep' ? 'desk' : 'table'} to open it.</p>
-          <button className="btn" onClick={() => city?.back()}>
-            Back to {island?.name ?? 'the island'}
-          </button>
-        </div>
-      )}
+      <div className="relative min-h-0 flex-1">
+        <div ref={box} className="absolute inset-0" />
+        {!map && <p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
+      </div>
       {tip && (
-        <div className="pointer-events-none fixed z-10 border-2 border-ink bg-bg px-2 py-0.5 font-mono text-xs text-ink"
+        <div className="pointer-events-none fixed z-30 border-2 border-ink bg-bg px-2 py-0.5 font-display text-sm font-semibold text-ink"
           style={{ left: tip.x + 14, top: tip.y + 14 }}>
           {tip.text}
         </div>
