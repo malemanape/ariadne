@@ -47,6 +47,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
   const steps = new Map<string, number[]>()
   thread.slice(0, step ?? thread.length).forEach((s, i) => steps.set(s.node_id, [...(steps.get(s.node_id) ?? []), i + 1]))
   const threadPaths = new Set(thread.slice(0, step ?? thread.length).map((s) => s.file_path))
+  const overloads = new Set(map!.overloads)
   const hops = new Map(impact?.affected.map((a) => [a.path, a.hops]))
 
   const item = (id: string, label: string) => (
@@ -98,7 +99,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
                           {s.functions.length > 0 && (
                             <ul className={s.class ? 'ml-4 space-y-1' : 'space-y-1'}>
                               {s.functions.map((fn) => (
-                                <li key={fn.id}>{item(fn.id, code ? `${fn.name}()` : fn.name)}{read.serves.has(fn.id) && <span className="text-light"> serves <span className="font-mono">{read.serves.get(fn.id)}</span></span>}{refs('calls', read.calls.get(fn.id), f.path)}{refs('links to', read.links.get(fn.id), f.path)}</li>
+                                <li key={fn.id}>{item(fn.id, code ? `${fn.name}()${overloads.has(fn.id) ? ' (overload)' : ''}` : fn.name)}{read.serves.has(fn.id) && <span className="text-light"> serves <span className="font-mono">{read.serves.get(fn.id)}</span></span>}{refs('calls', read.calls.get(fn.id), f.path)}{refs('links to', read.links.get(fn.id), f.path)}</li>
                               ))}
                             </ul>
                           )}

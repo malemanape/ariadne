@@ -58,9 +58,9 @@
 @utility panel {
   @apply border-2 border-ink bg-navy shadow-[4px_4px_0_var(--color-bg)];
 }
-/* Labels, chips and small headings: Space Grotesk 12 px uppercase, 1.2 px tracking. */
+/* Labels, chips and small headings: Space Grotesk 13 px uppercase, 1.2 px tracking. */
 @utility label {
-  @apply font-display text-xs font-semibold tracking-[1.2px] uppercase;
+  @apply font-display text-[13px] font-semibold tracking-[1.2px] uppercase;
 }
 @utility btn {
   @apply label border-2 border-stone bg-slate px-2 py-1 text-ink hover:border-ink disabled:opacity-40;

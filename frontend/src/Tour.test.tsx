@@ -15,7 +15,7 @@ describe('Tour', () => {
     expect(screen.getByText('The public API.')).toBeTruthy()
     expect((screen.getByText('‹ Back') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByText('Next ›'))
-    fireEvent.click(screen.getByText('pkg/__init__.py'))
+    fireEvent.click(screen.getByText('__init__.py'))
     expect(onStep).toHaveBeenCalledWith(2)
     expect(onSelect).toHaveBeenCalledWith('a')
   })

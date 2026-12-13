@@ -1,0 +1,35 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import App from './App'
+import type { Mode } from './Graph'
+
+// The views need a canvas or React Flow's measuring; stand in for them and show what they were given.
+vi.mock('./Graph', () => ({
+  default: ({ mode, thread, heat, impact }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown }) => (
+    <p>view: {mode}, {thread.length} steps, heat {heat ? 'on' : 'off'}, blast {impact ? 'on' : 'off'}</p>
+  ),
+}))
+vi.mock('./three/stage', () => ({ createStage: () => ({ setBuilt: () => {}, dispose: () => {} }) }))
+vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+  ok: true,
+  json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null }
+    : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } } : {},
+})))
+
+it('switches modes with the top-bar tabs, each with its own side panel', async () => {
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  await screen.findByText('view: thread, 0 steps, heat off, blast off')
+  const tab = (name: string) => screen.getByRole('button', { name })
+  expect(tab('Thread').getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByLabelText('Question')).toBeTruthy()
+
+  fireEvent.click(tab('Hotspots'))
+  await screen.findByText('view: hotspots, 0 steps, heat on, blast off')
+  expect(screen.getByText('Where work happens')).toBeTruthy()
+  expect(screen.queryByLabelText('Question')).toBeNull()
+
+  fireEvent.click(tab('Blast radius'))
+  expect(screen.getByText(/Pick a file or function in the view/)).toBeTruthy()
+  expect(screen.queryByRole('group', { name: 'Pixel size' })).toBeNull()
+})

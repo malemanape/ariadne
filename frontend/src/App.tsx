@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
-import Graph, { type Impact, type Level, type View } from './Graph'
+import Answer from './Answer'
+import BlastRadius from './BlastRadius'
+import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
+import HotspotList from './HotspotList'
 import NodePanel from './NodePanel'
+import StepList from './StepList'
+import { fileName } from './steps'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
 import { Indexing, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
-type Source = { node_id: string; file_path: string; start_line: number; end_line?: number }
+type Source = ThreadStep & { start_line: number; end_line?: number }
 type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; error?: string }
 
-// "[2]" / "[1, 3]" in an answer -> accent badges matching the numbered steps on the graph.
-function Answer({ text }: { text: string }) {
-  return (
-    <p className="whitespace-pre-wrap">
-      {text.split(/(\[\d+(?:,\s*\d+)*\])/).map((part, i) =>
-        i % 2 ? <span key={i} className="mx-0.5 rounded-full bg-thread px-1.5 text-xs font-semibold text-bg">{part.slice(1, -1)}</span> : part,
-      )}
-    </p>
-  )
-}
+// The mode tabs, each in its mood's colour (spec: Shared parts).
+const MODES: [Mode, string, string][] = [
+  ['thread', 'Thread', 'bg-thread'],
+  ['hotspots', 'Hotspots', 'bg-glow'],
+  ['blast', 'Blast radius', 'bg-impact'],
+]
+const NO_STEPS: Source[] = []
 
 export default function App() {
   const [url, setUrl] = useState('')
@@ -31,17 +33,21 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>('file')
   const [view, setView] = useState<View>('2D')  // lives here so the top bar can switch views without losing the step
-  const [pixel, setPixel] = useState(2)  // 3D: screen pixels per rendered pixel
+  const [mode, setMode] = useState<Mode>('thread')  // one at a time, the same in 2D, 3D and the list
+  const [heat, setHeat] = useState<Hotspots | null>(null)
+  const [heatError, setHeatError] = useState('')
+  const [blastRoot, setBlastRoot] = useState<string | null>(null)  // the file or function a blast radius starts from
   const [shown, setShown] = useState<number | null>(null)  // turn whose thread is on the graph
-  const [impact, setImpact] = useState<Impact | null>(null)  // a blast radius replaces the thread while shown
+  const [impact, setImpact] = useState<Impact | null>(null)  // what the blast radius panel found
 
   const active = shown === null ? undefined : turns[shown]
-  const thread = active?.node_ids?.length ? active.sources ?? [] : []
+  const thread = active?.node_ids?.length ? active.sources ?? NO_STEPS : NO_STEPS
   // Player position, tied to the turn it was set for so switching threads starts from "all steps".
   const [play, setPlay] = useState<{ turn: number; step: number | undefined } | null>(null)
   const step = play && play.turn === shown ? play.step : undefined
-  // "Play the thread" in the code panel: remount the player already playing (cleared when the thread changes).
-  const [autoplay, setAutoplay] = useState(0)
+  // "Play the thread" in the code panel: remount the player already playing; picking a step remounts it paused.
+  const [player, setPlayer] = useState({ key: 0, auto: false })
+  const restart = (auto: boolean) => setPlayer((p) => ({ key: p.key + 1, auto }))
   const onStep = useCallback((s: number | undefined) => setPlay(shown === null ? null : { turn: shown, step: s }), [shown])
   // A guided tour drives the graph like an answer's thread, one stop at a time.
   const [tour, setTour] = useState<{ stops: TourStop[]; step: number } | null>(null)
@@ -80,6 +86,9 @@ export default function App() {
     setSelected(null)
     setShown(null)
     setImpact(null)
+    setBlastRoot(null)
+    setHeat(null)
+    setMode('thread')
     setTour(null)
     setTourError('')
     setProgress(null)
@@ -107,7 +116,7 @@ export default function App() {
       if (r.stops.length === 0) return setTourError('No files to tour in this repo.')
       setTour({ stops: r.stops, step: 1 })
       setShown(null)
-      setImpact(null)
+      setSelected(null)
     } catch (err) {
       setTourError((err as Error).message)
     } finally {
@@ -124,8 +133,8 @@ export default function App() {
     try {
       const res = await api<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q })
       setShown(turns.length)
-      setAutoplay(0)
-      setImpact(null)
+      restart(false)
+      setSelected(null)
       setTour(null)
       setTurns((t) => [...t, { question: q, ...res }])
     } catch (err) {
@@ -135,13 +144,118 @@ export default function App() {
     }
   }
 
+  function changeMode(next: Mode) {
+    setMode(next)
+    setSelected(null)  // the side column shows the mode's own panel
+    if (next === 'blast' && selected && selected !== blastRoot) startBlast(selected)
+    if (next === 'hotspots' && !heat && repo) {
+      setHeatError('')
+      api<Hotspots>(`/repos/${repo.id}/hotspots`).then(setHeat, (e: Error) => setHeatError(e.message))
+    }
+  }
+
+  function startBlast(id: string) {
+    setMode('blast')
+    setImpact(null)
+    setBlastRoot(id)
+    setSelected(null)
+  }
+
+  // A click in the view: opens the code, except in blast radius mode, where it picks what changes.
+  const pick = (id: string) => (mode === 'blast' ? startBlast(id) : setSelected(id))
+
+  async function openFile(path: string) {
+    if (!repo) return
+    const { nodes } = await api<{ nodes: { id: string; kind: string; path: string }[] }>(`/repos/${repo.id}/graph?level=file`)
+    const file = nodes.find((n) => n.kind === 'file' && n.path === path)
+    if (file) setSelected(file.id)
+    else setHeatError(`${path} isn't in the index (deleted since, or a file Ariadne skips).`)
+  }
+
+  const goTo = (turn: number, s: number) => {
+    setShown(turn)
+    setTour(null)
+    setPlay({ turn, step: s })
+    restart(false)
+  }
+  const ready = repo?.status === 'ready'
+  const playable = mode === 'thread' && !tour && thread.length > 1
+
+  const answers = (
+    <>
+      {tour ? (
+        <Tour stops={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s })}
+          onEnd={() => setTour(null)} onSelect={setSelected} />
+      ) : (
+        <div className="space-y-1">
+          <button className="btn min-h-11" onClick={takeTour} disabled={touring}>
+            {touring ? 'Preparing the tour…' : 'Take the tour'}
+          </button>
+          {tourError && <p role="alert" className="text-sm text-error">{tourError}</p>}
+        </div>
+      )}
+      {turns.length === 0 && !tour && (
+        <p className="text-sm text-soft">Ask how something works. The answer lights up the thread: a numbered path through the code.</p>
+      )}
+      {turns.map((t, i) => {
+        const path = t.node_ids?.length ? t.sources ?? [] : []
+        return (
+          <article key={i} className="space-y-3 border-t-2 border-slate pt-3">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-base">{t.question}</h2>
+              {path.length > 0 && (
+                <button
+                  className="btn shrink-0"
+                  aria-pressed={shown === i}
+                  onClick={() => { setShown(shown === i ? null : i); setTour(null); restart(false) }}
+                >
+                  {shown === i ? 'Hide thread' : 'Show thread'}
+                </button>
+              )}
+            </div>
+            {path.length > 0 && <StepList steps={path} current={shown === i ? step : undefined} onStep={(s) => goTo(i, s)} onOpen={setSelected} />}
+            {t.error && <p role="alert" className="text-sm text-error">{t.error}</p>}
+            {t.answer && (
+              <details open>
+                <summary className="label cursor-pointer py-1 text-light">Answer</summary>
+                <Answer text={t.answer} steps={path.length} onStep={(s) => goTo(i, s)} />
+              </details>
+            )}
+            {path.length === 0 && t.sources && t.sources.length > 0 && (
+              <div className="text-sm">
+                <p className="label text-light">Read for this answer</p>
+                <ul className="font-mono">
+                  {t.sources.map((s) => (
+                    <li key={s.node_id}>
+                      <button className="link break-all" title={s.file_path} onClick={() => setSelected(s.node_id)}>{fileName(s.file_path)}:{s.start_line}</button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </article>
+        )
+      })}
+    </>
+  )
+
   return (
-    <main className="space-y-6 p-4">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <main className="flex min-h-dvh flex-col md:h-dvh">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-slate px-4 py-2">
         <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
-        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-xs">{repo.url.replace('https://github.com/', '')}</span>}
-        {repo?.status === 'ready' && (
-          <div role="group" aria-label="View" className="flex border-2 border-stone">
+        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repo.url.replace('https://github.com/', '')}</span>}
+        {ready && (
+          <div role="group" aria-label="Mode" className="flex border-2 border-stone">
+            {MODES.map(([id, name, color]) => (
+              <button key={id} aria-pressed={mode === id} onClick={() => changeMode(id)}
+                className={`label min-h-11 px-3 ${mode === id ? `${color} text-bg` : 'bg-slate text-ink hover:bg-stone'}`}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+        {ready && (
+          <div role="group" aria-label="View" className="flex border-2 border-stone md:ml-auto">
             {(['2D', '3D', 'List'] as const).map((name) => (
               <button key={name} aria-pressed={view === name} onClick={() => setView(name)}
                 className={`label min-h-11 px-3 ${view === name ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}>
@@ -150,94 +264,55 @@ export default function App() {
             ))}
           </div>
         )}
-        {repo?.status === 'ready' && view === '3D' && (
-          <div role="group" aria-label="Pixel size" className="flex items-center border-2 border-stone">
-            <span className="label px-2 text-light" aria-hidden>Pixel</span>
-            {[1, 2, 3, 4].map((p) => (
-              <button key={p} aria-pressed={pixel === p} aria-label={`Pixel size ${p}`} onClick={() => setPixel(p)}
-                className={`label min-h-11 min-w-11 ${pixel === p ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}>
-                {p}
-              </button>
-            ))}
-          </div>
-        )}
-        {(repo || repoError) && <button className="btn" onClick={reset}>New repo</button>}
+        {(repo || repoError) && <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={reset}>New repo</button>}
       </header>
 
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
       {(repoError || repo?.status === 'failed') && (
         <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
       )}
-      {busy && <Indexing repo={repo.url} progress={progress} />}
+      {busy && !repoError && <Indexing repo={repo.url} progress={progress} />}
 
-      {repo?.status === 'ready' && (
-        <div className="flex flex-col gap-6 md:flex-row">
-        <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden panel md:flex-3">
-          <div className="min-w-0 flex-1">
-            <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={graphThread} step={graphStep}
-              impact={impact} onClearImpact={() => setImpact(null)} as={view} pixel={pixel} />
-          </div>
-          {selected && (
-            <div className="w-80 shrink-0">
-              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={setImpact}
-                thread={graphThread} onPlay={!tour && thread.length > 1 ? () => { onStep(1); setAutoplay((n) => n + 1) } : undefined} />
+      {ready && (
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <section aria-label="Code graph" className="flex h-[70dvh] min-w-0 flex-col md:h-auto md:flex-1">
+            <div className="min-h-0 flex-1">
+              <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
+                selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
+                thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
+                impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null} />
             </div>
-          )}
-        </section>
-        <section className="space-y-4 md:flex-2">
-          {tour ? (
-            <Tour stops={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s })}
-              onEnd={() => setTour(null)} onSelect={setSelected} />
-          ) : (
-            <div className="space-y-1">
-              <button className="btn" onClick={takeTour} disabled={touring}>
-                {touring ? 'Preparing the tour…' : 'Take the tour'}
-              </button>
-              {tourError && <p role="alert" className="text-sm text-error">{tourError}</p>}
-            </div>
-          )}
-          {turns.map((t, i) => (
-            <article key={i} className="space-y-2 border-t-2 border-slate pt-3">
-              <div className="flex items-start justify-between gap-2">
-                <p className="font-medium">{t.question}</p>
-                {t.node_ids && t.node_ids.length > 0 && (
-                  <button
-                    className="btn shrink-0"
-                    aria-pressed={shown === i}
-                    onClick={() => { setShown(shown === i ? null : i); setImpact(null); setTour(null); setAutoplay(0) }}
-                  >
-                    {shown === i ? 'Hide thread' : 'Show thread'}
-                  </button>
+            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} />}
+          </section>
+          <aside aria-label={selected ? 'Code' : 'Ask and answers'} className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2">
+            {selected ? (
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
+                thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
+            ) : (
+              <>
+                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                  {mode === 'thread' && answers}
+                  {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} />}
+                  {mode === 'blast' && (blastRoot
+                    ? <BlastRadius key={blastRoot} repoId={repo.id} rootId={blastRoot} onSelect={setSelected} onShow={setImpact} />
+                    : <p className="text-sm text-soft">Pick a file or function in the view to see what may be affected if it changes.</p>)}
+                </div>
+                {mode === 'thread' && (
+                  <form onSubmit={ask} className="flex gap-2 border-t-2 border-stone p-4">
+                    <label htmlFor="q" className="sr-only">Question</label>
+                    <input
+                      id="q"
+                      className="field min-h-11 min-w-0 flex-1 text-base"
+                      placeholder="How does … work?"
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                    />
+                    <button className="btn-primary min-h-11" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
+                  </form>
                 )}
-              </div>
-              {shown === i && thread.length > 1 && <ThreadPlayer key={autoplay} autoplay={autoplay > 0} total={thread.length} step={step} onStep={onStep} />}
-              {t.error && <p className="text-error">{t.error}</p>}
-              {t.answer && <Answer text={t.answer} />}
-              {t.sources && t.sources.length > 0 && (
-                <ol className="list-decimal pl-6 font-mono text-sm">
-                  {t.sources.map((s) => (
-                    <li key={s.node_id}>
-                      <button className="link" onClick={() => setSelected(s.node_id)}>
-                        {s.file_path}:{s.start_line}
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </article>
-          ))}
-          <form onSubmit={ask} className="flex gap-2">
-            <label htmlFor="q" className="sr-only">Question</label>
-            <input
-              id="q"
-              className="field flex-1"
-              placeholder="How does … work?"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-            />
-            <button className="btn-primary" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
-          </form>
-        </section>
+              </>
+            )}
+          </aside>
         </div>
       )}
     </main>

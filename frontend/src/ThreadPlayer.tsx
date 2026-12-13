@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
+import type { ThreadStep } from './Graph'
+import { stepPlace } from './steps'
 import { useReducedMotion } from './useReducedMotion'
 
-const TICK_MS = 1200
-const BTN = 'btn'
+const TICK_MS = 2600  // long enough for the camera to settle and the step's name to be read
 
-// Steps through an answer's thread on the graph. `step` undefined = the whole thread is shown.
-// With reduced motion there is no autoplay: the whole thread shows, and back / next still work.
-export default function ThreadPlayer({ total, step, onStep, autoplay = false }: {
-  total: number; step: number | undefined; onStep: (step: number | undefined) => void
+// The yarn ribbon under the view: where the thread is, a knot per step, and the controls. `step` undefined = the
+// whole thread is shown. With reduced motion there is no autoplay: the whole thread shows, and back / next still work.
+export default function ThreadPlayer({ steps, step, onStep, autoplay = false }: {
+  steps: ThreadStep[]; step: number | undefined; onStep: (step: number | undefined) => void
   autoplay?: boolean  // start playing on mount
 }) {
+  const total = steps.length
   const reduced = useReducedMotion()
   const [playing, setPlaying] = useState(autoplay)
   const current = step ?? total
@@ -31,16 +33,31 @@ export default function ThreadPlayer({ total, step, onStep, autoplay = false }: 
   }
 
   return (
-    <div role="group" aria-label="Play the thread" className="flex flex-wrap items-center gap-1">
-      <button className={BTN} onClick={() => go(Math.max(1, current - 1))} disabled={current <= 1} aria-label="Previous step">‹</button>
-      {!reduced && (running
-        ? <button className={BTN} onClick={() => setPlaying(false)}>Pause</button>
-        : <button className={BTN} onClick={play}>Play</button>)}
-      <button className={BTN} onClick={() => go(Math.min(total, current + 1))} disabled={current >= total} aria-label="Next step">›</button>
-      <span aria-live="polite" className="text-xs text-light">
-        {step === undefined ? `All ${total} steps` : `Step ${current} of ${total}`}
-      </span>
-      {step !== undefined && <button className={BTN} onClick={() => go(undefined)}>Show all</button>}
+    <div role="group" aria-label="Play the thread" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t-2 border-ink bg-navy px-3 py-1">
+      <div className="flex items-center gap-1">
+        <button className="btn min-h-11 min-w-11" onClick={() => go(Math.max(1, current - 1))} disabled={current <= 1} aria-label="Previous step">‹</button>
+        {!reduced && (running
+          ? <button className="btn-primary min-h-11 min-w-20" onClick={() => setPlaying(false)}>Pause</button>
+          : <button className="btn-primary min-h-11 min-w-20" onClick={play}>Play</button>)}
+        <button className="btn min-h-11 min-w-11" onClick={() => go(Math.min(total, current + 1))} disabled={current >= total} aria-label="Next step">›</button>
+      </div>
+      <p aria-live="polite" className="text-sm font-semibold">
+        {step === undefined ? `All ${total} steps` : `Step ${current} of ${total} · ${stepPlace(steps[current - 1])}`}
+      </p>
+      <div className="flex min-w-40 flex-1 items-center">
+        {steps.map((s, i) => {
+          const n = i + 1, done = n <= current
+          return (
+            <div key={i} className={`flex items-center ${i ? 'flex-1' : ''}`}>
+              {i > 0 && <span aria-hidden className={`h-1 flex-1 ${done ? 'bg-thread' : 'bg-stone'}`} />}
+              <button onClick={() => go(n)} aria-label={`Step ${n}: ${stepPlace(s)}`} title={stepPlace(s)} className="grid size-11 place-items-center">
+                <span className={`rounded-full border-2 ${n === step ? 'size-5 border-ink bg-thread' : done ? 'size-3.5 border-thread bg-thread' : 'size-3.5 border-light bg-navy'}`} />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      {step !== undefined && <button className="btn min-h-11" onClick={() => go(undefined)}>Show all</button>}
     </div>
   )
 }
