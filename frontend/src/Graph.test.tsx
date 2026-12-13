@@ -22,7 +22,7 @@ describe('Graph 2D / 3D', () => {
     await screen.findByText('a.py')
     const badges = () => [...document.querySelectorAll('.react-flow__node .rounded-full')].map((b) => b.textContent)
     expect(badges()).toEqual(['1'])
-    rerender(<Graph {...props} threeD />)
+    rerender(<Graph {...props} as="3D" />)
     expect(screen.getByText('3D at step 1')).toBeTruthy()
     rerender(<Graph {...props} />)
     await screen.findByText('a.py')

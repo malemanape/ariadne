@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
-import Graph, { type Impact, type Level } from './Graph'
+import Graph, { type Impact, type Level, type View } from './Graph'
 import NodePanel from './NodePanel'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
@@ -30,7 +30,7 @@ export default function App() {
   const [asking, setAsking] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>('file')
-  const [threeD, setThreeD] = useState(false)  // lives here so the top bar can switch views without losing the step
+  const [view, setView] = useState<View>('2D')  // lives here so the top bar can switch views without losing the step
   const [pixel, setPixel] = useState(2)  // 3D: screen pixels per rendered pixel
   const [shown, setShown] = useState<number | null>(null)  // turn whose thread is on the graph
   const [impact, setImpact] = useState<Impact | null>(null)  // a blast radius replaces the thread while shown
@@ -142,15 +142,15 @@ export default function App() {
         {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-xs">{repo.url.replace('https://github.com/', '')}</span>}
         {repo?.status === 'ready' && (
           <div role="group" aria-label="View" className="flex border-2 border-stone">
-            {([[false, '2D'], [true, '3D']] as const).map(([on, name]) => (
-              <button key={name} aria-pressed={threeD === on} onClick={() => setThreeD(on)}
-                className={`label min-h-11 px-3 ${threeD === on ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}>
+            {(['2D', '3D', 'List'] as const).map((name) => (
+              <button key={name} aria-pressed={view === name} onClick={() => setView(name)}
+                className={`label min-h-11 px-3 ${view === name ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}>
                 {name}
               </button>
             ))}
           </div>
         )}
-        {repo?.status === 'ready' && threeD && (
+        {repo?.status === 'ready' && view === '3D' && (
           <div role="group" aria-label="Pixel size" className="flex items-center border-2 border-stone">
             <span className="label px-2 text-light" aria-hidden>Pixel</span>
             {[1, 2, 3, 4].map((p) => (
@@ -175,7 +175,7 @@ export default function App() {
         <section aria-label="Code graph" className="flex h-[70vh] overflow-hidden panel md:flex-3">
           <div className="min-w-0 flex-1">
             <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} selectedId={selected} onSelect={setSelected} thread={graphThread} step={graphStep}
-              impact={impact} onClearImpact={() => setImpact(null)} threeD={threeD} pixel={pixel} />
+              impact={impact} onClearImpact={() => setImpact(null)} as={view} pixel={pixel} />
           </div>
           {selected && (
             <div className="w-80 shrink-0">
