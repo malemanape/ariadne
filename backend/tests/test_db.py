@@ -100,8 +100,8 @@ def test_graph_queries_skip_code_and_embedding(monkeypatch):
 
 def test_details_ask_for_ids_only(monkeypatch):
     seen = mock(monkeypatch, [{"id": "s1"}])
-    assert db.details("r1") == {"code": ["s1"], "documented": ["s1"], "decorated": ["s1"]}
-    assert [r.url.params["kind"] for r in seen] == ["eq.section", "in.(function,class)", "in.(function,class)"]
+    assert db.details("r1") == {"code": ["s1"], "documented": ["s1"], "decorated": ["s1"], "overloads": ["s1"]}
+    assert [r.url.params["kind"] for r in seen] == ["eq.section", "in.(function,class)", "in.(function,class)", "eq.function"]
     assert all(r.url.params["select"] == "id" for r in seen)
 
 
@@ -130,3 +130,13 @@ def test_graph_queries_page_past_the_row_cap(monkeypatch):
     assert db.list_edges("r1", "imports") == rows
     assert [r.url.params["offset"] for r in seen] == ["0", "2", "4"]  # 2 + 2 + 1: the short page ends it
     assert all(r.url.params["order"] == "source_id,target_id" for r in seen)
+
+
+@pytest.mark.parametrize(("code", "is_overload"), [
+    ("@overload\ndef f(a: int) -> int: ...\n", True),
+    ("    @staticmethod\n    @t.overload\n    def f(a): ...\n", True),
+    ("@overloaded\ndef f(a): ...\n", False),
+    ("def f(a):\n    # see\n    @overload\n    def g(): ...\n", False),
+])
+def test_overload_pattern(code, is_overload):
+    assert bool(re.search(db.OVERLOAD, code)) is is_overload
