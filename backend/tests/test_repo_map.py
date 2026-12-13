@@ -21,7 +21,7 @@ CONTAINS = [
 
 
 def test_files_get_a_floor_per_class_and_a_room_per_function():
-    out = repo_map.build(FILES, CLASSES, FUNCTIONS, CONTAINS, [{"source_id": "f2", "target_id": "f1", "kind": "imports"}])
+    out = repo_map.build(FILES, CLASSES, FUNCTIONS, CONTAINS, {"imports": [{"source_id": "f2", "target_id": "f1", "kind": "imports"}], "calls": []}, ["s1"])
     a, b = out["files"]
     assert (a["path"], a["lines"]) == ("a.py", 120)
     assert a["sections"] == [
@@ -31,8 +31,18 @@ def test_files_get_a_floor_per_class_and_a_room_per_function():
     ]
     assert b["sections"] == [{"class": None, "functions": []}]  # an empty file still has a ground floor
     assert out["imports"] == [{"source_id": "f2", "target_id": "f1"}]
+    assert (out["calls"], out["code"]) == ([], ["s1"])
+
+
+def test_deeper_doc_sections_share_their_top_headings_floor():
+    sections = [node("s2", "section", "Use › v1.0", "a.md", 5), node("s3", "section", "Use › v1.0 › Keys", "a.md", 9)]
+    contains = [{"source_id": "f", "target_id": "s1"}, {"source_id": "s1", "target_id": "s2"}, {"source_id": "s2", "target_id": "s3"}]
+    out = repo_map.build([node("f", "file", "a.md", "a.md", 1)], [node("s1", "section", "Use", "a.md", 1)], sections, contains, {})
+    assert out["files"][0]["sections"] == [
+        {"class": {"id": "s1", "name": "Use"}, "functions": [{"id": "s2", "name": "v1.0"}, {"id": "s3", "name": "Keys"}]},
+    ]
 
 
 def test_no_empty_ground_floor_when_a_file_only_has_classes():
-    out = repo_map.build(FILES[:1], CLASSES[1:], FUNCTIONS[1:3], CONTAINS[1:4], [])
+    out = repo_map.build(FILES[:1], CLASSES[1:], FUNCTIONS[1:3], CONTAINS[1:4], {})
     assert [s["class"]["name"] for s in out["files"][0]["sections"]] == ["Signer"]

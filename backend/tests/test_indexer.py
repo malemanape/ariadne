@@ -197,3 +197,16 @@ def test_index_repo_survives_db_without_markdown_kinds(monkeypatch):
     indexer.index_repo("r1", "https://github.com/o/r")
     assert statuses[-1] == ("ready", None)
     assert [n.kind for chunk, _ in inserted for n in chunk] == ["file", "file"]
+
+
+def test_classes_inherit_repo_bases_same_file_first_then_imported():
+    from app.parser import parse_file
+    src = {
+        "a.py": "class Base: pass\nclass A(Base, mod.Mixin, metaclass=M): pass\nclass E(Exception): pass\n",
+        "b.py": "from .a import Base\nclass B(Base):\n  pass\nclass Mixin(object): pass\n",
+    }
+    nodes = [n for p, s in src.items() for n in parse_file(p, s)]
+    ids = [f"{n.path}:{n.name}" for n in nodes]
+    assert [e for e in indexer.build_edges(nodes, ids) if e[2] == "inherits"] == [
+        ("a.py:A", "a.py:Base", "inherits"), ("a.py:A", "b.py:Mixin", "inherits"), ("b.py:B", "a.py:Base", "inherits"),
+    ]

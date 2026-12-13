@@ -20,7 +20,7 @@ MAX_EMBED_CHARS = 8000
 OPTIONAL_KINDS = {"chunk": "005_chunks", "section": "006_markdown", "skill": "007_skills"}
 OPTIONAL_EDGES = {
     "calls": "002_call_edges", "handles": "004_routes", "links": "006_markdown", "embeds": "006_markdown", "mentions": "006_markdown",
-    "uses": "007_skills",
+    "uses": "007_skills", "inherits": "008_inherits",
 }
 
 
@@ -104,7 +104,7 @@ def route_nodes(nodes: list[Node]) -> list[Node]:
 
 def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]:
     """(source_id, target_id, kind): a file/class `contains` its direct children; a file `imports` repo files;
-    a function `calls` repo functions; a route `handles` -> its handler function."""
+    a function `calls` repo functions; a route `handles` -> its handler function; a class `inherits` its repo bases."""
     by_key = {(n.path, "" if n.kind == "file" else n.name): i for n, i in zip(nodes, ids)}
     # Imports resolve within one language: {language: {module key: path}}.
     modules: dict[str, dict[str, str]] = {}
@@ -142,11 +142,26 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
         if n.kind == "skill":
             folder = posixpath.dirname(n.path)
             edges.update((i, f, "uses") for p, f in files.items() if not folder or p.startswith(folder + "/"))
+    classes = [(n.path, n.name, i) for n, i in zip(nodes, ids) if n.kind == "class"]
     for n, i in zip(nodes, ids):
         for kind, target in n.refs:
-            if (t := _ref_target(kind, target, n.path, files, symbols)) and t != i:
+            if kind == "inherits":
+                t = _base_target(target, n.path, classes, imported.get(n.path, set()))
+            else:
+                t = _ref_target(kind, target, n.path, files, symbols)
+            if t and t != i:
                 edges.add((i, t, kind))
     return sorted(edges)
+
+
+def _base_target(name: str, path: str, classes: list[tuple[str, str, str]], imported: set[str]) -> str | None:
+    """A base class by name -> its class id: in the same file first, then in files this one imports, then the only
+    class of that name in the repo. Library bases (Exception, BaseModel) resolve to nothing."""
+    named = [(p, i) for p, n, i in classes if n.rpartition(".")[2] == name]
+    for pick in ([i for p, i in named if p == path], [i for p, i in named if p in imported], [i for _, i in named]):
+        if len(pick) == 1:
+            return pick[0]
+    return None
 
 
 def _symbols(nodes: list[Node], ids: list[str]) -> dict[str, str]:

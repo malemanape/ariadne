@@ -162,41 +162,6 @@ export function plaque(text: string, { size = 28, unit = 56, bg = C.navy as stri
 }
 
 export type Section = { class: { id: string; name: string } | null; functions: { id: string; name: string }[] }
-const IN_R = 4.2, IN_H = 2.0
-
-// A keep cut open (the back half stands, the front is gone): one floor per section, a desk per function around
-// the wall. Desks carry { id, label } for picking. (7.6 adds stairs, strings, curtains and the key.)
-export function interior(sections: Section[]) {
-  const g = new THREE.Group()
-  const desks: THREE.Mesh[] = []
-  const back = FRONT + Math.PI / 2
-  const wallMat = new THREE.MeshLambertMaterial({ color: C.mid, side: THREE.DoubleSide })
-  sections.forEach((s, f) => {
-    const y = f * IN_H
-    const light = new THREE.PointLight(C.impact, 10, 8, 1.2)
-    light.position.set(-1, y + 1.4, -1)
-    g.add(light)
-    g.add(mesh(new THREE.CylinderGeometry(IN_R, IN_R, 0.2, 40, 1, false, back - 0.2, Math.PI + 0.4), mat(f % 2 ? C.sand : C.terra), 0, y, 0))
-    g.add(mesh(new THREE.CylinderGeometry(IN_R, IN_R, IN_H, 40, 1, true, back, Math.PI), wallMat, 0, y + IN_H / 2, 0))
-    const sign = plaque(s.class ? `class ${s.class.name}` : 'top-level functions', { size: 24, unit: 60, bg: C.ink, fg: C.bg })
-    const [lx, lz] = around(IN_R + 0.6, back + Math.PI + 0.25)
-    sign.position.set(lx, y + 1.0, lz)
-    g.add(sign)
-    s.functions.forEach((fn, i) => {
-      const a = back + ((i + 0.5) / s.functions.length) * Math.PI
-      const [x, z] = around(IN_R - 1.0, a)
-      const desk = box(0.9, 0.5, 0.5, own(C.brown), x, y + 0.35, z)
-      desk.rotation.y = a
-      desk.userData = { id: fn.id, label: s.class ? `${s.class.name}.${fn.name}` : fn.name }
-      desks.push(desk)
-      g.add(desk)
-      g.add(mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(C.impact, C.impact), x, y + 0.75, z))
-      const [cx, cz] = around(IN_R - 1.7, a)
-      g.add(box(0.35, 0.4, 0.35, mat(C.plum), cx, y + 0.3, cz))  // chair
-    })
-  })
-  return { group: g, desks, height: sections.length * IN_H, radius: IN_R }
-}
 
 // A seeded random source (mulberry32): the same seed always gives the same island.
 export function rng(seed: number) {

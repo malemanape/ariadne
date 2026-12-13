@@ -309,6 +309,7 @@ def test_map_builds_from_nodes_and_edges(api, monkeypatch):
     asked = []
     monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: asked.append(kind) or [])
     monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: asked.append(kind) or [])
-    monkeypatch.setattr(main.repo_map, "build", lambda *parts: {"files": [], "imports": [], "parts": len(parts)})
-    assert client.get(f"/repos/{ID}/map").json()["parts"] == 5
-    assert asked == ["section", "file", "class", "function", "contains", "imports"]
+    monkeypatch.setattr(main.db, "sections_with_code", lambda rid: ["s1"])
+    out = client.get(f"/repos/{ID}/map").json()
+    assert out == {"files": [], "code": ["s1"], "imports": [], "calls": [], "inherits": [], "links": [], "embeds": []}
+    assert asked == ["section", "file", "class", "function", "contains", "imports", "calls", "inherits", "links", "embeds"]

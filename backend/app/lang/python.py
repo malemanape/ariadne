@@ -34,9 +34,17 @@ def _definitions(block, path: str, data: bytes, prefix: str, routers: dict[str, 
             data[child.start_byte : child.end_byte].decode(errors="replace"),
             calls=_calls(d.child_by_field_name("body")) if kind == "function" else [],
             routes=_routes(child, routers) if kind == "function" and child is not d else [],
+            refs=[("inherits", b) for b in _bases(d)] if kind == "class" else [],
         )
         if kind == "class":
             yield from _definitions(d.child_by_field_name("body"), path, data, prefix=name + ".", routers=routers)
+
+
+def _bases(cls) -> list[str]:
+    """`class A(Base, mod.Other, metaclass=M)` -> ["Base", "Other"]: base classes by their last name, `object` left out."""
+    args = cls.child_by_field_name("superclasses")
+    names = [a.text.decode().rpartition(".")[2] for a in (args.named_children if args else []) if a.type in ("identifier", "attribute")]
+    return [n for n in names if n != "object"]
 
 
 def _routers(root) -> dict[str, tuple[str, str]]:

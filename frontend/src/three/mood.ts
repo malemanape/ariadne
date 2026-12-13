@@ -20,6 +20,9 @@ export const GLOW: Record<Mood, [string, string]> = {
   dusk: [C.impact, C.thread],  // may be affected
 }
 
+// The sky through an interior's windows: [colour, emissive].
+export const PANE: Record<Mood, [string, string]> = { golden: [C.sunset, C.thread], night: [C.navy, C.navy], dusk: [C.wine, C.wine] }
+
 const STOPS: Record<Mood, [number, string][]> = {
   golden: [[0, C.navy], [0.32, C.plum], [0.55, C.wine], [0.74, C.thread], [0.88, C.impact], [1, C.cream]],
   night: [[0, C.bg], [0.5, C.navy], [0.85, C.blue], [1, C.teal]],

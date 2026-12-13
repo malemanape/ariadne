@@ -158,6 +158,15 @@ def list_nodes(repo_id: str, kind: str) -> list[dict]:
     )
 
 
+def sections_with_code(repo_id: str) -> list[str]:
+    """Ids of the doc sections that hold a fenced code block."""
+    rows = _all_rows(
+        "/nodes",
+        {"repo_id": f"eq.{repo_id}", "kind": "eq.section", "or": "(code.like.*```*,code.like.*~~~*)", "select": "id", "order": "id"},
+    )
+    return [r["id"] for r in rows]
+
+
 def list_edges(repo_id: str, kind: str) -> list[dict]:
     return _all_rows(
         "/edges",
