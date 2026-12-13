@@ -42,4 +42,5 @@ city.setThread(impact ? [] : m.walk)
 city.pulse(m.pulse)
 const enter = byPath.get(q.get('enter') ?? '')
 if (enter) city.enter(enter)
+if (q.has('island')) city.flyTo(q.get('island'))  // ?island=<folder path>
 requestAnimationFrame(() => requestAnimationFrame(() => { document.title = 'ready' }))

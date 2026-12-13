@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
-import { createCity, type City, type RepoMap } from './three/scene'
-import { buildingOf } from './three/layout'
+import { createCity, type City, type Place, type RepoMap } from './three/scene'
+import { buildingOf, layout } from './three/layout'
 import { marks } from './three/marks'
 import { keyOf, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
+
+const ALL = '\n'  // the select's value for no island; a folder path can be "" (the root)
+const ARCHIPELAGO: Place = { island: null, file: null }
 
 type Hotspots = { files: Record<string, number> }
 
@@ -20,7 +23,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
   const [error, setError] = useState('')
   const [city, setCity] = useState<City | null>(null)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
-  const [insideId, setInsideId] = useState<string | null>(null)
+  const [place, setPlace] = useState<Place>(ARCHIPELAGO)
   const reduced = useReducedMotion()
   const select = useRef(onSelect)
   useEffect(() => { select.current = onSelect })
@@ -42,10 +45,10 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
         select.current(id)
       },
       onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
-      onInside: setInsideId,
+      onPlace: setPlace,
     })
     setCity(c)
-    return () => { c.dispose(); setCity(null) }
+    return () => { c.dispose(); setCity(null); setPlace(ARCHIPELAGO) }
   }, [map, reduced])
 
   // The mode picks the mood and what glows: thread or tour steps, hotspots, or a blast radius (three/marks.ts).
@@ -61,17 +64,31 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
   useEffect(() => { city?.setPixel(pixel) }, [city, pixel])
 
   useEffect(() => {
-    if (!city || !insideId) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') city.exit() }
+    if (!city || place.island === null) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') city.back() }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [city, insideId])
+  }, [city, place])
 
-  const inside = map?.files.find((f) => f.id === insideId)
+  const inside = map?.files.find((f) => f.id === place.file)
+  const islands = useMemo(() => (map ? layout(map.files) : []), [map])
+  const island = islands.find((i) => i.path === place.island)
   return (
     <div className="relative h-full w-full bg-bg">
       <div ref={box} className="h-full w-full" aria-label="3D view of the repo: each file is a building, each folder a platform" role="img" />
       {!map && <p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
+      {city && !inside && (
+        <div className="absolute bottom-2 right-2 flex max-w-64 flex-col items-start gap-2 panel p-2 text-xs text-ink">
+          <label className="flex flex-col gap-1">
+            <span className="label text-light">Fly to an island</span>
+            <select className="field min-h-11" value={place.island ?? ALL} onChange={(e) => city.flyTo(e.target.value === ALL ? null : e.target.value)}>
+              <option value={ALL}>The whole archipelago</option>
+              {islands.map((i) => <option key={i.path} value={i.path}>{i.name}</option>)}
+            </select>
+          </label>
+          {island && <button className="btn" onClick={() => city.back()}>Back to the archipelago</button>}
+        </div>
+      )}
       {inside && (
         <div className="absolute bottom-2 right-2 max-w-64 panel p-2 font-mono text-xs text-ink">
           <p className="mb-1 break-all">Inside {inside.path}</p>
@@ -84,8 +101,8 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
             ))}
           </ul>
           <p className="mb-2 text-light">Click a {buildingOf(inside.path) === 'keep' ? 'desk' : 'table'} to open it.</p>
-          <button className="btn" onClick={() => city?.exit()}>
-            Back to the map
+          <button className="btn" onClick={() => city?.back()}>
+            Back to {island?.name ?? 'the island'}
           </button>
         </div>
       )}

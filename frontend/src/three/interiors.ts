@@ -12,6 +12,7 @@ export type Interior = {
   glass: THREE.MeshLambertMaterial  // the windows, showing the mood's sky
   height: number
   radius: number
+  open: (u: number) => void  // the front walls swing open, 0 (shut) to 1 (gone)
   visit: (id: string | null) => void  // the desk the thread is at glows, with Ariadne beside it
 }
 
@@ -81,6 +82,25 @@ function visits(g: THREE.Group, desks: THREE.Mesh<THREE.BufferGeometry, THREE.Me
   }
 }
 
+// Two front walls on hinges at [x, z], each turning its own way.
+function doors(g: THREE.Group, panels: { wall: THREE.Mesh; hinge: [number, number]; turn: number }[]) {
+  const hung = panels.map(({ wall, hinge: [x, z], turn }) => {
+    const h = new THREE.Group()
+    h.position.set(x, 0, z)
+    wall.position.x -= x
+    wall.position.z -= z
+    h.add(wall)
+    g.add(h)
+    return { h, turn }
+  })
+  return (u: number) => {
+    for (const { h, turn } of hung) {
+      h.visible = u < 1
+      h.rotation.y = turn * u
+    }
+  }
+}
+
 const IN_R = 4.2, IN_H = 2.0
 
 // A keep: the back half stands, the front is gone. One floor per class, a desk per function around the wall.
@@ -145,7 +165,13 @@ export function keepInterior(sections: Section[], room: Room): Interior {
     mid.y = Math.max(A.y, B.y) + (A.y === B.y ? 0.55 : 0.2)
     g.add(tube([A, mid, B], 0.05, string))
   }
-  return { group: g, desks, glass, height: sections.length * IN_H, radius: IN_R, visit: visits(g, desks, C.brown) }
+  const H = sections.length * IN_H
+  const front = (start: number) => mesh(new THREE.CylinderGeometry(IN_R, IN_R, H, 20, 1, true, start, Math.PI / 2), wallMat, 0, H / 2, 0)
+  const open = doors(g, [
+    { wall: front(back + Math.PI), hinge: around(IN_R, back + Math.PI), turn: -2 },
+    { wall: front(back + Math.PI * 1.5), hinge: around(IN_R, back), turn: 2 },
+  ])
+  return { group: g, desks, glass, height: H, radius: IN_R, open, visit: visits(g, desks, C.brown) }
 }
 
 const W = 9, D = 6, LIB_H = 2.4
@@ -204,5 +230,10 @@ export function libraryInterior(sections: Section[], room: Room): Interior {
       g.add(table, top)
     })
   })
-  return { group: g, desks, glass, height: sections.length * LIB_H, radius: 5.4, visit: visits(g, desks, C.sand) }
+  const H = sections.length * LIB_H
+  const open = doors(g, [
+    { wall: mesh(new THREE.PlaneGeometry(W, H), wallMat, 0, H / 2, D / 2), hinge: [-W / 2, D / 2], turn: -2 },
+    { wall: at(mesh(new THREE.PlaneGeometry(D, H), wallMat), W / 2, H / 2, 0, Math.PI / 2), hinge: [W / 2, -D / 2], turn: 2 },
+  ])
+  return { group: g, desks, glass, height: H, radius: 5.4, open, visit: visits(g, desks, C.sand) }
 }
