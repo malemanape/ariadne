@@ -35,6 +35,7 @@ export function arch(w: number, h: number, material: THREE.Material) {
 }
 
 // Any building on an island. Windows: one material per floor (keeps) or one for the whole building.
+export const KEEP_R = 1.3, KEEP_FLOOR = 0.8, BASE = 0.4  // a keep's usual radius, floor height and plinth; its interior fits them
 export type Keep = {
   group: THREE.Group
   windows: THREE.MeshLambertMaterial[]  // one per floor, lit when the thread reaches that floor or the file is hot
@@ -45,38 +46,39 @@ export type Keep = {
 // A code file as a keep: a round tower, one floor per class (a band marks each), arched windows, a door,
 // battlements and a cone roof; an entry point gets a spire instead. Square on Java-style islands.
 // shortcut: ~40 meshes per keep, unmerged; fine for the ~300-file cap, merge geometries if big repos stutter.
-export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = false, square = false }: {
+export function keep({ floors, r = KEEP_R, floorH = KEEP_FLOOR, wall = C.mid, entry = false, square = false }: {
   floors: number; r?: number; floorH?: number; wall?: string; entry?: boolean; square?: boolean
 }): Keep {
   const g = new THREE.Group()
   const segs = square ? 4 : 24  // a 4-sided cylinder is a square tower
   const turn = (m: THREE.Mesh) => { if (square) m.rotation.y = Math.PI / 4; return m }
+  const wide = square ? r * 1.35 : r  // a square tower holds the same round room
   const walls = mat(wall)
   const windows: THREE.MeshLambertMaterial[] = []
-  g.add(mesh(new THREE.CylinderGeometry(r + 0.3, r + 0.45, 0.4, 24), mat(C.slate), 0, 0.2, 0))  // plinth
-  let y = 0.4
+  g.add(mesh(new THREE.CylinderGeometry(wide + 0.3, wide + 0.45, BASE, 24), mat(C.slate), 0, 0.2, 0))  // plinth
+  let y = BASE
   for (let f = 0; f < floors; f++) {
-    g.add(turn(mesh(new THREE.CylinderGeometry(r, r, floorH, segs), walls, 0, y + floorH / 2, 0)))
-    g.add(turn(mesh(new THREE.CylinderGeometry(r + 0.1, r + 0.1, 0.14, segs), mat(C.light), 0, y + floorH, 0)))
+    g.add(turn(mesh(new THREE.CylinderGeometry(wide, wide, floorH, segs), walls, 0, y + floorH / 2, 0)))
+    g.add(turn(mesh(new THREE.CylinderGeometry(wide + 0.1, wide + 0.1, 0.12, segs), mat(C.light), 0, y + floorH, 0)))
     const glass = own(C.bg)
     windows.push(glass)
     const n = f === 0 ? 2 : 3
     for (let k = 0; k < n; k++) {
       const a = FRONT + Math.PI / 3 + (k * Math.PI * 2) / n
-      const w = arch(0.32, 0.4, glass)
+      const w = arch(0.32, 0.3, glass)
       const [x, z] = around(r - 0.06, a)
-      w.position.set(x, y + 0.3, z)
+      w.position.set(x, y + 0.18, z)
       w.rotation.y = a
       g.add(w)
     }
     y += floorH
   }
-  const door = arch(0.5, 0.55, mat(C.brown))
+  const door = arch(0.5, 0.4, mat(C.brown))
   const [dx, dz] = around(r - 0.04, FRONT)
   door.position.set(dx, 0.4, dz)
   door.rotation.y = FRONT
   g.add(door)
-  g.add(turn(mesh(new THREE.CylinderGeometry(r + 0.22, r + 0.1, 0.32, segs), mat(C.light), 0, y + 0.16, 0)))  // parapet
+  g.add(turn(mesh(new THREE.CylinderGeometry(wide + 0.22, wide + 0.1, 0.32, segs), mat(C.light), 0, y + 0.16, 0)))  // parapet
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI * 2) / 8
     const [x, z] = around(r + 0.12, a)
@@ -91,7 +93,7 @@ export function keep({ floors, r = 1.0, floorH = 1.1, wall = C.mid, entry = fals
     g.add(mesh(new THREE.SphereGeometry(0.16, 10, 8), mat(C.cream, C.impact), 0, tip, 0))
   } else {
     const roofH = 0.9 + r * 0.8
-    g.add(turn(mesh(new THREE.ConeGeometry(r + 0.05 + (square ? 0.35 : 0), roofH, segs), mat(C.wine), 0, y + 0.32 + roofH / 2, 0)))
+    g.add(turn(mesh(new THREE.ConeGeometry(wide + 0.05, roofH, segs), mat(C.wine), 0, y + 0.32 + roofH / 2, 0)))
     tip = y + 0.32 + roofH
     g.add(mesh(new THREE.SphereGeometry(0.11, 10, 8), mat(C.impact), 0, tip, 0))
   }
@@ -108,30 +110,6 @@ export function tree(x: number, z: number, s = 1) {
   g.add(mesh(new THREE.IcosahedronGeometry(0.55 * s, 1), mat(C.lime), 0.25 * s, 2.25 * s, 0.2 * s))
   g.position.set(x, 0, z)
   return g
-}
-
-// A text label that stays facing the camera (a canvas sprite, nearest filtering so it pixelates with the scene).
-export function plaque(text: string, { size = 28, unit = 56, bg = C.navy as string, fg = C.ink as string } = {}) {
-  const c = document.createElement('canvas')
-  const ctx = c.getContext('2d')!
-  const font = `700 ${size}px "Space Grotesk", sans-serif`
-  ctx.font = font
-  c.width = Math.ceil(ctx.measureText(text).width) + 24
-  c.height = Math.round(size * 1.6)
-  ctx.font = font
-  ctx.fillStyle = bg
-  ctx.fillRect(0, 0, c.width, c.height)
-  ctx.strokeStyle = fg
-  ctx.lineWidth = 4
-  ctx.strokeRect(2, 2, c.width - 4, c.height - 4)
-  ctx.fillStyle = fg
-  ctx.fillText(text, 12, Math.round(size * 1.1))
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.magFilter = tex.minFilter = THREE.NearestFilter
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }))
-  s.scale.set(c.width / unit, c.height / unit, 1)
-  return s
 }
 
 export type Section = { class: { id: string; name: string } | null; functions: { id: string; name: string }[] }
@@ -279,9 +257,10 @@ export const sagAt = (kind: 'rope' | 'wood' | 'stone', t: number) =>
 
 // A docs file: a gabled hall with columns and a round window, taller with more top headings. A skill's library
 // flies a banner.
+export const LIBRARY = { w: 2.7, d: 1.8, floor: 0.84 }  // as its interior, scaled down
 export function library({ floors = 1, banner = null as string | null } = {}): Keep {
   const g = new THREE.Group()
-  const w = 2.4, d = 1.6, h = 1.2 + 0.4 * Math.min(5, floors)
+  const w = LIBRARY.w, d = LIBRARY.d, h = LIBRARY.floor * floors
   g.add(box(w + 0.3, 0.3, d + 0.3, mat(C.light), 0, 0.15, 0))
   g.add(box(w, h, d, mat(C.sand), 0, 0.3 + h / 2, 0))
   for (let i = 0; i < 4; i++) g.add(mesh(new THREE.CylinderGeometry(0.09, 0.09, h, 8), mat(C.cream), -w / 2 + 0.25 + (i * (w - 0.5)) / 3, 0.3 + h / 2, d / 2 + 0.12))
@@ -304,7 +283,6 @@ export function library({ floors = 1, banner = null as string | null } = {}): Ke
     flag = box(0.06, 0.9, 0.55, mat(banner), w / 2 + 0.3, 2.05 + h - 1.2, d / 2 + 0.3)
     g.add(flag)
   }
-  g.rotation.y = FRONT  // its door faces the camera
   return { group: g, windows: [glass], flag, height: 0.3 + h + 0.8 }
 }
 

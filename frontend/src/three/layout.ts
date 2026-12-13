@@ -3,7 +3,7 @@
 // single-child folder chains collapse into one island; each island's front-door file stands at its centre.
 // Positions are deterministic, so a repo always looks the same.
 
-export type FileRef = { id: string; path: string }
+export type FileRef = { id: string; path: string; r?: number }  // r: its building's footprint, where it needs more than a SLOT
 export type Spot = { id: string; path: string; x: number; z: number }  // x, z relative to the island centre
 export type District = { name: string; x: number; z: number; r: number; files: Spot[] }
 export type Island = {
@@ -16,7 +16,7 @@ export type Island = {
   districts: District[]
 }
 
-export const SLOT = 1.7  // a building's footprint radius
+export const SLOT = 2  // a building's footprint radius
 const GAP = 0.5  // between buildings
 const SEA = 5  // between islands: room for a bridge
 const RIM = 1.3  // plaza edge to the island's rim
@@ -76,14 +76,14 @@ function buildIsland(folder: Folder, depth: number, parent: string | null): Isla
   const own = [...folder.files].sort(byDoorThenPath)
   const door = own.length && doorRank(own[0].path) < DOORS.length ? own[0] : null
   const districts = depth >= MAX_DEPTH ? kids(folder).map((d) => {
-    const inner = pack(everyFile(d).sort(byDoorThenPath).map((f) => ({ r: SLOT, f })))
+    const inner = pack(everyFile(d).sort(byDoorThenPath).map((f) => ({ r: f.r ?? SLOT, f })))
     return { name: d.path.slice(folder.path.length + 1), r: inner.r + 0.6, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
   }) : []
   // The front door first (the centre), then districts (big, so they go in early), then the rest by path.
   const items = [
-    ...(door ? [{ r: SLOT, file: door, district: null }] : []),
+    ...(door ? [{ r: door.r ?? SLOT, file: door, district: null }] : []),
     ...districts.map((d) => ({ r: d.r, file: null, district: d })),
-    ...own.filter((f) => f !== door).map((f) => ({ r: SLOT, file: f, district: null })),
+    ...own.filter((f) => f !== door).map((f) => ({ r: f.r ?? SLOT, file: f, district: null })),
   ]
   const { placed, r } = pack(items)
   return {

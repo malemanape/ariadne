@@ -14,6 +14,8 @@ export type Room = {
   brass: Set<string>  // functions and classes with a decorator
 }
 
+export const MAX_FLOORS = 7  // a building stops growing here: outside, deeper sections share the top floor
+
 export const isSetup = (name: string) => name === '__init__' || name === 'constructor'
 export const isPrivate = (name: string) => name.startsWith('_') && !name.startsWith('__')
 
@@ -42,6 +44,33 @@ export function roomOf(file: MapFile, map: RepoMap, docs: boolean): Room {
   }
 }
 
+// Where a floor's desks stand, in the interior's own units: rings around the back wall, each `r` from the middle and
+// `t` (0 to 1) along its half circle. A crowded floor gets a second ring, then the whole keep grows (up to twice as
+// wide, where a third ring fits); past that, desks shrink to `size`.
+export const ROOM_R = 4.2
+const WIDEST = ROOM_R * 2, DESK = 1.2, RING = 1.9
+export function desksFor(n: number, radius: number) {
+  const rings: number[] = []
+  for (let r = radius - 1; r >= 1.3; r -= RING) rings.push(r)
+  const fit = rings.map((r) => Math.floor((Math.PI * r) / DESK)), all = fit.reduce((a, b) => a + b, 0)
+  const size = Math.min(1, all / Math.max(1, n))
+  // Fill the outer ring first; a crowd is shared out by how much each ring holds.
+  let left = n
+  const spots = rings.flatMap((r, i) => {
+    const here = i === rings.length - 1 ? left : Math.min(left, Math.ceil(fit[i] / size))
+    left -= here
+    return Array.from({ length: here }, (_, k) => ({ r, t: (k + 0.5) / here }))
+  })
+  return { spots, size }
+}
+// The radius a keep needs so its most crowded floor fits full-size desks.
+export function radiusFor(counts: number[]) {
+  const most = Math.max(0, ...counts)
+  let r = ROOM_R
+  while (r < WIDEST && desksFor(most, r).size < 1) r += 0.35
+  return Math.min(r, WIDEST)
+}
+
 // The key beside an interior: a colour and what it means, only for what this room holds.
 export function keyOf(file: MapFile, room: Room): [string, string][] {
   const some = file.sections.some((s) => s.functions.length)
@@ -57,7 +86,7 @@ export function keyOf(file: MapFile, room: Room): [string, string][] {
         [C.terra, 'Floor: a class', file.sections.some((s) => s.class)],
         [C.brown, 'Desk: a function', some],
         [C.impact, 'Gold stairs: inheritance, parent to child', room.stairs.length],
-        [C.ink, 'White string: a call; its beads grow toward the function called', room.strings.length],
+        [C.ink, 'White string: a call; its bead runs to the function called', room.strings.length],
         [C.wine, 'Curtain: a private function', file.sections.some((s) => s.functions.some((f) => isPrivate(f.name)))],
         [C.sand, 'Workbench: sets up a new object', file.sections.some((s) => s.functions.some((f) => isSetup(f.name)))],
         [C.cream, 'Scroll: has a docstring', room.scrolls.size],
