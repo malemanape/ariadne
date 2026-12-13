@@ -1,7 +1,8 @@
 // Buildings cut open, ported from docs/design/pixel-smooth-scenes.html: the keep (code) and the library (docs).
 // Every detail but the shelves stands for something in the code; room.ts decides what goes where and names it.
 import * as THREE from 'three'
-import { arch, ariadne, around, box, FRONT, mat, mesh, own, plaque, type Section } from './builders'
+import { arch, around, box, FRONT, mat, mesh, own, plaque, type Section } from './builders'
+import { ariadne } from './characters'
 import { C } from './palette'
 import { isPrivate, type Room } from './room'
 

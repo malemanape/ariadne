@@ -20,6 +20,7 @@ describe('marks', () => {
     expect(m.mood).toBe('golden')
     expect(m.floors).toEqual(new Map([['a', [1, 0]], ['b', [0]]]))
     expect([m.walk, m.visited]).toEqual([['a', 'b'], 'fb'])
+    expect([marks(MAP, { thread, step: 0 }).yarn, m.yarn]).toEqual([1, expect.closeTo(0.3)])  // the ball shrinks as it unrolls
     expect(marks(MAP, { thread, step: 1 }).floors).toEqual(new Map([['a', [1]]]))
   })
 
@@ -27,6 +28,7 @@ describe('marks', () => {
     const m = marks(MAP, { thread: [], heat: { 'a.py': 4, 'c.py': 2 } })
     expect(m.mood).toBe('night')
     expect(m.floors).toEqual(new Map([['a', [0, 1]], ['c', [0]]]))
+    expect([m.hottest, m.walk]).toEqual(['a', ['a']])  // Ariadne waits there with her lantern
   })
 
   it('dusk: the origin gets a thread ring and pulses, affected files impact rings and every floor', () => {

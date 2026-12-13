@@ -15,6 +15,8 @@ export type Marks = {
   pathColor: string
   walk: string[]  // file ids the thread visits, in order (consecutive steps in one file are one stop)
   pulse: string | null
+  hottest: string | null  // night: the busiest file, where Ariadne holds her lantern
+  yarn: number  // how much of her ball is left, 1 (nothing unrolled) to 0.3 (the whole thread)
   visited: string | null  // the function or section the last step reached: its desk glows inside the building
 }
 
@@ -27,7 +29,7 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     for (const id of [s.class?.id, ...s.functions.map((fn) => fn.id)]) if (id) floorOf.set(id, Math.min(i, MAX_FLOORS - 1))
   })
   const all = (path: string) => Array.from({ length: Math.min(MAX_FLOORS, Math.max(1, byPath.get(path)?.sections.length ?? 1)) }, (_, i) => i)
-  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, visited: null }
+  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, hottest: null, yarn: 1, visited: null }
 
   if (impact) {  // dusk: a thread ring at the origin, impact rings on everything that may be affected
     const root = byPath.get(impact.root.path)
@@ -50,6 +52,7 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     const busiest = Math.max(0, ...Object.values(heat))
     for (const f of map.files) {
       const n = all(f.path).length, lit = busiest ? Math.round(((heat[f.path] ?? 0) / busiest) * n) : 0
+      if (busiest && heat[f.path] === busiest) out.hottest ??= f.id
       if (lit) out.floors.set(f.id, all(f.path).slice(0, lit))
     }
   }
@@ -61,6 +64,8 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     if (out.walk[out.walk.length - 1] !== f.id) out.walk.push(f.id)
     if (out.mood === 'golden') out.floors.set(f.id, [...new Set([...(out.floors.get(f.id) ?? []), floorOf.get(s.node_id) ?? 0])])
   }
+  if (thread.length) out.yarn = 1 - 0.7 * ((step ?? thread.length) / thread.length)
+  if (out.hottest && !out.walk.length) out.walk = [out.hottest]
   out.linked = new Set(out.walk)
   out.pathColor = C.thread
   return out

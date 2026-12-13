@@ -2,7 +2,8 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, ariadne as buildAriadne, box, bridge as buildBridge, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, mat, mesh, plaque, walls, type Keep, type Section } from './builders'
+import { around, FRONT, box, bridge as buildBridge, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, mat, mesh, plaque, rng, walls, type Keep, type Section } from './builders'
+import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { keepInterior, libraryInterior, type Interior } from './interiors'
 import { buildingOf, connections, layout, seedOf, squareKeeps, type Building, type Spot } from './layout'
 import { GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
@@ -162,12 +163,46 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const start = placed.get(islands[0]?.frontDoor ?? '') ?? placed.values().next().value  // by the first island's front door
   if (start) guide.group.position.set(start.x + doorX, 0, start.z + doorZ)
 
+  // The Minotaur waits out of sight until there is a blast; he stands left of the origin's door, Ariadne keeps away.
+  const bull = minotaur()
+  bull.group.scale.setScalar(0.8)
+  bull.group.visible = false
+
   const bounds = new THREE.Box3().setFromObject(world)
   world.position.sub(bounds.getCenter(new THREE.Vector3()).setY(0))
   const span = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)
   const home = new THREE.Vector3(0, 1.8, 0)
   controls.target.copy(home)
   camera.position.copy(home).add(MAP_VIEW)
+  // Critters: birds circling at golden hour, fireflies over the plazas at night. Decoration only.
+  const R = rng(islands.length)
+  const birds = Array.from({ length: 5 }, (_, i) => {
+    const b = bird(0.9 + R() * 0.5)
+    return { ...b, r: span * (0.2 + R() * 0.25), y: 8 + R() * 4, phase: i * 1.3, speed: 0.1 + R() * 0.08 }
+  })
+  const flies = islands.slice(0, 20).flatMap((isl) => Array.from({ length: 5 }, () => {
+    const a = R() * Math.PI * 2, d = isl.r * Math.sqrt(R()), y = 1 + R() * 2.5
+    return { dot: firefly(isl.x + Math.sin(a) * d, y, isl.z + Math.cos(a) * d), y, phase: R() * 6 }
+  }))
+  const flock = new THREE.Group(), swarm = new THREE.Group(), cast = new THREE.Group()
+  flock.add(...birds.map((b) => b.group))
+  swarm.add(...flies.map((f) => f.dot))
+  cast.add(bull.group, flock, swarm)  // one group, so stepping inside hides them without losing who was out
+  world.add(cast)
+  function moveCritters(t: number) {
+    if (flock.visible) for (const b of birds) {
+      const a = b.phase + t * b.speed
+      b.group.position.set(Math.sin(a) * b.r - world.position.x, b.y, Math.cos(a) * b.r - world.position.z)
+      b.group.rotation.y = a + Math.PI / 2
+      b.flap(t + b.phase)
+    }
+    if (swarm.visible) for (const f of flies) {
+      f.dot.position.y = f.y + Math.sin(t * 0.8 + f.phase) * 0.4
+      f.dot.visible = Math.sin(t * 1.7 + f.phase * 3) > -0.6  // they blink
+    }
+  }
+  moveCritters(0)
+
   // The sun stays low at the front left, far enough out to light (and shadow) the whole city.
   const reach = Math.max(14, span * 0.75)
   sun.position.set(-8, 14, 22).multiplyScalar(reach / 14)
@@ -276,6 +311,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const yarnMat = new THREE.MeshLambertMaterial({ color: C.thread, emissive: C.wine })
   const WALK_S = 1.1
   let shown: string[] = []
+  let arrived = -1
   let walk: { pts: THREE.Vector3[]; start: number } | null = null
   function alongPath(pts: THREE.Vector3[], u: number) {
     const lengths = pts.slice(1).map((p, i) => pts[i].distanceTo(p))
@@ -322,6 +358,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     sun.color.set(l.sun)
     sun.intensity = l.sunPower
     rim.intensity = l.rim
+    flock.visible = m === 'golden'
+    swarm.visible = m === 'night'
+    guide.lantern(m === 'night')
     if (inside) paint(inside)
   }
   setMood('golden')
@@ -330,9 +369,17 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // (file id -> colour), and the roads between two `linked` files (bridges between their islands) in `pathColor`.
   const ringGroup = new THREE.Group()
   world.add(ringGroup)
-  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null }: {
-    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null
+  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null }: {
+    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null
   }) {
+    guide.ball.scale.setScalar(left)
+    const o = placed.get(origin ?? '')
+    bull.group.visible = !!o
+    if (o) {
+      bull.group.position.set(o.x + Math.sin(FRONT - 0.9) * 2, 0, o.z + Math.cos(FRONT - 0.9) * 2)
+      bull.group.rotation.y = FRONT
+      guide.group.rotation.y = Math.atan2(bull.group.position.x - guide.group.position.x, bull.group.position.z - guide.group.position.z)  // she turns to look
+    }
     visited = at
     inside?.visit(at)
     const [glass, glow] = GLOW[mood]
@@ -370,6 +417,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
     if (!opts.reduced) {
+      moveCritters(t)
       for (const p of placed.values()) if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
     }
     if (walk) {
@@ -377,7 +425,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const here = alongPath(walk.pts, u), ahead = alongPath(walk.pts, Math.min(1, u + 0.02))
       guide.group.position.set(here.x, Math.abs(Math.sin(u * Math.PI * 6)) * 0.08, here.z)
       if (ahead.distanceTo(here) > 1e-4) guide.group.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z)
-      if (u === 1) walk = null
+      if (u === 1) {
+        walk = null
+        arrived = t
+      }
+    } else if (t - arrived < 0.6) {  // a happy hop where she arrived
+      guide.group.position.y = Math.sin(Math.min(1, (t - arrived) / 0.5) * Math.PI) * 0.35
     }
     if (pulsing && !opts.reduced) {
       const k = 1 + 0.08 * Math.abs(Math.sin(t * 4))

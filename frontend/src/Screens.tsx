@@ -1,18 +1,40 @@
-import type { FormEvent, ReactNode } from 'react'
+import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
+import type { Stage, StageKind } from './three/stage'
+import { useReducedMotion } from './useReducedMotion'
 
 // Small, well-known Python repos: under 100 nodes each, so one embedding batch.
 const EXAMPLES = ['pallets/itsdangerous', 'pallets/markupsafe', 'pallets-eco/blinker']
 
 export type Progress = { stage: string; done?: number; total?: number; files?: number; error?: string }
 
-// shortcut: the renders in docs/design/screens stand in for the live scenes until Phase 7 (7.1, 7.7) builds them.
-function Scene({ image, children }: { image: string; children: ReactNode }) {
+// The live scene (three/stage.ts) over its still render, which shows until three.js loads, or where WebGL is missing.
+// `built`: how much of the city stands, 0 to 1 (indexing only).
+function Scene({ image, built = 0, children }: { image: StageKind; built?: number; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const stage = useRef<Stage | null>(null)
+  const share = useRef(built)
+  const reduced = useReducedMotion()
+  useEffect(() => {
+    if (!('WebGL2RenderingContext' in window)) return
+    let gone = false
+    import('./three/stage').then(({ createStage }) => {
+      if (gone || !box.current) return
+      stage.current = createStage(box.current, image, { reduced })
+      stage.current.setBuilt(share.current)
+    }).catch(() => {})  // no 3D: the still render stays
+    return () => { gone = true; stage.current?.dispose(); stage.current = null }
+  }, [image, reduced])
+  useEffect(() => {
+    share.current = built
+    stage.current?.setBuilt(built)
+  }, [built])
   return (
     <section
-      className="grid min-h-[80vh] place-items-center bg-bg bg-cover bg-center p-4 [image-rendering:pixelated]"
+      className="relative grid min-h-[80vh] place-items-center bg-bg bg-cover bg-center p-4 [image-rendering:pixelated] lg:justify-items-start lg:pl-16"
       style={{ backgroundImage: `url(/screens/${image}.png)` }}
     >
-      <div className="panel w-full max-w-md space-y-4 p-5">{children}</div>
+      <div ref={box} aria-hidden className="absolute inset-0" />
+      <div className="panel relative w-full max-w-md space-y-4 p-5">{children}</div>
     </section>
   )
 }
@@ -56,11 +78,17 @@ const STEPS = [
   ['linking', 'Link', 'Connect imports, calls and routes'],
 ] as const
 
+// How much of the city stands at each step; embedding is the long one, so it counts its pieces.
+function builtShare(p: Progress | null) {
+  if (p?.stage === 'embedding') return 0.2 + 0.7 * (p.total ? (p.done ?? 0) / p.total : 0)
+  return p?.stage === 'parsing' ? 0.1 : p?.stage === 'linking' ? 1 : 0
+}
+
 export function Indexing({ repo, progress }: { repo: string; progress: Progress | null }) {
   const current = STEPS.findIndex(([stage]) => stage === progress?.stage)  // -1 while pending: nothing started yet
   const embedding = progress?.stage === 'embedding' && progress.total
   return (
-    <Scene image="indexing">
+    <Scene image="indexing" built={builtShare(progress)}>
       <h2 className="text-2xl">Building the city</h2>
       <p className="font-mono text-sm break-all text-soft">{repo}</p>
       <ol aria-label="Indexing steps" className="space-y-2">
