@@ -158,13 +158,23 @@ def list_nodes(repo_id: str, kind: str) -> list[dict]:
     )
 
 
-def sections_with_code(repo_id: str) -> list[str]:
-    """Ids of the doc sections that hold a fenced code block."""
-    rows = _all_rows(
-        "/nodes",
-        {"repo_id": f"eq.{repo_id}", "kind": "eq.section", "or": "(code.like.*```*,code.like.*~~~*)", "select": "id", "order": "id"},
-    )
-    return [r["id"] for r in rows]
+# A Python def or class whose first line is a string. shortcut: a signature with a quote in it ("x: str = 'a'") is
+# missed; store a flag at parse time if that matters.
+DOCSTRING = r"""^(\s*@[^\n]*\n)*\s*(async\s+)?(def|class)\s[^"']*?:\s*(#[^\n]*)?\n\s*[rRuU]?["']"""
+
+
+def details(repo_id: str) -> dict[str, list[str]]:
+    """Node ids per small detail inside a building: sections with a fenced code block, functions and classes with a
+    docstring, and ones with a decorator. The database looks at the code, so none of it is sent over."""
+    filters = {
+        "code": {"kind": "eq.section", "or": "(code.like.*```*,code.like.*~~~*)"},
+        "documented": {"kind": "in.(function,class)", "code": f"match.{DOCSTRING}"},
+        "decorated": {"kind": "in.(function,class)", "code": "like.@*"},
+    }
+    return {
+        name: [r["id"] for r in _all_rows("/nodes", {"repo_id": f"eq.{repo_id}", "select": "id", "order": "id"} | f)]
+        for name, f in filters.items()
+    }
 
 
 def list_edges(repo_id: str, kind: str) -> list[dict]:

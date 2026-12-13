@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { arch, around, box, FRONT, mat, mesh, own, plaque, type Section } from './builders'
 import { ariadne } from './characters'
 import { C } from './palette'
-import { isPrivate, type Room } from './room'
+import { isPrivate, isSetup, type Room } from './room'
 
 export type Interior = {
   group: THREE.Group
@@ -12,6 +12,7 @@ export type Interior = {
   glass: THREE.MeshLambertMaterial  // the windows, showing the mood's sky
   height: number
   radius: number
+  move: (t: number) => void  // beads run along the strings
   open: (u: number) => void  // the front walls swing open, 0 (shut) to 1 (gone)
   visit: (id: string | null) => void  // the desk the thread is at glows, with Ariadne beside it
 }
@@ -46,6 +47,18 @@ function sign(text: string) {
   const s = plaque(text, { size: 24, unit: 60, bg: C.ink, fg: C.bg })
   s.center.set(1, 0.5)
   return s
+}
+function scroll() {  // a docstring, rolled up
+  const g = new THREE.Group()
+  const roll = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.34, 8), mat(C.cream))
+  roll.rotation.z = Math.PI / 2
+  g.add(roll, box(0.06, 0.15, 0.15, mat(C.wine)))
+  return g
+}
+function tools() {  // a workbench's top: a hammer and an open box
+  const g = new THREE.Group()
+  g.add(box(0.34, 0.05, 0.05, mat(C.brown)), box(0.1, 0.1, 0.18, mat(C.light), 0.17, 0.03, 0), box(0.2, 0.14, 0.2, mat(C.teal), -0.32, 0.05, 0))
+  return g
 }
 const at = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number, turn = 0) => {
   o.position.set(x, y, z)
@@ -122,6 +135,8 @@ export function keepInterior(sections: Section[], room: Room): Interior {
       const a = back + t * Math.PI, [x, z] = around(IN_R - 0.05, a)
       g.add(at(skyWindow(glass), x, y + 0.8, z, a + Math.PI))
     }
+    if (s.class && room.scrolls.has(s.class.id)) g.add(at(scroll(), -0.6, y + 0.2, -2.2, Math.PI / 4))  // on the class's rug
+    if (s.class && room.brass.has(s.class.id)) g.add(at(box(0.7, 0.22, 0.06, mat(C.impact, C.sunset)), bx, y + 0.42, bz, back + Math.PI * 1.5))  // under its banner
     const [lx, lz] = around(IN_R + 0.6, back + Math.PI + 0.25)
     g.add(at(sign(s.class ? `class ${s.class.name}` : 'top-level functions'), lx, y + 1.0, lz))
 
@@ -137,6 +152,13 @@ export function keepInterior(sections: Section[], room: Room): Interior {
       tops.set(fn.id, new THREE.Vector3(x, y + 0.62, z))
       g.add(desk, mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(C.impact, C.impact), x, y + 0.75, z))
       g.add(box(0.35 * k, 0.4, 0.35 * k, mat(C.plum), cx, y + 0.3, cz))  // chair
+      // Small details stand on the desk, or on its front: worked out around the desk, then turned with it.
+      const extras = at(new THREE.Group(), x, y + 0.6, z, a + Math.PI)
+      extras.scale.x = k
+      if (isSetup(fn.name)) extras.add(box(1.05, 0.08, 0.62, mat(C.sand)), at(tools(), 0.1, 0.08, 0.05))
+      if (room.scrolls.has(fn.id)) extras.add(at(scroll(), -0.28, 0.12, 0.2))
+      if (room.brass.has(fn.id)) extras.add(box(0.4, 0.16, 0.04, mat(C.impact, C.sunset), 0.22, -0.2, 0.27))
+      g.add(extras)
       if (isPrivate(fn.name)) {  // a curtain drawn half across, on its rail's pole
         const [qx, qz] = around(IN_R - 2.0, a + 0.12 * k), [px, pz] = around(IN_R - 2.0, a + 0.3 * k)
         g.add(at(box(0.75 * k, 1.4, 0.05, mat(C.wine)), qx, y + 0.8, qz, a))
@@ -159,19 +181,35 @@ export function keepInterior(sections: Section[], room: Room): Interior {
     }
   })
   // Calls: white strings between desks, over the partitions and through the floors.
-  const string = own(C.ink, C.light)
+  // Beads run from caller to callee and grow on the way, so a still frame shows the direction too.
+  const string = own(C.ink, C.light), BEADS = 3
+  const beads: { m: THREE.Mesh; curve: THREE.Curve<THREE.Vector3>; at: number }[] = []
   for (const [p, q] of room.strings) {
     const A = tops.get(p)!, B = tops.get(q)!, mid = A.clone().lerp(B, 0.5)
     mid.y = Math.max(A.y, B.y) + (A.y === B.y ? 0.55 : 0.2)
     g.add(tube([A, mid, B], 0.05, string))
+    const curve = new THREE.CatmullRomCurve3([A, mid, B])
+    for (let i = 0; i < BEADS; i++) {
+      const m = mesh(new THREE.SphereGeometry(0.12, 8, 6), mat(C.impact, C.sunset))
+      beads.push({ m, curve, at: (i + 0.5) / BEADS })
+      g.add(m)
+    }
   }
+  const move = (t: number) => {
+    for (const b of beads) {
+      const u = (b.at + t * 0.25) % 1
+      b.m.position.copy(b.curve.getPoint(u))
+      b.m.scale.setScalar(0.4 + u * 0.8)
+    }
+  }
+  move(0)
   const H = sections.length * IN_H
   const front = (start: number) => mesh(new THREE.CylinderGeometry(IN_R, IN_R, H, 20, 1, true, start, Math.PI / 2), wallMat, 0, H / 2, 0)
   const open = doors(g, [
     { wall: front(back + Math.PI), hinge: around(IN_R, back + Math.PI), turn: -2 },
     { wall: front(back + Math.PI * 1.5), hinge: around(IN_R, back), turn: 2 },
   ])
-  return { group: g, desks, glass, height: H, radius: IN_R, open, visit: visits(g, desks, C.brown) }
+  return { group: g, desks, glass, height: H, radius: IN_R, open, move, visit: visits(g, desks, C.brown) }
 }
 
 const W = 9, D = 6, LIB_H = 2.4
@@ -235,5 +273,5 @@ export function libraryInterior(sections: Section[], room: Room): Interior {
     { wall: mesh(new THREE.PlaneGeometry(W, H), wallMat, 0, H / 2, D / 2), hinge: [-W / 2, D / 2], turn: -2 },
     { wall: at(mesh(new THREE.PlaneGeometry(D, H), wallMat), W / 2, H / 2, 0, Math.PI / 2), hinge: [W / 2, -D / 2], turn: 2 },
   ])
-  return { group: g, desks, glass, height: H, radius: 5.4, open, visit: visits(g, desks, C.sand) }
+  return { group: g, desks, glass, height: H, radius: 5.4, open, move: () => {}, visit: visits(g, desks, C.sand) }
 }

@@ -14,8 +14,8 @@ import { roomOf } from './room'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
 type Edge = { source_id: string; target_id: string }
-// `code`: ids of the doc sections that hold a code block.
-export type RepoMap = { files: MapFile[]; code: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
+// Ids: doc sections that hold a `code` block; functions and classes that are `documented` (a docstring) or `decorated`.
+export type RepoMap = { files: MapFile[]; code: string[]; documented: string[]; decorated: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
 type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string }
 
 export const MAX_FLOORS = 7
@@ -586,6 +586,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       host.scale.set(1 + up * 0.1, 1, 1 + up * 0.1)
       if (u === 1) host = null
     }
+    if (inside && !opts.reduced) inside.move(t)
     if (inside && !opts.reduced) inside.open(Math.min(1, Math.max(0, (t - opened - 0.5) / 0.9)))
     if (pulsing && !opts.reduced) {
       const k = 1 + 0.08 * Math.abs(Math.sin(t * 4))
