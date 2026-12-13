@@ -2,20 +2,21 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, box, bridge as buildBridge, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, mat, mesh, plaque, rng, walls, type Keep, type Section } from './builders'
+import { around, FRONT, box, bridge as buildBridge, gate as buildGate, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, mat, mesh, plaque, rng, walls, type Keep, type Section } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { keepInterior, libraryInterior, type Interior } from './interiors'
-import { buildingOf, connections, layout, route, seedOf, squareKeeps, type Building, type Spot } from './layout'
+import { buildingOf, connections, GATE, gateAngles, layout, route, seedOf, squareKeeps, type Building, type Spot } from './layout'
 import { flows } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
-import { C } from './palette'
+import { C, methodColor } from './palette'
 import { createPixelRenderer } from './pixel'
 import { roomOf } from './room'
 
 export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
 type Edge = { source_id: string; target_id: string }
 // Ids: doc sections that hold a `code` block; functions and classes that are `documented` (a docstring) or `decorated`.
-export type RepoMap = { files: MapFile[]; code: string[]; documented: string[]; decorated: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
+export type Route = { id: string; name: string; path: string; handler: string | null }  // name: "GET /items/{id}"
+export type RepoMap = { files: MapFile[]; routes: Route[]; code: string[]; documented: string[]; decorated: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
 type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string }
 
 export const MAX_FLOORS = 7
@@ -64,6 +65,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const controls = new OrbitControls(camera, el)
   controls.enableDamping = true
   controls.enablePan = false
+  controls.zoomToCursor = true  // panning is off: this is how you get closer to something off-centre
   controls.minZoom = 0.3
   controls.autoRotate = !opts.reduced
   controls.autoRotateSpeed = 0.4
@@ -158,6 +160,47 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const s = plaque(`→ ${islandAt.get(to)!.name}`, { size: 24, unit: 60, bg: C.sand, fg: C.bg })
     s.position.set(end[0], 1.5, end[1])
     signs.get(from)!.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 6), mat(C.brown), end[0], 0.6, end[1]), s)
+  }
+  // ---- Routes: gates on the rim, each with a sand road to its handler's keep; requests come in from outside ----
+  const fileAt = new Map(map.files.map((f) => [f.path, f.id]))
+  const requests: { m: THREE.Mesh; from: THREE.Vector3; gate: THREE.Vector3; to: THREE.Vector3; phase: number }[] = []
+  const byIsland = new Map<string, { route: Route; p: Placed }[]>()
+  for (const r of map.routes) {
+    const p = placed.get(fileAt.get(r.path) ?? '')
+    if (p) byIsland.set(p.island, [...(byIsland.get(p.island) ?? []), { route: r, p }])
+  }
+  for (const [path, list] of byIsland) {
+    const isl = islandAt.get(path)!, decor = lands.get(path)!.decor, rim = isl.r - 0.9
+    const angles = gateAngles(list.map(({ p }) => (p.x === isl.x && p.z === isl.z ? FRONT : Math.atan2(p.x - isl.x, p.z - isl.z))), rim)
+    const size = Math.min(1, (Math.PI * 2 * rim) / (list.length * GATE))  // a full rim gets smaller gates
+    list.forEach(({ route: r, p }, i) => {
+      const [x, z] = around(rim, angles[i]), g = buildGate(methodColor(r.name))
+      g.position.set(x, 0, z)
+      g.rotation.y = angles[i]
+      g.scale.setScalar(size)
+      g.userData.route = r
+      const to = door(p).sub(new THREE.Vector3(isl.x, 0, isl.z)), len = Math.hypot(to.x - x, to.z - z)
+      const road = box(0.45, 0.04, len, mat(C.sand), (x + to.x) / 2, 0.025, (z + to.z) / 2)
+      road.rotation.y = Math.atan2(to.x - x, to.z - z)
+      const [ox, oz] = around(rim + 5, angles[i])
+      const m = mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact))
+      m.visible = false
+      requests.push({ m, from: new THREE.Vector3(ox, 2.5, oz), gate: new THREE.Vector3(x, 0.6, z), to: to.setY(0.3), phase: i * 1.7 })
+      decor.add(g, road, m)
+      const label = plaque(r.name, { size: 24, unit: 40, bg: methodColor(r.name) })
+      const [lx, lz] = around(rim, angles[i])
+      label.position.set(isl.x + lx, 3.6 * size, isl.z + lz)
+      signs.get(path)!.add(label)
+    })
+  }
+  // A light flies in from outside the city, through the gate and up the road to the handler.
+  const moveRequests = (t: number) => {
+    for (const r of requests) {
+      const u = ((t + r.phase) % 6) / 3
+      r.m.visible = u < 1
+      if (u < 0.5) r.m.position.lerpVectors(r.from, r.gate, u * 2)
+      else if (u < 1) r.m.position.lerpVectors(r.gate, r.to, u * 2 - 1)
+    }
   }
   for (const s of signs.values()) {
     s.visible = false
@@ -262,10 +305,27 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     ray.setFromCamera(ndc, camera)
     return ray.intersectObjects(targets, true)[0]?.object ?? null
   }
-  // The building under the pointer, or else its island. Zoomed far out the buildings are hidden: islands only.
-  function pickAt(e: PointerEvent): { keep?: Placed; island?: string } {
+  const fnNames = new Map(map.files.flatMap((f) => f.sections.flatMap((s) => s.functions.map((fn) => [fn.id, fn.name]))))
+  const handlerOf = (r: Route) => `${r.handler && fnNames.has(r.handler) ? `${fnNames.get(r.handler)}() in ` : ''}${basename(r.path)}`
+  // Signposts and gate labels keep a readable size; ones that would cover another hide until you zoom in or hover.
+  const spot = new THREE.Vector3()
+  function settleSigns(seen: number) {
+    const kept: [number, number, number, number][] = []
+    for (const s of signs.get(here.island ?? '\n')?.children ?? []) {
+      if (!(s instanceof THREE.Sprite)) continue
+      const size = (s.userData.size ??= s.scale.clone()) as THREE.Vector3
+      s.scale.copy(size).multiplyScalar(Math.max(0.6, seen / LABEL_SEEN))
+      s.getWorldPosition(spot).project(camera)
+      const w = (s.scale.x / seen) * (container.clientHeight / container.clientWidth || 1), h = s.scale.y / seen  // half sizes, on a screen from -1 to 1
+      s.visible = !kept.some(([x, y, kw, kh]) => Math.abs(x - spot.x) < w + kw && Math.abs(y - spot.y) < h + kh)
+      if (s.visible) kept.push([spot.x, spot.y, w, h])
+    }
+  }
+  // The building or gate under the pointer, or else its island. Zoomed far out the buildings are hidden: islands only.
+  function pickAt(e: PointerEvent): { keep?: Placed; gate?: Route; island?: string } {
     for (let o = inside ? null : hit(e, landGroups); o; o = o.parent) {
       if (!far && o.userData.fileId) return { keep: placed.get(o.userData.fileId as string) }
+      if (!far && o.userData.route) return { gate: o.userData.route as Route }
       if (o.userData.island !== undefined) return { island: o.userData.island as string }
     }
     return {}
@@ -274,7 +334,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const onMove = (e: PointerEvent) => {
     const desk = deskAt(e)
     if (desk) return opts.onHover(desk.userData.label as string, e.clientX, e.clientY)
-    const { keep: p, island } = pickAt(e)
+    const { keep: p, gate, island } = pickAt(e)
+    if (gate) return opts.onHover(`${gate.name} · goes to ${handlerOf(gate)}`, e.clientX, e.clientY)
     const land = island !== undefined && island !== here.island ? `Fly to ${islandAt.get(island)!.name}` : null
     opts.onHover(p ? `${p.file.path} · ${p.file.sections.length} floor(s)` : land, e.clientX, e.clientY)
   }
@@ -284,8 +345,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return  // a drag, not a click
     const desk = deskAt(e)
     if (desk) return opts.onPick(desk.userData.id as string)
-    const { keep: p, island } = pickAt(e)
-    if (p) opts.onPick(p.file.id)
+    const { keep: p, gate, island } = pickAt(e)
+    if (gate) opts.onPick(gate.id)
+    else if (p) opts.onPick(p.file.id)
     else if (island !== undefined && island !== here.island) flyTo(island)
   }
   const onLeave = () => opts.onHover(null, 0, 0)
@@ -560,6 +622,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       moveCritters(t)
       moveBeads(t)
       moveBlast(t)
+      moveRequests(t)
       for (const land of lands.values()) if (land.decor.visible) land.move(t)
       for (const br of bridges) if (br.kind === 'rope') br.group.position.set(Math.sin(t * 1.3 + br.ends[0][0]) * 0.06, 0, Math.cos(t * 1.1 + br.ends[0][1]) * 0.06)
       for (const w of hot) w.emissiveIntensity = 0.75 + 0.25 * Math.sin(t * 2)
@@ -608,6 +671,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       l.decor.visible = !far
       l.label.scale.copy(l.size).multiplyScalar(Math.max(1, seen / LABEL_SEEN))
     }
+    if (here.island !== null && !inside) settleSigns(seen)
     px.render(scene, camera)
   })
 

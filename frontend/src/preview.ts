@@ -16,7 +16,7 @@ if (stage) {
 // ?paths=a.py:3,docs/x.md,... builds a made-up map instead (path:floors), to see any shape without indexing.
 const fake = (q.get('paths') ?? '').split(',').filter(Boolean).map((p) => p.split(':'))
 const map: RepoMap = fake.length
-  ? { files: fake.map(([path, n]) => ({ id: path, path, lines: 10, sections: Array.from({ length: Number(n ?? 1) }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [] })) })), code: [], documented: [], decorated: [], imports: [], calls: [], inherits: [], links: [], embeds: [] }
+  ? { files: fake.map(([path, n]) => ({ id: path, path, lines: 10, sections: Array.from({ length: Number(n ?? 1) }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [] })) })), code: [], documented: [], decorated: [], routes: [], imports: [], calls: [], inherits: [], links: [], embeds: [] }
   : q.get('map') ? await (await fetch(q.get('map')!)).json()  // a /map saved as a file under frontend/
   : await api<RepoMap>(`/repos/${q.get('repo')}/map`)
 // ?imports=<path>><path>,... adds imports (roads and bridges) to it.

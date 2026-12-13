@@ -7,4 +7,8 @@ export const C = {
   deep: '#3e2b3f',
 } as const
 
+// A web route's gate and label, by HTTP method (spec: blue for GET, green for POST).
+export const methodColor = (route: string) =>
+  ({ GET: C.blue, POST: C.green, PUT: C.terra, PATCH: C.terra, DELETE: C.wine })[route.split(' ')[0] as 'GET'] ?? C.plum
+
 export const PALETTE: readonly string[] = Object.values(C)

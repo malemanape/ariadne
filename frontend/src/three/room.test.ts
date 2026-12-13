@@ -12,7 +12,7 @@ const signer: MapFile = { id: 'f', path: 'signer.py', lines: 9, sections: [
 const doc: MapFile = { id: 'd', path: 'README.md', lines: 9, sections: [{ class: { id: 'top', name: 'Use' }, functions: [fn('sec')] }, { class: { id: 'two', name: 'Two' }, functions: [] }] }
 const edge = (source_id: string, target_id: string) => ({ source_id, target_id })
 const MAP: RepoMap = {
-  files: [signer, doc], imports: [], code: ['sec', 'elsewhere'], documented: ['Base', 'elsewhere'], decorated: ['b1'],
+  files: [signer, doc], imports: [], code: ['sec', 'elsewhere'], documented: ['Base', 'elsewhere'], decorated: ['b1'], routes: [],
   inherits: [edge('None', 'Base'), edge('HMAC', 'Base'), edge('Other', 'Base')],
   calls: [edge('h1', 'b1'), edge('h1', 'h1'), edge('h1', 'outside')],
   links: [edge('two', 'f')], embeds: [edge('d', 'logo')],

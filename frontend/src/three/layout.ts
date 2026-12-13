@@ -146,6 +146,22 @@ export function route<B extends { a: string; b: string }>(from: string, to: stri
   return legs
 }
 
+// Where gates stand on a rim of radius r: each as near as it can be to the angle it wants (its handler's side), with
+// room between neighbours; evenly all the way round when the rim is full. Returns the angles in the order given.
+export const GATE = 2.8  // a gate's share of the rim
+export function gateAngles(wanted: number[], r: number) {
+  const n = wanted.length, gap = Math.min(GATE / r, (Math.PI * 2) / n)
+  const order = wanted.map((_, i) => i).sort((a, b) => wanted[a] - wanted[b])
+  // Push neighbours apart one way, then the other, and take the middle: both keep the gap, so the middle does.
+  const up = order.map((i) => wanted[i]), down = [...up]
+  for (let k = 1; k < n; k++) up[k] = Math.max(up[k], up[k - 1] + gap)
+  for (let k = n - 2; k >= 0; k--) down[k] = Math.min(down[k], down[k + 1] - gap)
+  const full = n > 1 && (up[n - 1] + down[n - 1] - up[0] - down[0]) / 2 > Math.PI * 2 - gap
+  const out: number[] = []
+  order.forEach((i, k) => { out[i] = full ? up[0] + (k * Math.PI * 2) / n : (up[k] + down[k]) / 2 })
+  return out
+}
+
 // Imports within an island are roads; imports across islands are one bridge per island pair, sturdier with more
 // imports: rope (1), wood (2 to 9), stone (10 or more).
 export function connections(islands: Island[], imports: { source_id: string; target_id: string }[]) {

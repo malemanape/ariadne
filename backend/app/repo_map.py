@@ -8,8 +8,9 @@ from app.lang.base import SECTION_SEP
 
 def build(
     files: list[dict], classes: list[dict], functions: list[dict], contains: list[dict], edges: dict[str, list[dict]], details: dict[str, list[str]],
+    routes: list[dict] = (), handles: list[dict] = (),
 ) -> dict:
-    """{files: [{id, path, lines, sections: [{class: {id, name} | None, functions: [{id, name}]}]}], per detail
+    """{files: [{id, path, lines, sections: [{class: {id, name} | None, functions: [{id, name}]}]}], routes: [{id, name, path, handler}], per detail
     (code, documented, decorated): [node ids], and per kind in `edges` (imports, calls, inherits, links, embeds): [{source_id, target_id}]}
 
     A file's first section holds its top-level functions (class None); then one per class, in source order.
@@ -38,4 +39,6 @@ def build(
             sections = sections[1:]  # no top-level functions: no empty ground floor
         out.append({"id": f["id"], "path": f["path"], "lines": f["end_line"], "sections": sections})
     pairs = {kind: [{"source_id": e["source_id"], "target_id": e["target_id"]} for e in es] for kind, es in edges.items()}
-    return {"files": out, **details, **pairs}
+    handler = {e["source_id"]: e["target_id"] for e in handles}
+    gates = [{"id": r["id"], "name": r["name"], "path": r["path"], "handler": handler.get(r["id"])} for r in routes]
+    return {"files": out, "routes": gates, **details, **pairs}

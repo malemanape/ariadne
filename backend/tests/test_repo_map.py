@@ -34,6 +34,14 @@ def test_files_get_a_floor_per_class_and_a_room_per_function():
     assert (out["calls"], out["code"]) == ([], ["s1"])
 
 
+def test_routes_name_their_handler():
+    routes = [node("r1", "route", "GET /x", "a.py", 1), node("r2", "route", "GET /lost", "a.py", 1)]
+    out = repo_map.build(FILES[:1], [], FUNCTIONS[:1], CONTAINS[:1], {}, {}, routes, [{"source_id": "r1", "target_id": "g"}])
+    assert out["routes"] == [
+        {"id": "r1", "name": "GET /x", "path": "a.py", "handler": "g"}, {"id": "r2", "name": "GET /lost", "path": "a.py", "handler": None},
+    ]
+
+
 def test_deeper_doc_sections_share_their_top_headings_floor():
     sections = [node("s2", "section", "Use › v1.0", "a.md", 5), node("s3", "section", "Use › v1.0 › Keys", "a.md", 9)]
     contains = [{"source_id": "f", "target_id": "s1"}, {"source_id": "s1", "target_id": "s2"}, {"source_id": "s2", "target_id": "s3"}]

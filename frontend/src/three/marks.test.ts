@@ -10,7 +10,7 @@ const MAP: RepoMap = {
     { id: 'b', path: 'b.py', lines: 9, sections: [{ class: null, functions: [{ id: 'fb', name: 'g' }] }] },
     { id: 'c', path: 'c.py', lines: 9, sections: [{ class: null, functions: [] }, { class: { id: 'Cc', name: 'C' }, functions: [] }] },
   ],
-  code: [], documented: [], decorated: [], imports: [], calls: [], inherits: [], links: [], embeds: [],
+  code: [], documented: [], decorated: [], routes: [], imports: [], calls: [], inherits: [], links: [], embeds: [],
 }
 
 describe('marks', () => {

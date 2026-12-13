@@ -3,7 +3,8 @@ import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type Place, type RepoMap } from './three/scene'
 import { buildingOf, layout } from './three/layout'
-import { marks } from './three/marks'
+import { marks, routesOn } from './three/marks'
+import { methodColor } from './three/palette'
 import { keyOf, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
 
@@ -73,6 +74,12 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
   const inside = map?.files.find((f) => f.id === place.file)
   const islands = useMemo(() => (map ? layout(map.files) : []), [map])
   const island = islands.find((i) => i.path === place.island)
+  // One key row per method: every PUT or PATCH gate shares a colour, so they share a row.
+  const methods = new Map<string, string[]>()
+  for (const r of island && map ? routesOn(map, island) : []) {
+    const m = r.name.split(' ')[0], same = methods.get(methodColor(r.name)) ?? []
+    if (!same.includes(m)) methods.set(methodColor(r.name), [...same, m])
+  }
   return (
     <div className="relative h-full w-full bg-bg">
       <div ref={box} className="h-full w-full" aria-label="3D view of the repo: each file is a building, each folder a platform" role="img" />
@@ -86,6 +93,16 @@ export default function Graph3D({ repoId, thread, step, impact, heat, onSelect, 
               {islands.map((i) => <option key={i.path} value={i.path}>{i.name}</option>)}
             </select>
           </label>
+          {methods.size > 0 && (
+            <ul className="font-mono text-light" aria-label="Gates">
+              {[...methods].map(([color, names]) => (
+                <li key={color} className="flex items-center gap-2">
+                  <span className="size-3 shrink-0 border border-ink" style={{ background: color }} aria-hidden />
+                  Gate: {names.join(' or ')} route
+                </li>
+              ))}
+            </ul>
+          )}
           {island && <button className="btn" onClick={() => city.back()}>Back to the archipelago</button>}
         </div>
       )}
