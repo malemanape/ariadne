@@ -4,6 +4,7 @@ import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import Graph3D from './Graph3D'
+import ListView from './ListView'
 import HoverCard from './HoverCard'
 import { useReducedMotion } from './useReducedMotion'
 
@@ -67,9 +68,12 @@ function hopsByNode(nodes: GraphNode[], impact: Impact) {
   return hops
 }
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact, onClearImpact, threeD = false, pixel }: {
+// The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
+export type View = '2D' | '3D' | 'List'
+
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact, onClearImpact, as = '2D', pixel }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
-  threeD?: boolean  // the 3D city instead of the 2D graph (toggled in the top bar; thread and step carry over)
+  as?: View
   pixel?: number  // the 3D pixel size, 1–4 (top bar)
   selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
@@ -202,7 +206,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   )
   const tools = (
     <>
-      {!threeD && toggle}
+      {as === '2D' && toggle}
       <button
         aria-pressed={heatOn}
         onClick={toggleHeat}
@@ -225,7 +229,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
           Clear blast radius
         </button>
       )}
-      {!threeD && level === 'function' && view?.edges.length === 0 && (
+      {as === '2D' && level === 'function' && view?.edges.length === 0 && (
         <span className="text-xs text-light">No call edges stored for this repo yet; re-index it.</span>
       )}
     </>
@@ -233,7 +237,15 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
 
   const hovered = hover ? graph?.nodes.find((n) => n.id === hover) : undefined
 
-  if (threeD) {
+  if (as === 'List') {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex flex-wrap items-center gap-2 border-b-2 border-stone p-2">{tools}</div>
+        <ListView repoId={repoId} thread={thread} step={step} impact={impact} heat={heatOn && heat ? heat.files : null} onSelect={onSelect} />
+      </div>
+    )
+  }
+  if (as === '3D') {
     return (
       <div className="relative h-full">
         <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heatOn && heat ? heat : null} onSelect={onSelect} pixel={pixel} />
