@@ -47,4 +47,11 @@ describe('Graph 2D cards', () => {
     expect(screen.queryByText('pkg/deep/a.py')).toBeNull()
     expect(screen.getByText('pkg/deep')).toBeTruthy()  // its folder's group
   })
+
+  it('names a card in plain words from its summary, with the file name under it', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ nodes: [{ ...NODES[0], summary: 'Signs values and checks signatures. Uses HMAC.' }], edges: [] }) } as Response)
+    render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={[]} />)
+    expect(await screen.findByText('Signs values and checks signatures')).toBeTruthy()
+    expect(screen.getByText('a.py')).toBeTruthy()
+  })
 })

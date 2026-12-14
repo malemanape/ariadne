@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Background, Controls, getBezierPath, MarkerType, Position, ReactFlow, ViewportPortal, type Edge, type EdgeProps, type Node, type ReactFlowInstance } from '@xyflow/react'
+import { Background, BackgroundVariant, Controls, getSmoothStepPath, MarkerType, Panel, Position, ReactFlow, ViewportPortal, type Edge, type EdgeProps, type Node, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import { H, landmarks, languageDot, layoutGraph, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
@@ -8,6 +8,7 @@ import type { RepoMap } from './three/scene'
 import ListView from './ListView'
 import HoverCard from './HoverCard'
 import Knot from './Knot'
+import { buildingOf } from './three/layout'
 import { fileName } from './steps'
 import { useReducedMotion } from './useReducedMotion'
 
@@ -65,10 +66,36 @@ function hopsByNode(nodes: GraphNode[], impact: Impact) {
   return hops
 }
 
+// The short verb on a link, by edge kind.
+const VERB: Record<string, string> = { imports: 'imports', calls: 'calls', links: 'links to', uses: 'uses', handles: 'handles' }
+
+// "Signs values and checks signatures." -> "Signs values and checks signatures": the summary's first clause.
+const plainName = (summary?: string | null) => summary?.split(/[.:;]\s|—|\n/)[0].replace(/\.$/, '').trim() || null
+
+// A tiny pixel icon per building type (the same types as the 3D city), 5×5 pixels.
+const ICONS: Record<string, string[]> = {
+  keep: ['1.1.1', '11111', '11111', '11.11', '11.11'],
+  library: ['11111', '1...1', '11111', '1...1', '11111'],
+  skill: ['..1..', '.111.', '11111', '.111.', '..1..'],
+  workshop: ['..1..', '.111.', '11111', '1.1.1', '11111'],
+  house: ['..1..', '.111.', '11111', '1...1', '11.11'],
+  crate: ['11111', '11.11', '1.1.1', '11.11', '11111'],
+  dock: ['.....', '11111', '1.1.1', '1.1.1', '.....'],
+  desk: ['.....', '11111', '1...1', '1...1', '.....'],
+}
+function PixelIcon({ kind, size, color, title }: { kind: string; size: number; color: string; title?: string }) {
+  const rows = ICONS[kind] ?? ICONS.keep
+  return (
+    <svg viewBox="0 0 5 5" width={size} height={size} shapeRendering="crispEdges" className="shrink-0" role="img" aria-label={title}>
+      {rows.flatMap((r, y) => [...r].map((c, x) => (c === '1' ? <rect key={`${x}${y}`} x={x} y={y} width={1} height={1} fill={color} /> : null)))}
+    </svg>
+  )
+}
+
 // A link of the thread: thick, with a dark outline so it reads on anything; walked in `thread` with an `impact` glow
 // flowing toward the current step, not walked yet thinner in `wine`. Widths stay the same on screen at any zoom.
 function ThreadEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps) {
-  const [d] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
+  const [d] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
   const walked = !!data?.walked, grow = data?.thick ? 1.4 : 1
   const line = (stroke: string, width: number, className?: string) => (
     <path d={d} fill="none" stroke={stroke} strokeWidth={width * grow} strokeLinecap="round" vectorEffect="non-scaling-stroke" className={className} />
@@ -114,7 +141,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const [hover, setHover] = useState<string | null>(null)
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const show = (id: string | null | undefined) => { clearTimeout(hideTimer.current); if (id) setHover(id) }
-  const hideSoon = () => { clearTimeout(hideTimer.current); hideTimer.current = setTimeout(() => setHover(null), 200) }
+  const hideSoon = () => { clearTimeout(hideTimer.current); hideTimer.current = setTimeout(() => setHover(null), 500) }  // time to reach the info box in its corner
   const nodeIdOf = (el: EventTarget) => (el as HTMLElement).closest?.('.react-flow__node')?.getAttribute('data-id')
 
   const marked = useMemo(() => (graph ? { names: shortNames(graph.nodes), landmarks: landmarks(graph.nodes, graph.edges) } : null), [graph])
@@ -147,20 +174,25 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       if (badge || steps.length) tagged.push({ n, badge: badge ?? steps.join('·'), color })
       const [dotColor, language] = languageDot(n.path)
       const shade = changes ? heatColor(changes[n.path], busiest) : undefined
+      // A plain name from the summary when there is one, the file name under it.
+      const plain = n.kind === 'file' && plainName(n.summary)
       return {
         id: n.id,
         position: { x: n.x, y: n.y },
-        // The layout runs left to right, so edges leave from the right side and arrive on the left.
-        sourcePosition: Position.Right,
-        targetPosition: Position.Left,
+        // The layout runs top down, so links leave from the bottom and arrive at the top.
+        sourcePosition: Position.Bottom,
+        targetPosition: Position.Top,
         selected: n.id === selectedId,
-        className: n.id === hover && !reduced ? 'pulse-soft' : undefined,
+        className: `notch ${n.id === hover ? 'card-lift' : ''}`,
         data: {
           label: (
-            <span className="flex h-full items-center gap-1.5">
-              <i aria-hidden title={language} className="shrink-0 rounded-full" style={{ width: dot, height: dot, background: dotColor }} />
+            <span className="flex h-full items-center gap-2">
+              <PixelIcon kind={n.kind === 'file' || n.kind === 'skill' ? buildingOf(n.path) : 'desk'} size={Math.max(10, dot * 1.6)} color={dotColor} title={language} />
               {close && badge && <span className="shrink-0 rounded-full px-1.5 font-semibold text-bg" style={{ background: color ?? undefined }}>{badge}</span>}
-              <span className={close ? 'truncate' : 'sr-only'}>{!close && badge && `${badge} `}{label}</span>
+              <span className={close ? 'min-w-0 leading-tight' : 'sr-only'}>
+                <span className="block truncate">{!close && badge && `${badge} `}{plain || label}</span>
+                {plain && <span className="block truncate font-mono text-[11px] font-normal text-light">{fileName(n.path)}</span>}
+              </span>
               {steps.length > 0 && <span className="sr-only">, step {steps.join(' and ')}</span>}
               {shade && <span className="sr-only">, changed in {changes?.[n.path]} of the latest {heat?.commits} commits</span>}
             </span>
@@ -175,7 +207,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
           ...(shade ? { background: shade } : {}),
           ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : {}),
           ...(!color && read?.has(n.path) ? { borderColor: SKY, borderWidth: 3 } : {}),
-          ...((near ? !near.has(n.id) : active && !color && !read?.has(n.path)) ? { opacity: focus && !blast ? 0.1 : 0.3 } : {}),
+          ...(n.id === selectedId ? { borderColor: 'var(--color-ink)', borderWidth: 3 } : {}),
+          ...((near ? !near.has(n.id) : active && !color && !read?.has(n.path)) ? { opacity: near ? 0.4 : focus && !blast ? 0.1 : 0.3 } : {}),
         },
       }
     })
@@ -187,6 +220,9 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         id: `${e.source_id}->${e.target_id}`,
         source: e.source_id,
         target: e.target_id,
+        type: 'smoothstep',  // right angles: calm, easy to follow
+        // A short verb on each link, once the cards are near enough to read.
+        ...(close ? { label: VERB[e.kind ?? ''] ?? e.kind, labelStyle: { fill: 'var(--color-light)', fontSize: 11 }, labelBgStyle: { fill: 'var(--color-bg)' }, labelBgPadding: [4, 2] as [number, number] } : {}),
         markerEnd: { type: MarkerType.ArrowClosed, color },
         // Flowing dashes run from importer (source) to imported, like the calls they stand for.
         animated: touching && !reduced,
@@ -356,16 +392,21 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         ))}
       </ViewportPortal>
       {hovered && (
-        <ViewportPortal>
-          <div className="absolute z-20 origin-top-left" style={{ transform: `translate(${hovered.x}px, ${hovered.y + H + 8 / zoom}px) scale(${1 / zoom})` }}
-            onMouseEnter={() => show(hovered.id)} onMouseLeave={hideSoon}>
-            <HoverCard name={hovered.kind === 'file' ? marked!.names.get(hovered.id)! : hovered.name} path={hovered.path} summary={hovered.summary}
-              lines={hovered.end_line - hovered.start_line + 1} onOpen={() => { setHover(null); onSelect(hovered.id) }} />
-          </div>
-        </ViewportPortal>
+        // The info box sits in a fixed corner, so it never covers a card.
+        <Panel position="top-right" onMouseEnter={() => show(hovered.id)} onMouseLeave={hideSoon}>
+          <HoverCard name={hovered.kind === 'file' ? marked!.names.get(hovered.id)! : hovered.name} path={hovered.path} summary={hovered.summary}
+            lines={hovered.end_line - hovered.start_line + 1} onOpen={() => { setHover(null); onSelect(hovered.id) }} />
+        </Panel>
       )}
-      <Background />
-      <Controls showInteractive={false} position="top-right" />
+      <Panel position="bottom-left" aria-label="Legend" className="space-y-1 border-2 border-slate bg-bg/90 px-3 py-2 text-[12px] text-soft">
+        <p className="label text-light">Key</p>
+        <p className="flex items-center gap-2"><PixelIcon kind="keep" size={12} color="var(--color-ink)" /> a code file</p>
+        <p className="flex items-center gap-2"><PixelIcon kind="library" size={12} color="var(--color-ink)" /> a doc</p>
+        <p className="flex items-center gap-2"><span aria-hidden className="inline-block h-0.5 w-4 bg-stone" />▸ imports or calls</p>
+        <p className="flex items-center gap-2"><span aria-hidden className="inline-block h-1 w-4 bg-thread" /> the thread</p>
+      </Panel>
+      <Background variant={BackgroundVariant.Dots} gap={18} size={1.5} />
+      <Controls showInteractive={false} position="bottom-right" />
     </ReactFlow>
     </div>
     </div>

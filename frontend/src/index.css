@@ -84,7 +84,7 @@
   --xy-node-border-default: 2px solid var(--color-stone);
   --xy-node-color-default: var(--color-ink);
   --xy-node-border-radius-default: 0;
-  --xy-node-boxshadow-selected-default: 0 0 0 2px var(--color-ink);
+  --xy-node-boxshadow-selected-default: none;  /* cards are notched (clip-path): a selected one gets an ink border instead */
   --xy-edge-stroke-default: var(--color-stone);
   --xy-edge-stroke-width-default: 2;
   --xy-controls-button-background-color: var(--color-slate);
@@ -96,12 +96,18 @@
   font-family: var(--font-display);
   font-weight: 600;
 }
-/* The hovered or focused file breathes softly; never with reduced motion (Graph.tsx skips the class). */
-.pulse-soft {
-  animation: pulse-soft 1.6s ease-in-out infinite;
+/* The calm 2D view: pixel-notched cards; the hovered or focused one lifts (spec: The calm 2D view). */
+.notch {
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
 }
-@keyframes pulse-soft {
-  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-glow) 45%, transparent); }
+.react-flow__node.card-lift {
+  translate: 0 -3px;
+  background: var(--color-blue);
+  border-color: var(--color-impact);
+}
+.react-flow__node { transition: translate 0.12s ease-out, opacity 0.2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node { transition: none; }
 }
 
 /* The side column slides in when it opens (App.tsx; only with motion allowed). */

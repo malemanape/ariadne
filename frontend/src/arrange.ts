@@ -5,18 +5,18 @@ import { doorRank } from './three/layout'
 import { C } from './three/palette'
 
 export type GraphNode = { id: string; kind: string; name: string; path: string; start_line: number; end_line: number; summary?: string | null }
-export type GraphEdge = { source_id: string; target_id: string }
+export type GraphEdge = { source_id: string; target_id: string; kind?: string }
 type Box = { id: string; w: number; h: number }
 type Spot = { x: number; y: number; w: number; h: number }
 export type Group = Spot & { id: string; name: string }  // a folder's files, or a file's functions
 export type Arranged = { nodes: (GraphNode & { x: number; y: number })[]; edges: GraphEdge[]; groups: Group[] }
 
 export const W = 180
-export const H = 36
+export const H = 52  // two lines: a plain name, and the file name under it
 const GAP = 24, PAD = 20, HEAD = 58  // between cards; inside a group; room for its name, zoomed out too
 const ASPECT = 2  // about the shape of the view, so fitting everything wastes little
 
-// Items linked to each other run left to right (dagre); the clusters that makes are then set in rows, big ones first.
+// Items linked to each other run top down (dagre); the clusters that makes are then set in rows, big ones first.
 export function arrange(items: Box[], links: [string, string][]) {
   const at = new Map<string, Spot>()
   const near = new Map(items.map((i) => [i.id, [] as string[]]))
@@ -29,7 +29,7 @@ export function arrange(items: Box[], links: [string, string][]) {
     seen.add(id)
     for (const i of ids) for (const n of near.get(i)!) if (!seen.has(n)) { seen.add(n); ids.push(n) }
     const g = new dagre.graphlib.Graph()
-    g.setGraph({ rankdir: 'LR', nodesep: GAP, ranksep: 60 })
+    g.setGraph({ rankdir: 'TB', nodesep: GAP * 2, ranksep: 56 })
     g.setDefaultEdgeLabel(() => ({}))
     const key = (i: string) => `:${i}`  // dagre breaks on an empty name, which the top folder has
     for (const i of ids) g.setNode(key(i), { width: byId.get(i)!.w, height: byId.get(i)!.h })
