@@ -185,3 +185,99 @@ keep a name; other cards show a dot in their language's colour. While a thread s
 Switching 2D / 3D keeps the same step selected.
 
 Sample data on all screens comes from pallets/itsdangerous and the FastAPI full-stack template.
+
+## Design pass 2 (Dec 14)
+
+Audience: people learning to code. Keep every screen simple: one click to do a thing, no hidden menus, nothing
+behind a hover that you need. Use the real terms (file, folder, class, function, import, call) in plain, direct
+words; don't talk down. The interactive mockups are in `mockups/*.dc.html` (HTML with a small `DCLogic` class at the
+bottom; `{{name}}` values come from its `renderVals()`, `sc-for` / `sc-if` are loops and conditionals, `/_blob/...`
+images are the renders in `screens/`). Read them for layout, copy, sizes and behaviour; build them in our React code.
+
+### The thread stands out (`screens/thread-stands-out.png`, `mockups/ThreadFocus.dc.html`)
+
+The current answer's thread must never blend into the floor.
+
+- It runs between the buildings of its steps as raised arcs (not flat on the ground): from Ariadne's yarn ball to
+  step 1's building, then step to step. Each stop sits on the side of the building that faces the camera, at the
+  floor of the class that holds the function.
+- Thick: about 11 px on screen at the default zoom, with a dark `bg` outline (back-face shell or screen-space
+  outline) so it reads on any ground or wall.
+- Walked part (steps up to the current one) in `thread`, with a short `impact` glow that flows toward the current
+  step (CSS dash or a moving highlight in the shader). Not walked yet: thinner and in `wine`.
+- Knots: one per step, numbered, drawn on top of walls (depthTest off). Current knot is bigger, in `impact`, with a
+  ring that pulses. Done knots in `thread`, upcoming in `sand`/cream.
+- Where a building hides the thread, a faint line (about 45% opacity, no depth test) still shows the way.
+- Hover the thread: it thickens. Hover or focus a knot: a card with "Step N · file", the function in mono and its
+  one-line summary. Click a knot (or its button in the step bar, or ← →): go to that step.
+- **Focus** button and the F key: dim everything except the thread (about 60% `bg` over the scene).
+- Older threads stay thin and faded. Reduced motion: no flow, no pulse.
+- Knots and labels are HTML over the canvas (projected positions), so they stay crisp and clickable.
+
+### Explore (`screens/archipelago-fog.png`, `mockups/Explore.dc.html`)
+
+- Breadcrumb under the top bar: Archipelago › src/itsdangerous › signer.py › class Signer. Every part is a link;
+  the last is plain text with `aria-current`.
+- A visible **Search** button with a `Ctrl K` hint at the right of the breadcrumb (see Jump to).
+- **Explored** counter at the top left of the view: "2 of 6 folders · 5 of 14 files" with a thin `lime` bar. A file
+  counts once you open it or a thread passes through it; keep this per repo in localStorage.
+- Fog: folders you haven't opened yet sit under soft cream mist (`?scene=archipelago&fog=1` in
+  `pixel-smooth-scenes.html`) and their labels read "docs · not explored". Opening one clears its mist.
+- Map in the bottom-right corner of the view (168×120): one circle per top-level folder, explored ones `green`, the
+  rest dashed `stone`, a `impact` box for what the camera sees. Click to fly there.
+
+### The answer (`mockups/Answer.dc.html`)
+
+- Under the answer: "Based on N pieces of code in M files" (the chunks retrieved). Click it to highlight those files
+  in the view.
+- **Next**: three follow-up buttons made from the graph, not by the LLM: "What calls `<current function>`?",
+  "What breaks if this changes?" (opens Blast radius on it), "Show me inside `<file>`".
+
+### Jump to (`mockups/JumpTo.dc.html`)
+
+- `Ctrl K` (`Cmd K` on Mac) or the Search button opens one search box over the dimmed view. Searches file, class and
+  function names from `/map` (no network call). Results: kind (CLASS / FUNCTION / FILE), name with the match
+  highlighted, path. ↑ ↓ to choose, Enter to go there (the camera flies, Ariadne walks), Esc to close.
+
+### Loading tips (`mockups/Indexing.dc.html`)
+
+- Under the indexing steps, a **Tip** line that changes every few seconds. Start with fixed tips about using the
+  app; once summaries exist, mix in real facts about this repo (biggest file, most imported file).
+
+### First visit (`mockups/Intro.dc.html`)
+
+- Three short speech bubbles from Ariadne on the first visit only: the city (islands are folders, buildings are
+  files, floors are classes), Ask, the thread. Next and Skip are always visible; dots show progress. Remember in
+  localStorage; a `?` in the top bar opens it again.
+
+### Empty states (`mockups/BlastEmpty.dc.html`)
+
+- Blast radius with nothing picked: "Pick a file or function to see what may break if it changes. These are the
+  most imported, a good place to start:" and the 3 most-imported files as buttons ("Imported by 5 files"). Hotspots
+  with nothing picked: same layout, the 3 files changed most often.
+
+### The calm 2D view (`mockups/Graph2DCalm.dc.html`)
+
+GitDiagram's calm order in our style. Top-down flow; folders as labelled sections; pixel-notched cards with a small
+pixel icon by building type, a plain name from the summary, and the file name under it; right-angle links with an
+arrowhead and a short verb label ("calls", "imports"); a dotted map background. Hover a card: it lifts, its links
+flow, others fade to 0.4, and the info box shows in a fixed corner (it never covers cards). Legend in an empty
+corner.
+
+### Collapsible side panel (`mockups/ThreadCollapsed.dc.html`)
+
+- A button collapses the side column to a 48 px rail: open, Ask, Steps (with a "4/5" badge), Code. The view slides
+  over and uses the space; during playback the plaque and yarn ribbon still show the step.
+- It opens by itself when there is something new (an answer, a click on a card or desk, opening code), never closes
+  by itself, remembers your choice, and `]` toggles it. 200 ms slide, instant with reduced motion.
+
+### Indexing as a vertical stepper (`mockups/Indexing.dc.html`, `screens/indexing-daedalus.png`)
+
+- No card: phases Fetch / Parse / Embed / Link / Ready down the left over a dark gradient, each a dot on a line that
+  fills `thread` as it completes; the current one has a pulsing ring; recent file names tick by under Parse. Plain
+  words only ("9 files parsed", "Imports and calls connected"), never made-up numbers.
+
+### Daedalus (`screens/character-daedalus-*.png`, `screens/start-daedalus.png`)
+
+- Wings on his back: a curved spar with a gold tip, 12 ink/cream primary feathers and sand coverts, angled back and
+  slightly out; chest straps and a hammer at his belt. Builder in `daedalus()` in `pixel-smooth-scenes.html`.

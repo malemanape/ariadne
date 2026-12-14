@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ariadne top bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#f4f4f4}a:hover{color:#ffcd75}
+</style>
+</helmet>
+<nav style="position: relative; z-index: 2; width: 1280px; height: 56px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 16px; background: #1a1c2c; border-bottom: 2px solid #333c57; font-family: Inter, sans-serif; color: #f4f4f4">
+  <span data-wordmark style="font-family: Silkscreen, monospace; font-size: 20px; letter-spacing: 1px">Ariadne</span>
+  <span style="font-size: 12px; padding: 4px 8px; background: #333c57; color: #c9d6e0">pallets/itsdangerous</span>
+  <span style="display: flex; gap: 4px; margin-left: 8px">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+      <a href="{{t.href}}" style="min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 13px; font-weight: 600; text-decoration: none; background: {{t.bg}}; color: {{t.fg}}; border: 2px solid {{t.border}}">
+        <span style="width: 10px; height: 10px; background: {{t.dot}}"></span>{{t.label}}
+      </a>
+    </sc-for>
+  </span>
+  <span style="margin-left: auto; display: flex; align-items: center; gap: 16px">
+    <span style="display: flex; border: 2px solid #566c86">
+      <a href="Graph2D.dc.html" aria-current="{{v2.current}}" style="min-height: 40px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; background: {{v2.bg}}; color: {{v2.fg}}; font: 600 13px Inter, sans-serif; text-decoration: none">2D</a>
+      <a href="Main.dc.html" aria-current="{{v3.current}}" style="min-height: 40px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; background: {{v3.bg}}; color: {{v3.fg}}; font: 600 13px Inter, sans-serif; text-decoration: none">3D</a>
+    </span>
+    <span style="display: flex; align-items: center; gap: 8px">
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 13px; color: #94b0c2">Pixel</span>
+      <span style="display: flex; border: 2px solid #566c86">
+        <sc-for list="{{sizes}}" as="p" hint-placeholder-count="4">
+          <button aria-pressed="{{p.on}}" onClick="{{p.pick}}" style="width: 36px; min-height: 40px; background: {{p.bg}}; color: {{p.fg}}; border: 0; font: 600 13px Inter, sans-serif; cursor: pointer">{{p.n}}</button>
+        </sc-for>
+      </span>
+    </span>
+  </span>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["thread","hotspots","blast"],"default":"thread"},"view":{"editor":"enum","options":["3d","2d"],"default":"3d"},"$preview":{"width":1280,"height":56}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { pixel: 2 }; }
+  renderVals() {
+    const active = this.props.active ?? 'thread';
+    const tabs = [
+      { key: 'thread', label: 'Thread', href: 'Main.dc.html', mood: '#ffcd75' },
+      { key: 'hotspots', label: 'Hotspots', href: 'Hotspots.dc.html', mood: '#73eff7' },
+      { key: 'blast', label: 'Blast radius', href: 'Blast.dc.html', mood: '#ef7d57' },
+    ].map((t) => ({ ...t, dot: t.mood,
+      bg: t.key === active ? '#29366f' : 'transparent',
+      fg: t.key === active ? '#f4f4f4' : '#c9d6e0',
+      border: t.key === active ? t.mood : '#333c57' }));
+    const sizes = [1, 2, 3, 4].map((n) => ({ n, on: String(n === this.state.pixel),
+      bg: n === this.state.pixel ? '#ef7d57' : 'transparent', fg: n === this.state.pixel ? '#1a1c2c' : '#c9d6e0',
+      pick: () => this.setState({ pixel: n }) }));
+    const view = this.props.view ?? '3d';
+    const seg = (on) => ({ current: on ? 'page' : 'false', bg: on ? '#f4f4f4' : 'transparent', fg: on ? '#1a1c2c' : '#94b0c2' });
+    return { tabs, sizes, v2: seg(view === '2d'), v3: seg(view === '3d') };
+  }
+}
+</script>
+</body>
+</html>

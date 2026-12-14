@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Indexing: the city rising</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+a{color:#ffcd75}a:hover{color:#f4f4f4}
+.ring{animation:ring 1.4s ease-out infinite}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(239,125,87,.7)}100%{box-shadow:0 0 0 12px rgba(239,125,87,0)}}
+.tick{animation:tick .35s ease-out}
+@keyframes tick{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.ring,.tick{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+  <img src="/_blob/46f159ce48a304bd7aff23d0781a1087" alt="The island while indexing: finished keeps, two keeps still in scaffolding with blocks floating up, and Daedalus with his wings overseeing the work" style="position: absolute; inset: 0; width: 1280px; height: 800px; image-rendering: pixelated">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(90deg, rgba(26,28,44,.92) 0, rgba(26,28,44,.75) 330px, rgba(26,28,44,0) 520px)"></div>
+
+  <div style="position: absolute; left: 24px; top: 20px; font-family: Silkscreen, monospace; font-size: 26px; letter-spacing: 1px">Ariadne</div>
+
+  <section aria-label="Indexing progress" style="position: absolute; left: 56px; top: 92px; width: 400px; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase; color: #94b0c2">Building</div>
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 30px; line-height: 1.1">pallets/itsdangerous</h1>
+      <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #c9d6e0">Daedalus raises a keep as each file is parsed.</p>
+    </div>
+
+    <ol style="position: relative; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+      <sc-for list="{{phases}}" as="p" hint-placeholder-count="5">
+        <li style="position: relative; display: flex; gap: 18px; min-height: {{p.minH}}px">
+          <span aria-hidden="true" style="position: relative; width: 22px; flex: none; display: flex; flex-direction: column; align-items: center">
+            <span class="{{p.ringCls}}" style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; background: {{p.dotBg}}; border: 3px solid {{p.dotBorder}}; display: grid; place-items: center; flex: none; z-index: 1">
+              <sc-if value="{{p.done}}" hint-placeholder-val="{{ false }}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1a1c2c" stroke-width="4"><path d="M4 12l5 5 11-11"/></svg>
+              </sc-if>
+            </span>
+            <sc-if value="{{p.hasLine}}" hint-placeholder-val="{{ true }}">
+              <span style="width: 3px; flex: 1; margin: 4px 0; background: linear-gradient(180deg, #ef7d57 {{p.fill}}%, #333c57 {{p.fill}}%)"></span>
+            </sc-if>
+          </span>
+          <span style="display: flex; flex-direction: column; gap: 4px; padding-bottom: 18px; padding-top: 1px">
+            <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 17px; color: {{p.ink}}">{{p.title}}</span>
+            <span style="font-size: 13px; line-height: 1.45; color: {{p.sub}}">{{p.detail}}</span>
+            <sc-if value="{{p.showFiles}}" hint-placeholder-val="{{ false }}">
+              <ul style="margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 12px">
+                <sc-for list="{{files}}" as="f" hint-placeholder-count="3">
+                  <li class="tick" style="display: flex; gap: 8px; align-items: center; color: {{f.color}}; opacity: {{f.op}}"><span style="width: 12px">{{f.mark}}</span>{{f.name}}</li>
+                </sc-for>
+              </ul>
+            </sc-if>
+          </span>
+        </li>
+      </sc-for>
+    </ol>
+
+    <div style="display: flex; gap: 14px; align-items: center">
+      <a href="Archipelago.dc.html" style="min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 16px; background: #1a1c2c; color: #f4f4f4; border: 2px solid #566c86; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 14px; text-decoration: none">Explore the city so far</a>
+      <span style="font-size: 12px; color: #94b0c2">Plays on its own in Play mode</span>
+    </div>
+    <div style="display: flex; gap: 10px; padding: 10px 12px; background: rgba(41,54,111,.85); border-left: 3px solid #ffcd75; max-width: 380px">
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #ffcd75; flex: none; padding-top: 1px">Tip</span>
+      <span class="tick" style="font-size: 13px; line-height: 1.5; color: #e6edf3">{{tip}}</span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tick: 14 }; }
+  componentDidMount() {
+    if (globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.timer = setInterval(() => this.setState({ tick: (this.state.tick + 1) % 32 }), 700);
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const FILES = ['__init__.py', '_json.py', 'encoding.py', 'exc.py', 'serializer.py', 'signer.py', 'timed.py', 'url_safe.py', 'conf.py'];
+    // tick 0-3 fetch, 4-14 parse (one file per tick), 15-20 embed, 21-25 link, 26+ ready
+    const t = this.state.tick;
+    const parsed = Math.max(0, Math.min(9, t - 4));
+    const stage = t < 4 ? 0 : t < 15 ? 1 : t < 21 ? 2 : t < 26 ? 3 : 4;
+    const P = [
+      ['Fetch', stage > 0 ? '9 files from GitHub' : 'Reading the file list from GitHub'],
+      ['Parse', stage > 1 ? '9 files parsed' : `${FILES[Math.min(parsed, 8)]} · ${parsed} of 9 files`],
+      ['Embed', stage > 2 ? 'Ready for questions' : stage === 2 ? `Batch ${t - 14} of 6` : 'Turning code into searchable chunks'],
+      ['Link', stage > 3 ? 'Imports and calls connected' : stage === 3 ? 'Connecting imports and calls' : 'Imports, calls and inheritance'],
+      ['Ready', stage === 4 ? 'The city is built. Opening it…' : 'Your city opens here'],
+    ];
+    const phases = P.map(([title, detail], i) => {
+      const done = i < stage || (i === 4 && stage === 4), now = i === stage && i < 4;
+      const fill = i < stage ? 100 : i === stage ? (i === 1 ? Math.round((parsed / 9) * 100) : i === 2 ? Math.round(((t - 15) / 6) * 100) : i === 3 ? Math.round(((t - 21) / 5) * 100) : 50) : 0;
+      return { title, detail, done, hasLine: i < 4, fill, showFiles: i === 1 && now, minH: i === 1 && now ? 150 : 74,
+               ringCls: now ? 'ring' : '', dotBg: done ? '#ef7d57' : now ? '#1a1c2c' : '#1a1c2c',
+               dotBorder: done || now ? '#ef7d57' : '#566c86', ink: done || now ? '#f4f4f4' : '#94b0c2', sub: now ? '#ffcd75' : done ? '#c9d6e0' : '#566c86' };
+    });
+    const recent = FILES.slice(Math.max(0, parsed - 3), parsed + 1);
+    const files = recent.map((name, i) => {
+      const cur = i === recent.length - 1 && parsed < 9;
+      return { name, mark: cur ? '▸' : '✓', color: cur ? '#ffcd75' : '#a7f070', op: cur ? 1 : 0.55 + i * 0.15 };
+    });
+    const TIPS = ['Taller keeps are bigger files. Each floor is a class.', 'Press Ctrl K to jump to any file or function.', 'After you ask, follow the red thread: each knot is one function in the answer.', 'Blast radius shows what may break if a file changes.'];
+    return { phases, files, tip: TIPS[Math.floor(t / 8) % TIPS.length] };
+  }
+}
+</script>
+</body>
+</html>

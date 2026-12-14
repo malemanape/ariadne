@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jump to: Ctrl K search</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+a{color:#ffcd75}a:hover{color:#f4f4f4}
+.notch{clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<dc-import name="TopBar" active="thread" view="3d" hint-size="1280px,56px"></dc-import>
+<nav aria-label="Where you are" style="position: absolute; left: 0; top: 56px; width: 920px; height: 44px; box-sizing: border-box; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 10px; background: #1a1c2c; border-bottom: 2px solid #333c57; font-size: 14px">
+<a href="Explore.dc.html" style="color: #c9d6e0; text-decoration: none">Archipelago</a><span aria-hidden="true" style="color: #566c86">›</span><span aria-current="page" style="font-weight: 600; color: #f4f4f4">src/itsdangerous</span><a href="JumpTo.dc.html" style="margin-left: auto; min-height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: #29366f; border: 2px solid #566c86; color: #c9d6e0; text-decoration: none; font-size: 13px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search files and functions<span style="padding: 0 5px; border: 1px solid #566c86; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #94b0c2">Ctrl K</span></a>
+</nav>
+<img src="/_blob/068e27413d9470b2cda3d4e4e67d11fd" alt="The island view, dimmed behind the search box" style="position: absolute; left: 0; top: 100px; width: 920px; height: 700px; object-fit: cover; image-rendering: pixelated; filter: brightness(.45)">
+<div aria-hidden="true" style="position: absolute; inset: 56px 0 0 0; background: rgba(26,28,44,.55)"></div>
+<div role="dialog" aria-label="Jump to a file or function" class="notch" style="position: absolute; left: 340px; top: 150px; width: 600px; padding: 2px; background: #ffcd75">
+<div class="notch" style="background: #29366f; display: flex; flex-direction: column">
+<label style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 2px solid #333c57"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffcd75" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span style="position: absolute; left: -9999px">Search</span><input value="sig" aria-label="Search files, classes and functions" style="flex: 1; min-height: 32px; background: transparent; border: 0; color: #f4f4f4; font: 600 18px 'Space Grotesk', sans-serif; outline: none"></label>
+<ul style="margin: 0; padding: 6px 0; list-style: none"><li style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: #3b5dc9; border-left: 3px solid #ef7d57"><span style="min-width: 64px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #94b0c2">class</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px"><mark style="background: none; color: #ffcd75">Sig</mark>ner</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94b0c2">signer.py</span></li><li style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: transparent; border-left: 3px solid transparent"><span style="min-width: 64px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #94b0c2">function</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px"><mark style="background: none; color: #ffcd75">Sig</mark>ner.unsign()</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94b0c2">signer.py</span></li><li style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: transparent; border-left: 3px solid transparent"><span style="min-width: 64px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #94b0c2">file</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px"><mark style="background: none; color: #ffcd75">Sig</mark>signer.py</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94b0c2">src/itsdangerous</span></li><li style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: transparent; border-left: 3px solid transparent"><span style="min-width: 64px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #94b0c2">class</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px"><mark style="background: none; color: #ffcd75">Sig</mark>TimestampSigner</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94b0c2">timed.py</span></li><li style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: transparent; border-left: 3px solid transparent"><span style="min-width: 64px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #94b0c2">function</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px"><mark style="background: none; color: #ffcd75">Sig</mark>ner.sign()</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94b0c2">signer.py</span></li></ul>
+<div style="display: flex; gap: 16px; padding: 10px 16px; border-top: 2px solid #333c57; font-size: 12px; color: #94b0c2"><span>↑ ↓ choose</span><span>Enter: go there</span><span>Esc: close</span><span style="margin-left: auto">Ariadne walks you there</span></div>
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

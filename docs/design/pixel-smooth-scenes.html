@@ -6,6 +6,8 @@
   Open in a browser (three.js loads from a CDN). Drag to orbit, scroll to zoom. URL parameters pick what to show:
     ?mode=golden | night | dusk                    the city in each mood (thread, hotspots, blast radius)
     ?scene=archipelago | leaf | routes             islands and bridges, one folder up close, routes as gates
+    &fog=1  (archipelago)                         unvisited islands under mist
+    &hl=1   (leaf)                                the current thread standing out: thick, outlined, arcs between buildings, knots on top
     ?scene=keep-inside | library-inside            interiors: stairs = inheritance, strings = calls, chests = code
     ?scene=start | indexing | problem              the first screens' scenes
     ?who=ariadne | lantern | minotaur | daedalus | critters  (&rot=0|45|90)   character sheets
@@ -348,23 +350,47 @@ function daedalus() {
   beard.rotation.x = Math.PI
   g.add(beard)
   for (const side of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), mat(C.bg), side * 0.09, 1.98, 0.24))
-  // The wings he made: a feathered outline (three scallops along the trailing edge), cream over sand.
-  const wingShape = new THREE.Shape()
-  wingShape.moveTo(0, 0)
-  wingShape.quadraticCurveTo(0.55, 0.15, 0.85, 0.75)
-  wingShape.quadraticCurveTo(0.7, 0.55, 0.62, 0.42)
-  wingShape.quadraticCurveTo(0.6, 0.25, 0.42, 0.22)
-  wingShape.quadraticCurveTo(0.4, 0.05, 0.2, 0.05)
-  wingShape.quadraticCurveTo(0.12, -0.08, 0, 0)
-  for (const side of [-1, 1]) {
-    for (const [col, s, dz] of [[C.cream, 1, 0], [C.sand, 0.72, 0.05]]) {
-      const wing = mesh(new THREE.ShapeGeometry(wingShape, 8), new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }),
-        side * 0.12, 1.5, -0.24 - dz)
-      wing.scale.set(side * s * 1.7, s * 1.7, s * 1.7)
-      wing.rotation.y = side * -0.5
-      g.add(wing)
-    }
+  // The wings he made: a curved wooden spar along the top, long feathers hanging from it (longest at the tip),
+  // shorter coverts over their roots, strapped across his chest. Spread wide behind the shoulders.
+  const feather = (len, w) => {
+    const sh = new THREE.Shape()
+    sh.moveTo(-w * 0.35, 0)
+    sh.quadraticCurveTo(w, -len * 0.35, 0.02, -len)
+    sh.quadraticCurveTo(-w, -len * 0.45, -w * 0.35, 0)
+    return new THREE.ShapeGeometry(sh, 6)
   }
+  const fmat = (c) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide })
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Group()
+    const arc = (t) => new THREE.Vector3(side * (0.12 + 1.2 * t), 0.18 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 0.42 * t, 0)
+    const spar = new THREE.CatmullRomCurve3([0, 0.25, 0.5, 0.75, 1].map(arc))
+    wing.add(mesh(new THREE.TubeGeometry(spar, 24, 0.045, 6), mat(C.brown)))
+    wing.add(mesh(new THREE.SphereGeometry(0.06, 8, 6), mat(C.impact), ...arc(1).toArray()))
+    const n = 12
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.6) / n, p = arc(t)
+      const prim = mesh(feather(0.6 + 0.65 * t, 0.24), fmat(i % 2 ? C.ink : C.cream), p.x, p.y, p.z - 0.01)
+      prim.rotation.z = side * (0.15 + 0.55 * t)
+      wing.add(prim)
+      const cov = mesh(feather(0.38 + 0.12 * t, 0.22), fmat(C.sand), p.x, p.y + 0.02, p.z + 0.02)
+      cov.rotation.z = side * (0.1 + 0.4 * t)
+      wing.add(cov)
+    }
+    wing.position.set(0, 1.66, -0.24)
+    wing.rotation.y = side * 0.35
+    wing.rotation.x = -0.12
+    g.add(wing)
+    const strap = mesh(new THREE.BoxGeometry(0.07, 0.62, 0.05), mat(C.brown), side * 0.1, 1.5, 0.19)  // leather straps over the chest
+    strap.rotation.z = side * 0.55
+    g.add(strap)
+  }
+  // A hammer on his belt: the builder's tool.
+  const hammer = new THREE.Group()
+  hammer.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 6), mat(C.brown), 0, 0, 0))
+  hammer.add(mesh(new THREE.BoxGeometry(0.2, 0.09, 0.09), mat(C.light), 0, 0.21, 0))
+  hammer.position.set(0.36, 0.95, 0.12)
+  hammer.rotation.z = 0.25
+  g.add(hammer)
   return g
 }
 
@@ -473,7 +499,7 @@ if (WHO) {  // a character sheet: clear the city, one figure on a plinth
   const who = make()
   who.rotation.y = Math.PI / 4 - (Number(Q.get('rot') ?? 0) * Math.PI) / 180
   scene.add(who)
-  controls.target.set(WHO === 'minotaur' ? 0.3 : 0, WHO === 'minotaur' ? 1.6 : 1.1, 0)
+  controls.target.set(WHO === 'minotaur' ? 0.3 : 0, WHO === 'minotaur' ? 1.6 : WHO === 'daedalus' ? 1.35 : 1.1, 0)
 }
 
 // ---- Design scenes: the archipelago, and two interiors -------------------------------------------
@@ -650,6 +676,19 @@ if (SCENE === 'archipelago') {
     bridge([-7.4, 1.8], [-5.4, -9.0], 'rope'), bridge([10.2, 2.0], [8.8, 7.6], 'rope'))
   scene.add(bird(-6, 9, -16), bird(-4.5, 9.5, -17, 0.8), bird(14, 10, 4, 0.9))
   controls.target.set(1, -1, -1.5)
+  if (Q.get('fog')) {  // islands you haven't visited yet sit in mist
+    const mist = new THREE.MeshLambertMaterial({ color: C.cream, emissive: C.dusk, transparent: true, opacity: 0.62, depthWrite: false })
+    for (const [x, z, r] of [[-10, 5, 4.2], [-4, -12, 3.4], [7, 11, 3.8], [-15, -9, 1.8]]) {
+      const R = rng(Math.round(x * 13 + z * 7))
+      for (let k = 0; k < 9; k++) {
+        const a = R() * Math.PI * 2, d = r * (0.2 + R() * 0.8)
+        const m = new THREE.Mesh(new THREE.SphereGeometry(r * (0.35 + R() * 0.3), 12, 8), mist)
+        m.position.set(x + Math.sin(a) * d, 0.6 + R() * 2.2, z + Math.cos(a) * d)
+        m.scale.y = 0.55
+        scene.add(m)
+      }
+    }
+  }
 }
 
 if (SCENE === 'leaf') {  // one folder up close: the plaza you liked, on its island, with bridge stubs and neighbours behind
@@ -664,8 +703,37 @@ if (SCENE === 'leaf') {  // one folder up close: the plaza you liked, on its isl
   scene.updateMatrixWorld(true)
   const ball = ad.userData.ball.getWorldPosition(new THREE.Vector3())
   const path = new THREE.CatmullRomCurve3([[-4.2, 0.07, 2.9], [-3.0, 0.07, 5.0], [-0.5, 0.07, 6.6], [2.0, 0.07, 6.4], [3.3, 0.07, 5.6]].map((p) => new THREE.Vector3(...p)).concat([ball.clone().setY(0.4), ball]))
+  if (Q.get('hl')) {  // the active thread stands out: lifted, thick, ink outline, bright core; the walked part glows, the rest waits
+    // step stops on the buildings, facing the camera: serializer.py → timed.py → signer.py (Signer, top floor) → signer.py (floor 4) → encoding.py
+    const face = (x, z, r, y) => new THREE.Vector3(x - 0.29 * (r + 0.45), y, z + 0.96 * (r + 0.45))
+    const STOPS = [face(4.2, -3.5, 1.0, 2.0), face(0.5, 5.2, 1.0, 1.0), face(0, 0, 2.0, 6.2), face(0.7, 0, 2.0, 4.6), face(-5, 1.5, 1.3, 1.0)]
+    const via = [ball.clone()]
+    let prev = ball.clone()
+    for (const p of STOPS) { const m = prev.clone().lerp(p, 0.5); m.y = Math.max(prev.y, p.y) + 1.6; via.push(m, p.clone()); prev = p }
+    const lifted = new THREE.CatmullRomCurve3(via, false, 'centripetal')
+    const KN = STOPS.map((_, i) => (2 * i + 2) / (via.length - 1))
+    for (let i = 0; i <= 90; i++) { const q = lifted.getPoint(i / 90); mark('t' + i, q.x, q.y, q.z) }
+    const ink = new THREE.MeshBasicMaterial({ color: C.bg, side: THREE.BackSide })
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(lifted, 240, 0.27, 8), ink))
+    const ghost = new THREE.Mesh(new THREE.TubeGeometry(lifted, 240, 0.1, 6), new THREE.MeshBasicMaterial({ color: C.thread, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false }))
+    ghost.renderOrder = 15; scene.add(ghost)  // where a tower hides it, a faint line still shows the way
+    const CUR = KN[2], pts = lifted.getPoints(200), cut = Math.round(CUR * 200)
+    scene.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.slice(0, cut + 1)), 120, 0.18, 8), mat(C.thread, C.thread)))
+    scene.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.slice(cut)), 60, 0.12, 8), mat(C.wine)))
+    // a soft shadow strip so it reads as raised off the floor
+    KN.forEach((t, i) => {
+      const p = lifted.getPoint(t), cur = Math.abs(t - CUR) < 1e-6, done = t < CUR
+      const r = cur ? 0.34 : 0.22
+      const top = (m, o) => { m.material = m.material.clone(); m.material.depthTest = false; m.renderOrder = o; m.position.copy(p); scene.add(m); return m }
+      top(new THREE.Mesh(new THREE.SphereGeometry(r + 0.1, 12, 8), new THREE.MeshBasicMaterial({ color: C.bg })), 20)
+      top(new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: cur ? C.impact : done ? C.thread : C.sand })), 21)
+      if (cur) { const ring = top(new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.08, 6, 28), new THREE.MeshBasicMaterial({ color: C.impact })), 19); ring.lookAt(camera.position) }
+      mark('knot' + (i + 1), p.x, p.y, p.z)
+    })
+  } else {
   scene.add(mesh(new THREE.TubeGeometry(path, 120, 0.09, 6), mat(C.thread, C.wine)))
   for (const t of [0.15, 0.45, 0.75]) scene.add(mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(C.cream, C.impact), ...path.getPoint(t).toArray()))
+  }
   // bridge stubs off the plaza edge, each with a signpost
   scene.add(bridge([8.0, -2.5], [13.5, -4.5], 'stone'), bridge([-6.5, -5.6], [-10.5, -9.5], 'wood'), bridge([-2.5, 8.2], [-3.5, 13.5], 'rope'))
   for (const [x, z, name] of [[7.6, -1.4, '→ src/app'], [-6.2, -4.4, '→ docs'], [-1.4, 8.0, '→ skills/pdf']]) {
@@ -904,7 +972,7 @@ const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
 // ---- Pixel size, resize, animation -----------------------------------------------------------------
 let pixel = 2
-const VIEW = WHO ? (WHO === 'minotaur' ? 4.4 : 3.2) : SCENE === 'archipelago' ? 24 : SCENE === 'leaf' || SCENE === 'start' || SCENE === 'indexing' || SCENE === 'routes' ? 26 : SCENE === 'problem' ? 20 : SCENE ? 13 : 20  // world units visible top to bottom
+const VIEW = WHO ? (WHO === 'minotaur' ? 4.4 : WHO === 'daedalus' ? 4.0 : 3.2) : SCENE === 'archipelago' ? 24 : SCENE === 'leaf' || SCENE === 'start' || SCENE === 'indexing' || SCENE === 'routes' ? 26 : SCENE === 'problem' ? 20 : SCENE ? 13 : 20  // world units visible top to bottom
 function resize() {
   const w = stage.clientWidth
   const h = stage.clientHeight
