@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
-import { buildingOf } from './three/layout'
+import { buildingOf, buildingLabel } from './three/layout'
 import type { MapFile, RepoMap } from './three/scene'
 
 // The city as a plain list: folders, files, classes, functions, with calls and inheritance written out. For screen
@@ -86,7 +86,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
                   <details open={!impact && threadPaths.has(f.path)}>
                     <summary className="cursor-pointer py-1">
                       <span className="font-mono">{f.path.replace(/\/$/, '').split('/').pop()}</span>
-                      <span className="text-light"> · {f.lines} {f.lines === 1 ? 'line' : 'lines'}{rooms > 0 && `, ${rooms} ${code ? 'function' : 'section'}${rooms === 1 ? '' : 's'}`}</span>
+                      <span className="text-light"> · {buildingLabel(f)} · {f.lines} {f.lines === 1 ? 'line' : 'lines'}{rooms > 0 && `, ${rooms} ${code ? 'function' : 'section'}${rooms === 1 ? '' : 's'}`}</span>
                       {commits && <span className="label ml-2 bg-heat-1 px-1">{commits} {commits === 1 ? 'commit' : 'commits'}</span>}
                       {impact?.root.path === f.path && <span className="label ml-2 bg-thread px-1 text-bg">Change starts here</span>}
                       {hop !== undefined && <span className="label ml-2 bg-impact px-1 text-bg">May be affected, {hop} {hop === 1 ? 'link' : 'links'} away</span>}

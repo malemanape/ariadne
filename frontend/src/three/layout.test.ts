@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildingOf, connections, gateAngles, layout, route, SLOT, squareKeeps } from './layout'
+import { buildingFor, buildingLabel, buildingOf, connections, gateAngles, layout, pennantOf, route, SLOT, squareKeeps, walkways, wayBetween, type Category, type Island } from './layout'
+import { C } from './palette'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
 const byPath = (paths: string[]) => new Map(layout(refs(paths)).map((i) => [i.path, i]))
@@ -18,6 +19,19 @@ describe('layout', () => {
     expect(api.parent).toBe('app')
     expect(api.districts.map((d) => [d.name, d.files.map((f) => f.path)])).toEqual([['v1', ['app/api/v1/admin/users.py', 'app/api/v1/items.py']]])
     expect(islands.get('app')!.parent).toBe('')
+  })
+
+  it('splits a big flat folder into districts by category, the same way every time', () => {
+    const files = [
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, path: `app/test_${i}.py`, category: 'tests' })),
+      ...Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, path: `app/m${i}.py`, category: 'classes' })),
+      { id: 'cfg', path: 'app/a.toml', category: 'config' }, { id: 'door', path: 'app/__init__.py', category: 'functions' },
+    ]
+    const [app] = layout(files)
+    expect(app.districts.map((d) => [d.name, d.folder, d.files.length])).toEqual([['classes', false, 7], ['tests', false, 8]])
+    expect(app.files.map((f) => f.id)).toEqual(['door', 'cfg'])  // the front door stays in the middle; a lone config file stays loose
+    expect(layout(files)).toEqual(layout([...files].reverse()))
+    expect(layout(files.slice(1, 15).concat(files.slice(16)))[0].districts).toEqual([])  // 15 files is not big
   })
 
   it('puts the front door at the centre of its island', () => {
@@ -59,6 +73,28 @@ describe('connections', () => {
   })
 })
 
+describe('always connected', () => {
+  const isl = (path: string, x: number, z: number, r = 3, parent: string | null = ''): Island => ({ path, name: path, parent, x, z, r, frontDoor: null, files: [], districts: [] })
+
+  it('gives every island stepping stones to its parent, unless an import bridge already joins them', () => {
+    const islands = [isl('', 0, 0, 3, null), isl('a', 10, 0), isl('b', -10, 0), isl('b/c', -20, 0, 3, 'b'), isl('lone', 0, 20, 3, null)]
+    expect(walkways(islands, [{ a: '', b: 'a' }])).toEqual([{ a: '', b: 'b' }, { a: 'b', b: 'b/c' }, { a: '', b: 'lone' }])
+  })
+
+  it('curves a way around an island in between, rim to rim', () => {
+    const a = isl('a', 0, 0), b = isl('b', 24, 0), mid = isl('mid', 12, 0.5, 4)
+    const pts = wayBetween(a, b, [a, mid, b])
+    expect(Math.hypot(pts[0][0] - a.x, pts[0][1] - a.z)).toBeCloseTo(a.r - 0.4)
+    expect(Math.hypot(pts[pts.length - 1][0] - b.x, pts[pts.length - 1][1] - b.z)).toBeCloseTo(b.r - 0.4)
+    for (let i = 1; i < pts.length; i++) for (let k = 0; k <= 20; k++) {  // no point along it is over the middle island
+      const t = k / 20, x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, z = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t
+      expect(Math.hypot(x - mid.x, z - mid.z)).toBeGreaterThan(mid.r)
+    }
+    expect(wayBetween(a, b, [a, b])).toHaveLength(2)  // nothing in the way: straight
+    expect(wayBetween(a, b, [a, mid, b])).toEqual(pts)
+  })
+})
+
 describe('route', () => {
   it('takes the fewest bridges, in walking order, or none when nothing joins them', () => {
     const [ab, bc, cd, ad] = [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'a']].map(([a, b]) => ({ a, b }))
@@ -86,6 +122,24 @@ describe('buildings', () => {
     const cases: [string, string][] = [['app/main.py', 'keep'], ['docs/intro.md', 'library'], ['README', 'library'], ['skills/pdf/SKILL.md', 'skill'],
       ['pyproject.toml', 'workshop'], ['.github/ci.yml', 'workshop'], ['LICENSE', 'house'], ['img/logo.png', 'crate'], ['vendor/lib/', 'dock']]
     expect(cases.map(([p]) => [p, buildingOf(p)])).toEqual(cases)
+  })
+
+  it('follow the category from /map, and the file name when there is none', () => {
+    const cases: [{ path: string; category?: Category }, string][] = [
+      [{ path: 'cmd/util.go', category: 'functions' }, 'hall'], [{ path: 'src/types.d.ts', category: 'types' }, 'office'],
+      [{ path: 'db/schema.sql', category: 'data' }, 'vault'], [{ path: 'deploy.sh', category: 'scripts' }, 'windmill'],
+      [{ path: 'index.html', category: 'pages' }, 'theatre'], [{ path: 'app.css', category: 'styles' }, 'dyeworks'],
+      [{ path: 'tests/test_a.py', category: 'tests' }, 'yard'], [{ path: 'a.py', category: 'classes' }, 'keep'],
+      [{ path: 'skills/x/SKILL.md', category: 'docs' }, 'skill'], [{ path: 'a.md', category: 'docs' }, 'library'],
+      [{ path: 'logo.png', category: 'other' }, 'crate'], [{ path: 'a.py' }, 'keep'],
+    ]
+    expect(cases.map(([f]) => [f, buildingFor(f)])).toEqual(cases)
+  })
+
+  it('say what a building is, what it holds and its language', () => {
+    expect(buildingLabel({ path: 'cmd/util.go', category: 'functions' })).toBe('Guild hall · functions only · Go')
+    expect(buildingLabel({ path: 'docs/a.md', category: 'docs' })).toBe('Library · docs')
+    expect([pennantOf('src/App.tsx')?.color, pennantOf('Makefile')?.language, pennantOf('a.md')]).toEqual([C.sky, 'Bash', null])
   })
 
   it('make an island square when most of its code is Java-style', () => {

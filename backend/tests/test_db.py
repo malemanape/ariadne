@@ -100,8 +100,8 @@ def test_graph_queries_skip_code_and_embedding(monkeypatch):
 
 def test_details_ask_for_ids_only(monkeypatch):
     seen = mock(monkeypatch, [{"id": "s1"}])
-    assert db.details("r1") == {"code": ["s1"], "documented": ["s1"], "decorated": ["s1"], "overloads": ["s1"]}
-    assert [r.url.params["kind"] for r in seen] == ["eq.section", "in.(function,class)", "in.(function,class)", "eq.function"]
+    assert db.details("r1") == {"code": ["s1"], "documented": ["s1"], "decorated": ["s1"], "overloads": ["s1"], "declarations": ["s1"]}
+    assert [r.url.params["kind"] for r in seen] == ["eq.section", "in.(function,class)", "in.(function,class)", "eq.function", "eq.class"]
     assert all(r.url.params["select"] == "id" for r in seen)
 
 
@@ -140,3 +140,18 @@ def test_graph_queries_page_past_the_row_cap(monkeypatch):
 ])
 def test_overload_pattern(code, is_overload):
     assert bool(re.search(db.OVERLOAD, code)) is is_overload
+
+
+@pytest.mark.parametrize(("code", "is_declaration"), [
+    ("export interface Props {\n  a: string\n}", True),
+    ("public enum Color { RED }", True),
+    ("protocol Drawable {\n}", True),
+    ("pub trait Shape {\n}", True),
+    ("class Color(str, Enum):\n    RED = 1", True),
+    ("class Reader(typing.Protocol):\n    def read(self): ...", True),
+    ("export class Signer {\n}", False),
+    ("class Signer(Base):\n    pass", False),
+    ("class Enumerator:\n    pass", False),
+])
+def test_declaration_pattern(code, is_declaration):  # Python's re reads it as Postgres does here
+    assert bool(re.search(db.DECLARATION, code)) is is_declaration

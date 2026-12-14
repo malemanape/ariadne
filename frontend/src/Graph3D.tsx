@@ -3,7 +3,7 @@ import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
-import { buildingOf, layout } from './three/layout'
+import { BUILDINGS, buildingFor, canEnter, isDocs, layout, type Building } from './three/layout'
 import { Breadcrumb, CornerMap, ExploredCounter } from './Explore'
 import { useExplored } from './useExplored'
 import Knot from './Knot'
@@ -108,14 +108,17 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   const inside = map?.files.find((f) => f.id === place.file)
   const islands = useMemo(() => (map ? layout(map.files) : []), [map])
   const island = islands.find((i) => i.path === place.island)
-  const room = inside && roomOf(inside, map!, buildingOf(inside.path) !== 'keep')
+  const room = inside && roomOf(inside, map!, isDocs(buildingFor(inside)))
   // One key row per method: every PUT or PATCH gate shares a colour, so they share a row.
   const methods = new Map<string, string[]>()
   for (const r of island && map ? routesOn(map, island) : []) {
     const m = r.name.split(' ')[0], same = methods.get(methodColor(r.name)) ?? []
     if (!same.includes(m)) methods.set(methodColor(r.name), [...same, m])
   }
-  const key: [string, string][] = inside ? keyOf(inside, room!) : [...methods].map(([color, names]) => [color, `Gate: ${names.join(' or ')} route`])
+  // Outside, the Key names the buildings this repo has (in the Key's order), then the gates.
+  const kinds = new Set(map?.files.map(buildingFor))
+  const buildings = (Object.keys(BUILDINGS) as Building[]).filter((b) => kinds.has(b)).map((b): [string, string] => [BUILDINGS[b].color, `${BUILDINGS[b].name}: ${BUILDINGS[b].job}`])
+  const key: [string, string][] = inside ? keyOf(inside, room!) : [...buildings, ...[...methods].map(([color, names]): [string, string] => [color, `Gate: ${names.join(' or ')} route`])]
 
   // Explore: what you've opened, or a thread passed through, clears its mist.
   const [seen, see] = useExplored(repoId)
@@ -135,7 +138,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     if (!city || !map || !jump) return
     const file = map.files.find((f) => f.id === fileOf.get(jump.id))
     if (!file) return
-    if (!['keep', 'library', 'skill'].includes(buildingOf(file.path))) return city.flyTo(islandOf.get(file.id) ?? null)
+    if (!canEnter(buildingFor(file))) return city.flyTo(islandOf.get(file.id) ?? null)
     city.enter(file.id)
     const floor = file.sections.findIndex((s) => s.class?.id === jump.id || s.functions.some((fn) => fn.id === jump.id))
     if (jump.id !== file.id && floor >= 0) city.focus(Math.min(floor, MAX_FLOORS - 1))

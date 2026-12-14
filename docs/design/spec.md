@@ -281,3 +281,57 @@ corner.
 
 - Wings on his back: a curved spar with a gold tip, 12 ink/cream primary feathers and sand coverts, angled back and
   slightly out; chest straps and a hammer at his belt. Builder in `daedalus()` in `pixel-smooth-scenes.html`.
+
+## Design pass 3 (Dec 14): buildings by job, always connected, districts, clouds clearing
+
+Mockups in `mockups/` (Buildings, CloudsClear, Districts, Walkways); renders in `screens/`; 3D code in
+`pixel-smooth-scenes.html` (`?scene=stack`, `?scene=districts`, `?scene=archipelago&fog=1&paths=1&fogt=0..1`).
+
+### Buildings by job (`screens/buildings-by-job.png`, `mockups/Buildings.dc.html`)
+
+The building shows what a file does; a pennant on the roof in the language's colour shows the language. The
+category comes from the parser and the file name, never the LLM, so a file always gets the same building.
+
+| Category | Files | Building (builder in the prototype) | Inside |
+| --- | --- | --- | --- |
+| Classes | any code file with at least one class | Keep (`keep`); the keep's own flag takes the language colour | floors = classes, desks = functions |
+| Functions only | code files with functions and no classes (Go, C, Bash helpers, utility modules) | Guild hall (`guildhall`): long, low, a stall per function | one stall per function |
+| Types | `.d.ts`, `.h`/`.hpp`, files with only interfaces, types, enums or protocols | Drawing office (`blueprintOffice`) | one plan per declaration |
+| Data | `.sql`, files under `migrations/` | Vault (`vault`), half sunk, round iron door | shelves = tables, ledgers = queries (sections for now) |
+| Scripts | `.sh`, `.bash`, `Makefile`, `Dockerfile` | Windmill (`windmill`); sails turn slowly | steps in order |
+| Pages | `.html`, `.vue`, `.svelte` | Theatre (`theatre`) | scenes = sections |
+| Styles | `.css`, `.scss` | Dye works (`dyeworks`) | one vat per section |
+| Tests | `test_*.py`, `*_test.py`, `*.test.ts(x)`, `*.spec.ts(x)`, `*_test.go`, `*Test.java`, `*Tests.cs`, `*_spec.rb`, files under `tests/` or `__tests__/` | Training yard (`trainingYard`) | one dummy per test function |
+| Config | YAML, JSON, TOML, INI, XML | Workshop | as now |
+| Docs, skills | Markdown, notebooks | Library | as now |
+| Binary / other | | Crate / house | as now |
+
+Order of checks: test → types → data → scripts → pages → styles → config → docs → classes → functions only. Pennant
+colours (Sweetie 16): Python `blue`, Java `sunset`, Kotlin `dusk`, TypeScript `sky`, JavaScript `impact`, Go `glow`,
+Rust `terra`, C `stone`, C++ `navy`, C# `plum`, Swift `thread`, Ruby `wine`, PHP `mid`, Bash `lime`, SQL `teal`,
+HTML `thread`, CSS `sky`. Pennants use an unlit material so the colour reads exactly. The 3D Key lists the buildings;
+the hover card says "Guild hall · functions only · Go".
+
+### Always connected (`screens/walkways.png`, `mockups/Walkways.dc.html`)
+
+- Every island gets **stepping stones** (small floating stone slabs, slight arc) to its parent folder's island,
+  whether or not anything imports across. Nothing floats alone.
+- Import bridges stay on top: rope (1 import), wood (2–9), stone (10+). Where an import bridge already joins an
+  island to its parent, skip the stones.
+- Bridges and stones **curve around** islands in the way instead of passing over them.
+- Ariadne walks the stones when a thread moves between folders with no import between them.
+
+### Big folders: districts (`screens/districts.png`, `mockups/Districts.dc.html`)
+
+- Over about 15 files, an island splits into districts: one per subfolder, or by building category when the folder is
+  flat. Each district: a round patch of its own ground colour, a curb, a name plate ("api/ · 12 files").
+- Streets (sand) run from the entry file in the middle to each district. Buildings inside a district pack as now.
+- Zoomed out, district names show and small buildings may drop detail; zoomed in, the buildings.
+- Keep `layout.ts` deterministic and tested: the same repo always gets the same districts.
+
+### Clouds clearing (`screens/clouds-clearing-0..3.png`, `mockups/CloudsClear.dc.html`)
+
+- Opening an unexplored folder (click, Jump to, or a thread reaching it) clears its mist in about 900 ms: the mist
+  puffs push outwards and grow (ease out), lift and fade; a ring of small `impact` sparks rides the edge of the push.
+- Then details come in: banners rise on its buildings, a few birds lift off, labels fade in.
+- Reduced motion: the mist just fades in 200 ms.

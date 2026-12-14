@@ -1,11 +1,15 @@
 // Where everything goes in the archipelago, from file paths alone (no three.js, so it is testable).
-// Folders are islands; subfolders are islands up to 2 levels deep, deeper ones walled districts on their island;
+// Folders are islands; subfolders are islands up to 2 levels deep, deeper ones districts on their island (a big flat
+// folder splits into districts by category instead);
 // single-child folder chains collapse into one island; each island's front-door file stands at its centre.
 // Positions are deterministic, so a repo always looks the same.
+import { C } from './palette'
 
-export type FileRef = { id: string; path: string; r?: number }  // r: its building's footprint, where it needs more than a SLOT
+// r: its building's footprint, where it needs more than a SLOT; category: from /map, for districts in a big flat folder
+export type FileRef = { id: string; path: string; r?: number; category?: string }
 export type Spot = { id: string; path: string; x: number; z: number }  // x, z relative to the island centre
-export type District = { name: string; x: number; z: number; r: number; files: Spot[] }
+// A part of a big island: a deeper subfolder (folder: true, name "v1"), or one kind of file in a flat folder ("tests").
+export type District = { name: string; folder: boolean; x: number; z: number; r: number; files: Spot[] }
 export type Island = {
   path: string  // folder ('' for the repo root)
   name: string  // label: the folder path, or the repo root's "/"
@@ -72,18 +76,33 @@ function pack<T extends { r: number }>(items: T[]) {
 
 const byDoorThenPath = (a: FileRef, b: FileRef) => doorRank(a.path) - doorRank(b.path) || a.path.localeCompare(b.path)
 
+// Which files go in which district: deeper subfolders (below MAX_DEPTH) always; a big flat folder (over BIG files)
+// by category, for each category with at least FEW files, when that makes two districts or more.
+const BIG = 15, FEW = 3
+function districtsOf(folder: Folder, depth: number, loose: FileRef[]) {
+  const deep = depth >= MAX_DEPTH ? kids(folder) : []
+  if (deep.length) return { groups: deep.map((d) => ({ name: d.path.slice(folder.path.length + 1), folder: true, files: everyFile(d) })), loose }
+  const by = new Map<string, FileRef[]>()
+  for (const f of loose) if (f.category) by.set(f.category, [...(by.get(f.category) ?? []), f])
+  const big = [...by].filter(([, fs]) => fs.length >= FEW).sort(([a], [b]) => a.localeCompare(b))
+  if (folder.files.length <= BIG || big.length < 2) return { groups: [], loose }
+  const grouped = new Set(big.flatMap(([, fs]) => fs))
+  return { groups: big.map(([name, files]) => ({ name, folder: false, files })), loose: loose.filter((f) => !grouped.has(f)) }
+}
+
 function buildIsland(folder: Folder, depth: number, parent: string | null): Island {
   const own = [...folder.files].sort(byDoorThenPath)
   const door = own.length && doorRank(own[0].path) < DOORS.length ? own[0] : null
-  const districts = depth >= MAX_DEPTH ? kids(folder).map((d) => {
-    const inner = pack(everyFile(d).sort(byDoorThenPath).map((f) => ({ r: f.r ?? SLOT, f })))
-    return { name: d.path.slice(folder.path.length + 1), r: inner.r + 0.6, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
-  }) : []
+  const { groups, loose } = districtsOf(folder, depth, own.filter((f) => f !== door))
+  const districts = groups.map((g) => {
+    const inner = pack([...g.files].sort(byDoorThenPath).map((f) => ({ r: f.r ?? SLOT, f })))
+    return { name: g.name, folder: g.folder, r: inner.r + 0.8, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
+  })
   // The front door first (the centre), then districts (big, so they go in early), then the rest by path.
   const items = [
     ...(door ? [{ r: door.r ?? SLOT, file: door, district: null }] : []),
     ...districts.map((d) => ({ r: d.r, file: null, district: d })),
-    ...own.filter((f) => f !== door).map((f) => ({ r: f.r ?? SLOT, file: f, district: null })),
+    ...loose.map((f) => ({ r: f.r ?? SLOT, file: f, district: null })),
   ]
   const { placed, r } = pack(items)
   return {
@@ -183,7 +202,101 @@ export function connections(islands: Island[], imports: { source_id: string; tar
   return { roads, bridges: [...pairs.values()], home }
 }
 
-export type Building = 'keep' | 'library' | 'skill' | 'workshop' | 'house' | 'crate' | 'dock'
+// Always connected: every island has a way to its parent folder's island (to the first island when it has no parent).
+// An import bridge between the two is that way; otherwise floating stepping stones are.
+export function walkways(islands: Island[], bridges: { a: string; b: string }[]) {
+  const joined = new Set(bridges.flatMap((b) => [`${b.a}\n${b.b}`, `${b.b}\n${b.a}`]))
+  return islands.slice(1).flatMap((isl) => {
+    const parent = isl.parent ?? islands[0].path
+    return joined.has(`${parent}\n${isl.path}`) ? [] : [{ a: parent, b: isl.path }]
+  })
+}
+
+type Circle = { x: number; z: number; r: number }
+const CLEAR = 1  // how far a way keeps from an island's rim
+// Distance from c to the segment a-b, and where along it (0..1) that is.
+function nearest(a: [number, number], b: [number, number], c: Circle) {
+  const dx = b[0] - a[0], dz = b[1] - a[1], len2 = dx * dx + dz * dz || 1
+  const t = Math.max(0, Math.min(1, ((c.x - a[0]) * dx + (c.z - a[1]) * dz) / len2))
+  const px = a[0] + dx * t, pz = a[1] + dz * t
+  return { t, px, pz, d: Math.hypot(c.x - px, c.z - pz) }
+}
+// Corners that take a-b around every island in the way, each pushed out sideways from the island it clears.
+function detour(a: [number, number], b: [number, number], others: Circle[], depth: number): [number, number][] {
+  const hits = others.map((c) => ({ c, ...nearest(a, b, c) })).filter((h) => h.d < h.c.r + CLEAR).sort((p, q) => p.t - q.t)
+  if (!hits.length || depth > 5) return []  // shortcut: a tangle deeper than 5 islands crosses one; spread islands out if it shows
+  const { c, px, pz, d } = hits[0]
+  const sx = a[1] - b[1], sz = b[0] - a[0], sl = Math.hypot(sx, sz) || 1  // dead centre: go left
+  const [nx, nz] = d > 1e-6 ? [(px - c.x) / d, (pz - c.z) / d] : [sx / sl, sz / sl]
+  const w: [number, number] = [c.x + nx * (c.r + CLEAR * 2), c.z + nz * (c.r + CLEAR * 2)]
+  return [...detour(a, w, others, depth + 1), w, ...detour(w, b, others, depth + 1)]
+}
+// The way from island `from` to island `to`: rim to rim, curving around any island in between. Points in world x, z.
+export function wayBetween(from: Island, to: Island, islands: Island[]): [number, number][] {
+  const others = islands.filter((i) => i !== from && i !== to)
+  const mid = detour([from.x, from.z], [to.x, to.z], others, 0)
+  const rim = (isl: Island, toward: [number, number]): [number, number] => {
+    const dx = toward[0] - isl.x, dz = toward[1] - isl.z, d = Math.hypot(dx, dz) || 1
+    return [isl.x + (dx / d) * (isl.r - 0.4), isl.z + (dz / d) * (isl.r - 0.4)]
+  }
+  return [rim(from, mid[0] ?? [to.x, to.z]), ...mid, rim(to, mid[mid.length - 1] ?? [from.x, from.z])]
+}
+
+export type Building = 'keep' | 'hall' | 'office' | 'vault' | 'windmill' | 'theatre' | 'dyeworks' | 'yard' | 'library' | 'skill' | 'workshop' | 'house' | 'crate' | 'dock'
+export type Category = 'tests' | 'types' | 'data' | 'scripts' | 'pages' | 'styles' | 'config' | 'docs' | 'classes' | 'functions' | 'other'
+
+// What each building is called and what it holds, and its main colour (the Key's swatch), in the Key's order.
+export const BUILDINGS: Record<Building, { name: string; job: string; color: string }> = {
+  keep: { name: 'Keep', job: 'classes', color: C.mid },
+  hall: { name: 'Guild hall', job: 'functions only', color: C.sand },
+  office: { name: 'Drawing office', job: 'types', color: C.blue },
+  vault: { name: 'Vault', job: 'data', color: C.stone },
+  windmill: { name: 'Windmill', job: 'scripts', color: C.cream },
+  theatre: { name: 'Theatre', job: 'pages', color: C.dusk },
+  dyeworks: { name: 'Dye works', job: 'styles', color: C.teal },
+  yard: { name: 'Training yard', job: 'tests', color: C.lime },
+  workshop: { name: 'Workshop', job: 'config', color: C.terra },
+  library: { name: 'Library', job: 'docs', color: C.sand },
+  skill: { name: 'Library with a banner', job: 'a skill', color: C.lime },
+  house: { name: 'House', job: 'other text', color: C.light },
+  crate: { name: 'Crate', job: 'binary', color: C.brown },
+  dock: { name: 'Ferry dock', job: 'a submodule', color: C.wine },
+}
+const BY_CATEGORY: Record<Exclude<Category, 'docs' | 'other'>, Building> = {
+  tests: 'yard', types: 'office', data: 'vault', scripts: 'windmill', pages: 'theatre', styles: 'dyeworks', config: 'workshop', classes: 'keep', functions: 'hall',
+}
+// Buildings with no floors to walk: they stay shut.
+const SHUT = new Set<Building>(['workshop', 'house', 'crate', 'dock'])
+export const canEnter = (b: Building) => !SHUT.has(b)
+export const isDocs = (b: Building) => b === 'library' || b === 'skill'
+
+// A file's building from the category /map gives it; from its name alone when there is none (older maps).
+export function buildingFor(file: { path: string; category?: Category }): Building {
+  const c = file.category
+  if (!c) return buildingOf(file.path)
+  if (c === 'docs') return basename(file.path) === 'SKILL.md' ? 'skill' : 'library'
+  if (c === 'other') return buildingOf(file.path) === 'keep' ? 'house' : buildingOf(file.path)
+  return BY_CATEGORY[c]
+}
+
+// The pennant on a building's roof: its language, in the design's colours (Sweetie 16).
+const PENNANTS: [RegExp, string, string][] = [
+  [/\.(py|ipynb)$/i, C.blue, 'Python'], [/\.java$/i, C.sunset, 'Java'], [/\.kts?$/i, C.dusk, 'Kotlin'],
+  [/\.[cm]?tsx?$/i, C.sky, 'TypeScript'], [/\.[cm]?jsx?$/i, C.impact, 'JavaScript'], [/\.go$/i, C.glow, 'Go'],
+  [/\.rs$/i, C.terra, 'Rust'], [/\.[ch]$/i, C.stone, 'C'], [/\.(cc|cpp|hpp)$/i, C.navy, 'C++'], [/\.cs$/i, C.plum, 'C#'],
+  [/\.swift$/i, C.thread, 'Swift'], [/\.rb$/i, C.wine, 'Ruby'], [/\.php$/i, C.mid, 'PHP'], [/(\.(sh|bash)|(^|\/)(Makefile|Dockerfile))$/, C.lime, 'Bash'],
+  [/\.sql$/i, C.teal, 'SQL'], [/\.html$/i, C.thread, 'HTML'], [/\.s?css$/i, C.sky, 'CSS'],
+]
+export function pennantOf(path: string): { color: string; language: string } | null {
+  const p = PENNANTS.find(([re]) => re.test(path))
+  return p ? { color: p[1], language: p[2] } : null
+}
+
+// "Guild hall · functions only · Go": what the hover card says about a file.
+export function buildingLabel(file: { path: string; category?: Category }) {
+  const b = BUILDINGS[buildingFor(file)], lang = pennantOf(file.path)?.language
+  return [b.name, b.job, lang].filter(Boolean).join(' · ')
+}
 
 const CODE = new Set(['py', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go', 'java', 'kt', 'kts', 'rs', 'c', 'h', 'cpp', 'cc', 'hpp', 'cs',
   'rb', 'php', 'swift', 'scala', 'lua', 'sh', 'bash', 'html', 'vue', 'svelte', 'ipynb'])
@@ -193,6 +306,7 @@ const BINARY = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp'
   'ttf', 'otf', 'mp3', 'mp4', 'wav', 'webm', 'mov', 'db', 'sqlite'])  // as backend/app/languages.py
 const SQUARE = new Set(['java', 'kt', 'kts', 'scala', 'cs'])  // Java-style islands get square keeps
 
+const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 const extOf = (path: string) => {
   const name = path.slice(path.lastIndexOf('/') + 1), dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
