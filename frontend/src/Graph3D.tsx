@@ -4,11 +4,16 @@ import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
 import { buildingOf, layout } from './three/layout'
+import { Breadcrumb, CornerMap, ExploredCounter } from './Explore'
+import { useExplored } from './useExplored'
 import Knot from './Knot'
+import type { Section } from './three/builders'
 import { marks, routesOn, stops } from './three/marks'
 import { C, methodColor } from './three/palette'
 import { keyOf, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
+
+const floorName = (s: Section) => (s.class ? `class ${s.class.name}` : 'Functions')
 
 const ALL = '\n'  // the select's value for no island; a folder path can be "" (the root)
 const ARCHIPELAGO: Place = { island: null, file: null, floor: null }
@@ -105,22 +110,37 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     if (!same.includes(m)) methods.set(methodColor(r.name), [...same, m])
   }
   const key: [string, string][] = inside ? keyOf(inside, room!) : [...methods].map(([color, names]) => [color, `Gate: ${names.join(' or ')} route`])
+
+  // Explore: what you've opened, or a thread passed through, clears its mist.
+  const [seen, see] = useExplored(repoId)
+  const fileOf = useMemo(() => {
+    const of = new Map<string, string>()
+    for (const f of map?.files ?? []) for (const id of [f.id, ...f.sections.flatMap((s) => [s.class?.id ?? f.id, ...s.functions.map((fn) => fn.id)])]) of.set(id, f.id)
+    return of
+  }, [map])
+  const islandOf = useMemo(() => new Map(islands.flatMap((i) => [...i.files, ...i.districts.flatMap((d) => d.files)].map((f) => [f.id, i.path]))), [islands])
+  useEffect(() => { if (place.island !== null) see(place.file ? [place.file] : [], [place.island]) }, [place, see])
+  useEffect(() => { const f = selectedId && fileOf.get(selectedId); if (f) see([f]) }, [selectedId, fileOf, see])
+  useEffect(() => { if (map) see(stops(map, thread).flatMap((s) => (s ? [s.file] : []))) }, [map, thread, see])
+  const exploredFolders = useMemo(() => new Set([...seen.folders, ...seen.files.flatMap((f) => islandOf.get(f) ?? [])]), [seen, islandOf])
+  const exploredFiles = map ? seen.files.filter((id) => islandOf.has(id)).length : 0
+  useEffect(() => { city?.setFog(new Set(islands.map((i) => i.path).filter((p) => !exploredFolders.has(p)))) }, [city, islands, exploredFolders])
   return (
     <div className="flex h-full w-full flex-col bg-bg">
       {city && (
         <div className="relative z-20 flex flex-wrap items-center gap-2 border-b-2 border-slate bg-bg px-3 py-2 text-sm">
+          <Breadcrumb parts={[
+            { name: 'Archipelago', go: () => city.flyTo(null) },
+            ...(island ? [{ name: island.name, go: () => city.flyTo(island.path) }] : []),
+            ...(inside ? [{ name: fileName(inside.path), go: () => city.focus(null) }] : []),
+            ...(inside && place.floor !== null && inside.sections[place.floor] ? [{ name: floorName(inside.sections[place.floor]) }] : []),
+          ]} />
           {inside ? (
-            <>
-              <button className="btn min-h-11" onClick={() => city.flyTo(place.island)}>Back to {island?.name ?? 'the island'}</button>
-              <p className="font-display font-semibold" title={inside.path}>Inside {fileName(inside.path)}</p>
-              {place.floor !== null && inside.sections.length > 1 && <button className="btn min-h-11" onClick={() => city.focus(null)}>Show all floors</button>}
-              {room!.strings.length > 0 && (
-                <button className="btn min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={allCalls} onClick={() => setAllCalls(!allCalls)}>Show all calls</button>
-              )}
-            </>
+            room!.strings.length > 0 && (
+              <button className="btn min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={allCalls} onClick={() => setAllCalls(!allCalls)}>Show all calls</button>
+            )
           ) : (
             <>
-              {island && <button className="btn min-h-11" onClick={() => city.back()}>Back to the archipelago</button>}
               <label className="flex items-center gap-2">
                 <span className="label text-light">Fly to an island</span>
                 <select className="field min-h-11 max-w-60" value={place.island ?? ALL} onChange={(e) => city.flyTo(e.target.value === ALL ? null : e.target.value)}>
@@ -149,6 +169,12 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
       )}
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
+        {city && map && !inside && (
+          <>
+            <ExploredCounter folders={islands.filter((i) => exploredFolders.has(i.path)).length} totalFolders={islands.length} files={exploredFiles} totalFiles={map.files.length} />
+            <CornerMap city={city} explored={exploredFolders} />
+          </>
+        )}
         {city && knotted && (
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             {thread.map((s, i) => (

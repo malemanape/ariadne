@@ -93,6 +93,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const lod: THREE.Object3D[] = []
   const islandAt = new Map(islands.map((i) => [i.path, i]))
   const lands = new Map<string, ReturnType<typeof buildIsland>>()
+  const islandLabels = new Map<string, Label>()
   for (const isl of islands) {
     const land = buildIsland(isl.r, seedOf(isl.path))
     land.group.userData.island = isl.path
@@ -127,7 +128,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       for (const s of d.files) put(s, d.x + s.x, d.z + s.z)
       labels.add('district', `${d.name} (district)`, { at: new THREE.Vector3(d.x, 2.6, d.z), parent: land.group, show: () => !inside && here.island === isl.path })
     }
-    labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside })
+    islandLabels.set(isl.path, labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside }))
     lod.push(land.decor)
   }
 
@@ -872,6 +873,36 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const [path, share] of heatOf) shine(path, share > 0.66 ? C.glow : share > 0.33 ? C.sky : C.blue, 0.4 + share * 0.6)
   }
 
+  // ---- Fog: folders you haven't opened yet sit under soft cream mist, their names say so ------------
+  const mistMat = new THREE.MeshLambertMaterial({ color: C.cream, emissive: C.dusk, transparent: true, opacity: 0.62, depthWrite: false })
+  const mists = new Map<string, THREE.Group>()
+  function setFog(unexplored: Set<string>) {
+    for (const isl of islands) {
+      const on = unexplored.has(isl.path)
+      let mist = mists.get(isl.path)
+      if (on && !mist) {
+        mist = new THREE.Group()
+        const R = rng(seedOf(isl.path))
+        for (let k = 0; k < 9; k++) {
+          const a = R() * Math.PI * 2, d = isl.r * (0.2 + R() * 0.8)
+          const m = new THREE.Mesh(new THREE.SphereGeometry(isl.r * (0.35 + R() * 0.3), 12, 8), mistMat)
+          m.position.set(Math.sin(a) * d, 0.6 + R() * 2.2, Math.cos(a) * d)
+          m.scale.y = 0.55
+          mist.add(m)
+        }
+        lands.get(isl.path)!.group.add(mist)
+        mists.set(isl.path, mist)
+      }
+      if (mist) mist.visible = on
+      labels.relabel(islandLabels.get(isl.path)!, on ? `${isl.name} · not explored` : isl.name)
+    }
+  }
+  // For the corner map: where the camera looks on the ground, and about how much of it shows.
+  function view() {
+    const w = (camera.right - camera.left) / camera.zoom, h = ((camera.top - camera.bottom) / camera.zoom) * 1.4  // the ground runs away from an angled camera
+    return { x: controls.target.x - world.position.x, z: controls.target.z - world.position.z, w, h }
+  }
+
   let pulsing: THREE.Group | null = null
   function pulse(id: string | null) {
     pulsing?.scale.set(1, 1, 1)
@@ -950,6 +981,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     setKnots,
     pinKnots(els: (HTMLElement | null)[]) { pins = els },
     setFocus(on: boolean) { veil.visible = on },
+    setFog,
+    view,
+    islands: islands.map(({ path, name, x, z, r }) => ({ path, name, x, z, r })),
     setMood,
     show,
     pulse,

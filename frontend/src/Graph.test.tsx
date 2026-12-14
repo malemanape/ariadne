@@ -20,13 +20,13 @@ describe('Graph 2D / 3D', () => {
     const props = { repoId: 'r', level: 'file' as const, onLevel: () => {}, selectedId: null, onSelect: () => {}, thread: THREAD, step: 1 }
     const { rerender } = render(<Graph {...props} />)
     await screen.findByText('a.py')
-    const current = () => screen.getByRole('button', { current: 'step' }).textContent
-    expect(current()).toBe('1')
+    const current = async () => (await screen.findByRole('button', { current: 'step' })).textContent
+    expect(await current()).toBe('1')
     rerender(<Graph {...props} as="3D" />)
     expect(screen.getByText('3D at step 1')).toBeTruthy()
     rerender(<Graph {...props} />)
     await screen.findByText('a.py')
-    expect(current()).toBe('1')
+    expect(await current()).toBe('1')
   })
 
   it('draws a knot per step, walked and not yet walked, and a click on one goes to that step', async () => {
