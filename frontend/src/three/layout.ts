@@ -184,6 +184,46 @@ export function connections(islands: Island[], imports: { source_id: string; tar
   return { roads, bridges: [...pairs.values()], home }
 }
 
+// Always connected: every island has a way to its parent folder's island (to the first island when it has no parent).
+// An import bridge between the two is that way; otherwise floating stepping stones are.
+export function walkways(islands: Island[], bridges: { a: string; b: string }[]) {
+  const joined = new Set(bridges.flatMap((b) => [`${b.a}\n${b.b}`, `${b.b}\n${b.a}`]))
+  return islands.slice(1).flatMap((isl) => {
+    const parent = isl.parent ?? islands[0].path
+    return joined.has(`${parent}\n${isl.path}`) ? [] : [{ a: parent, b: isl.path }]
+  })
+}
+
+type Circle = { x: number; z: number; r: number }
+const CLEAR = 1  // how far a way keeps from an island's rim
+// Distance from c to the segment a-b, and where along it (0..1) that is.
+function nearest(a: [number, number], b: [number, number], c: Circle) {
+  const dx = b[0] - a[0], dz = b[1] - a[1], len2 = dx * dx + dz * dz || 1
+  const t = Math.max(0, Math.min(1, ((c.x - a[0]) * dx + (c.z - a[1]) * dz) / len2))
+  const px = a[0] + dx * t, pz = a[1] + dz * t
+  return { t, px, pz, d: Math.hypot(c.x - px, c.z - pz) }
+}
+// Corners that take a-b around every island in the way, each pushed out sideways from the island it clears.
+function detour(a: [number, number], b: [number, number], others: Circle[], depth: number): [number, number][] {
+  const hits = others.map((c) => ({ c, ...nearest(a, b, c) })).filter((h) => h.d < h.c.r + CLEAR).sort((p, q) => p.t - q.t)
+  if (!hits.length || depth > 5) return []  // shortcut: a tangle deeper than 5 islands crosses one; spread islands out if it shows
+  const { c, px, pz, d } = hits[0]
+  const sx = a[1] - b[1], sz = b[0] - a[0], sl = Math.hypot(sx, sz) || 1  // dead centre: go left
+  const [nx, nz] = d > 1e-6 ? [(px - c.x) / d, (pz - c.z) / d] : [sx / sl, sz / sl]
+  const w: [number, number] = [c.x + nx * (c.r + CLEAR * 2), c.z + nz * (c.r + CLEAR * 2)]
+  return [...detour(a, w, others, depth + 1), w, ...detour(w, b, others, depth + 1)]
+}
+// The way from island `from` to island `to`: rim to rim, curving around any island in between. Points in world x, z.
+export function wayBetween(from: Island, to: Island, islands: Island[]): [number, number][] {
+  const others = islands.filter((i) => i !== from && i !== to)
+  const mid = detour([from.x, from.z], [to.x, to.z], others, 0)
+  const rim = (isl: Island, toward: [number, number]): [number, number] => {
+    const dx = toward[0] - isl.x, dz = toward[1] - isl.z, d = Math.hypot(dx, dz) || 1
+    return [isl.x + (dx / d) * (isl.r - 0.4), isl.z + (dz / d) * (isl.r - 0.4)]
+  }
+  return [rim(from, mid[0] ?? [to.x, to.z]), ...mid, rim(to, mid[mid.length - 1] ?? [from.x, from.z])]
+}
+
 export type Building = 'keep' | 'hall' | 'office' | 'vault' | 'windmill' | 'theatre' | 'dyeworks' | 'yard' | 'library' | 'skill' | 'workshop' | 'house' | 'crate' | 'dock'
 export type Category = 'tests' | 'types' | 'data' | 'scripts' | 'pages' | 'styles' | 'config' | 'docs' | 'classes' | 'functions' | 'other'
 

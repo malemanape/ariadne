@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildingFor, buildingLabel, buildingOf, connections, gateAngles, layout, pennantOf, route, SLOT, squareKeeps, type Category } from './layout'
+import { buildingFor, buildingLabel, buildingOf, connections, gateAngles, layout, pennantOf, route, SLOT, squareKeeps, walkways, wayBetween, type Category, type Island } from './layout'
 import { C } from './palette'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
@@ -57,6 +57,28 @@ describe('connections', () => {
     const { roads, bridges } = connections(islands, imports)
     expect(roads).toEqual([imports[0]])
     expect(bridges.map((b) => [b.a, b.b, b.count, b.kind])).toEqual([['a', 'b', 1, 'rope'], ['b', 'c', 4, 'wood'], ['a', 'c', 11, 'stone']])
+  })
+})
+
+describe('always connected', () => {
+  const isl = (path: string, x: number, z: number, r = 3, parent: string | null = ''): Island => ({ path, name: path, parent, x, z, r, frontDoor: null, files: [], districts: [] })
+
+  it('gives every island stepping stones to its parent, unless an import bridge already joins them', () => {
+    const islands = [isl('', 0, 0, 3, null), isl('a', 10, 0), isl('b', -10, 0), isl('b/c', -20, 0, 3, 'b'), isl('lone', 0, 20, 3, null)]
+    expect(walkways(islands, [{ a: '', b: 'a' }])).toEqual([{ a: '', b: 'b' }, { a: 'b', b: 'b/c' }, { a: '', b: 'lone' }])
+  })
+
+  it('curves a way around an island in between, rim to rim', () => {
+    const a = isl('a', 0, 0), b = isl('b', 24, 0), mid = isl('mid', 12, 0.5, 4)
+    const pts = wayBetween(a, b, [a, mid, b])
+    expect(Math.hypot(pts[0][0] - a.x, pts[0][1] - a.z)).toBeCloseTo(a.r - 0.4)
+    expect(Math.hypot(pts[pts.length - 1][0] - b.x, pts[pts.length - 1][1] - b.z)).toBeCloseTo(b.r - 0.4)
+    for (let i = 1; i < pts.length; i++) for (let k = 0; k <= 20; k++) {  // no point along it is over the middle island
+      const t = k / 20, x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, z = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t
+      expect(Math.hypot(x - mid.x, z - mid.z)).toBeGreaterThan(mid.r)
+    }
+    expect(wayBetween(a, b, [a, b])).toHaveLength(2)  // nothing in the way: straight
+    expect(wayBetween(a, b, [a, mid, b])).toEqual(pts)
   })
 })
 

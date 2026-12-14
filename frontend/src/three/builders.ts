@@ -222,20 +222,33 @@ export function walls(r: number) {
   return g
 }
 
-// A bridge between two island edges (world x, z): rope (sags, thin), wood (planks and rails), stone (arched, wide,
-// on piers). Planks run from `a` to `b`; returns the group and the deck material (lit when the thread crosses).
-export function bridge(a: [number, number], b: [number, number], kind: 'rope' | 'wood' | 'stone') {
+// A way through the air (world x, z), smoothed: it passes through every point, curving where `layout.wayBetween`
+// turned it around an island. `at(t)` gives the point a share t (0..1) along it, and the heading there.
+function way(points: [number, number][]) {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal')
+  const at = (t: number) => {
+    const p = curve.getPointAt(t), d = curve.getTangentAt(t)
+    return { p, ang: Math.atan2(d.x, d.z) }
+  }
+  return { at, len: curve.getLength() }
+}
+// The way sampled for walking on, at height y(t): what Ariadne follows.
+const walkPath = (at: (t: number) => { p: THREE.Vector3 }, y: (t: number) => number, n = 24) =>
+  Array.from({ length: n + 1 }, (_, i) => at(i / n).p.setY(y(i / n)))
+
+// A bridge along island-edge points (world x, z): rope (sags, thin), wood (planks and rails), stone (arched, wide,
+// on piers). Planks run from the first point to the last; returns the group, the deck material (lit when the thread
+// crosses) and the deck's path.
+export function bridge(points: [number, number][], kind: 'rope' | 'wood' | 'stone') {
   const g = new THREE.Group()
-  const A = new THREE.Vector3(a[0], 0, a[1]), B = new THREE.Vector3(b[0], 0, b[1])
-  const len = A.distanceTo(B), n = Math.max(6, Math.round(len * 2.5))
-  const ang = Math.atan2(B.x - A.x, B.z - A.z)
+  const { at, len } = way(points), n = Math.max(6, Math.round(len * 2.5))
   const w = { rope: 0.5, wood: 0.9, stone: 1.5 }[kind]
   const deck = own(kind === 'stone' ? C.light : C.sand)
   const post = mat(kind === 'stone' ? C.light : C.brown)
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n
     const y = sagAt(kind, t)
-    const p = A.clone().lerp(B, t)
+    const { p, ang } = at(t)
     const plank = box(w, kind === 'stone' ? 0.45 : 0.1, (len / n) * (kind === 'rope' ? 0.7 : 1.0), deck, p.x, y - 0.05, p.z)
     plank.rotation.y = ang
     g.add(plank)
@@ -246,10 +259,25 @@ export function bridge(a: [number, number], b: [number, number], kind: 'rope' | 
     }
   }
   if (kind === 'stone') for (const t of [0.33, 0.66]) {
-    const p = A.clone().lerp(B, t)
+    const { p } = at(t)
     g.add(mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.6, 8), mat(C.stone), p.x, -1.4, p.z))
   }
-  return { group: g, deck }
+  return { group: g, deck, path: walkPath(at, (t) => sagAt(kind, t)) }
+}
+
+// Stepping stones: small floating slabs, in a slight arc, from one island's rim to another's (an island with no
+// import to its parent folder still has a way home). Returns the group and the path over their tops.
+export const stoneRise = (t: number) => Math.sin(t * Math.PI) * 0.5
+export function stones(points: [number, number][]) {
+  const g = new THREE.Group()
+  const { at, len } = way(points), n = Math.max(3, Math.round(len / 1.1))
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, { p } = at(t)
+    const st = mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.22, 7), mat(i % 2 ? C.light : C.mid), p.x, -0.12 + stoneRise(t) + (i % 2) * 0.08, p.z)
+    st.rotation.y = i
+    g.add(st)
+  }
+  return { group: g, path: walkPath(at, stoneRise) }
 }
 
 // The deck's height along a bridge (t from 0 to 1): rope sags, stone arches, wood runs flat.

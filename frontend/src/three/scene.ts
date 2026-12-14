@@ -2,13 +2,13 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, box, bridge as buildBridge, gate as buildGate, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
+import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
   blueprintOffice, dyeworks, guildhall, hallWidth, pennant, theatre, trainingYard, vault, windmill } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { fade, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { createLabels, type Label } from './labels'
-import { buildingFor, buildingOf, canEnter, connections, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, type Building, type Category, type Spot } from './layout'
+import { buildingFor, buildingOf, canEnter, connections, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Spot } from './layout'
 import type { Stop } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C, methodColor } from './palette'
@@ -164,15 +164,21 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     lands.get(pa.island)!.decor.add(strip)
     roads.set(key, { a: e.source_id, b: e.target_id, mat: roadMat })
   }
-  // shortcut: a bridge runs straight between its islands, even over a third one; route around them if it gets busy.
+  // Bridges and stepping stones curve around any island in their way (layout.wayBetween).
   const bridges = bridgeEdges.map((e) => {
-    const A = islandAt.get(e.a)!, B = islandAt.get(e.b)!
-    const dir = new THREE.Vector2(B.x - A.x, B.z - A.z).normalize()
-    const ends: [[number, number], [number, number]] = [[A.x + dir.x * (A.r - 0.4), A.z + dir.y * (A.r - 0.4)], [B.x - dir.x * (B.r - 0.4), B.z - dir.y * (B.r - 0.4)]]
-    const built = buildBridge(ends[0], ends[1], e.kind)
+    const pts = wayBetween(islandAt.get(e.a)!, islandAt.get(e.b)!, islands)
+    const ends: [[number, number], [number, number]] = [pts[0], pts[pts.length - 1]]
+    const built = buildBridge(pts, e.kind)
     world.add(built.group)
-    return { ...e, ends, group: built.group, deck: built.deck, plain: built.deck.color.clone() }
+    return { ...e, ends, group: built.group, deck: built.deck, path: built.path, plain: built.deck.color.clone() }
   })
+  // Always connected: stepping stones to the parent folder's island wherever no import bridge joins them.
+  const walks = walkways(islands, bridgeEdges).map((w) => {
+    const built = buildStones(wayBetween(islandAt.get(w.a)!, islandAt.get(w.b)!, islands))
+    world.add(built.group)
+    return { ...w, ...built }
+  })
+  const ways: { a: string; b: string; path: THREE.Vector3[] }[] = [...bridges, ...walks]
   // Signposts at an island's bridges, naming where each leads; they stand only while you're over that island.
   const signs = new Map(islands.map((i) => [i.path, new THREE.Group()]))
   for (const br of bridges) for (const [from, to, end] of [[br.a, br.b, br.ends[0]], [br.b, br.a, br.ends[1]]] as const) {
@@ -222,27 +228,17 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     landscape.add(s)
   }
   type Built = (typeof bridges)[number]
-  // The way from one keep's door to another's: straight across a plaza, or over the bridges between their islands
-  // (through the air only where no chain of bridges joins them).
+  // The way from one keep's door to another's: straight across a plaza, or over the bridges and stepping stones
+  // between their islands (through the air only where nothing joins them).
   const floorPath = (a: Placed, b: Placed, y: number) => {
     const from = door(a, y), to = door(b, y)
-    const legs = route(a.island, b.island, bridges)
+    const legs = route(a.island, b.island, ways)
     if (!legs.length) return [from, from.clone().lerp(to, 0.5), to]
-    const deck = legs.flatMap(({ bridge: br, from: start }) => {
-      const ahead = br.a === start, [e0, e1] = ahead ? br.ends : [br.ends[1], br.ends[0]]
-      return Array.from({ length: 9 }, (_, i) => {
-        const t = i / 8
-        return new THREE.Vector3(e0[0] + (e1[0] - e0[0]) * t, y + sagAt(br.kind, ahead ? t : 1 - t), e0[1] + (e1[1] - e0[1]) * t)
-      })
-    })
+    const deck = legs.flatMap(({ bridge: w, from: start }) => (w.a === start ? w.path : [...w.path].reverse()).map((p) => p.clone().setY(p.y + y)))
     return [from, ...deck, to]
   }
 
-  const onBridge = (br: Built, p: THREE.Vector3) => {
-    const [[ax, az], [bx, bz]] = br.ends, dx = bx - ax, dz = bz - az
-    const t = ((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz)
-    return t > 0 && t < 1 && Math.hypot(p.x - ax - t * dx, p.z - az - t * dz) < 0.3
-  }
+  const onBridge = (br: Built, p: THREE.Vector3) => br.path.some((q, i) => i > 0 && i < br.path.length - 1 && Math.hypot(q.x - p.x, q.z - p.z) < 0.4)
 
   const guide = buildAriadne({ ballR: 0.13 })
   guide.group.scale.setScalar(0.7)
