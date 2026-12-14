@@ -38,6 +38,18 @@ export const routesOn = (map: RepoMap, isl: Island) => {
   return map.routes.filter((r) => paths.has(r.path))
 }
 
+// Where each step's knot sits: its file, and the floor of the class that holds it (null: the whole file).
+export type Stop = { file: string; floor: number | null } | null
+export function stops(map: RepoMap, thread: ThreadStep[]): Stop[] {
+  const byPath = new Map(map.files.map((f) => [f.path, f]))
+  return thread.map((s) => {
+    const f = byPath.get(s.file_path)
+    if (!f) return null
+    const i = f.sections.findIndex((sec) => sec.class?.id === s.node_id || sec.functions.some((fn) => fn.id === s.node_id))
+    return { file: f.id, floor: i < 0 ? null : Math.min(i, MAX_FLOORS - 1) }
+  })
+}
+
 export function marks(map: RepoMap, { thread, step, impact, heat }: {
   thread: ThreadStep[]; step?: number; impact?: Impact | null; heat?: Record<string, number> | null
 }): Marks {

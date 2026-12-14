@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Background, Controls, MarkerType, Position, ReactFlow, ViewportPortal, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
+import { Background, Controls, getBezierPath, MarkerType, Position, ReactFlow, ViewportPortal, type Edge, type EdgeProps, type Node, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import { H, landmarks, languageDot, layoutGraph, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
 import Graph3D from './Graph3D'
 import ListView from './ListView'
 import HoverCard from './HoverCard'
+import Knot from './Knot'
 import { fileName } from './steps'
 import { useReducedMotion } from './useReducedMotion'
 
@@ -19,6 +20,7 @@ const TAG_PX = 13
 const READABLE = MIN_PX / FONT
 const THREAD = 'var(--color-thread)'
 const IMPACT = 'var(--color-impact)'
+const WINE = 'var(--color-wine)'
 const HOVER = 'var(--color-blue)'
 const HEAT = ['var(--color-heat-1)', 'var(--color-heat-2)', 'var(--color-heat-3)']
 
@@ -61,10 +63,29 @@ function hopsByNode(nodes: GraphNode[], impact: Impact) {
   return hops
 }
 
+// A link of the thread: thick, with a dark outline so it reads on anything; walked in `thread` with an `impact` glow
+// flowing toward the current step, not walked yet thinner in `wine`. Widths stay the same on screen at any zoom.
+function ThreadEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps) {
+  const [d] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
+  const walked = !!data?.walked, grow = data?.thick ? 1.4 : 1
+  const line = (stroke: string, width: number, className?: string) => (
+    <path d={d} fill="none" stroke={stroke} strokeWidth={width * grow} strokeLinecap="round" vectorEffect="non-scaling-stroke" className={className} />
+  )
+  return (
+    <g data-thread={walked ? 'walked' : 'next'}>
+      {line('var(--color-bg)', walked ? 15 : 10)}
+      {line(walked ? THREAD : WINE, walked ? 11 : 6)}
+      {walked && line(IMPACT, 4, 'thread-flow')}
+      <path d={d} fill="none" stroke="transparent" strokeWidth={26} className="react-flow__edge-interaction" />
+    </g>
+  )
+}
+const EDGE_TYPES = { thread: ThreadEdge }
+
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D' }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
@@ -72,7 +93,10 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
   impact?: Impact | null  // a blast radius to show
   heat?: Hotspots | null  // commits per file to show
+  onStep?: (step: number) => void  // a click on a knot
+  focus?: boolean  // dim everything but the thread
 }) {
+  const [line, setLine] = useState(false)  // the pointer is on the thread: it thickens
   const [graph, setGraph] = useState<Arranged | null>(null)
   const [error, setError] = useState('')
   // The zoom, in steps and rounded down, so names redraw now and then rather than on every wheel tick.
@@ -98,11 +122,10 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     const changes = heat ? heat.files : null
     const busiest = changes ? Math.max(0, ...graph.nodes.map((n) => changes[n.path] ?? 0)) : 0
     const active = blast !== null || thread.length > 0
-    const lit = blast || step === undefined ? thread : thread.slice(0, step)
-    const shown = blast ? [] : lit
-    // Graph node each step lands on, so consecutive steps can light up the edge between them.
+    const shown = blast ? [] : thread
+    const cur = (step ?? shown.length) - 1  // the current step, 0-based: walked up to here
+    // Graph node each step lands on: the thread runs between them.
     const path = shown.map((s) => graph.nodes.find((n) => onNode(s, n))?.id)
-    const hops = new Set(path.slice(1).map((t, i) => `${path[i]}->${t}`))
     // Hover or focus: the node and its neighbours stay lit, everything else fades.
     const near = hover ? new Set([hover, ...graph.edges.flatMap((e) => (e.source_id === hover ? [e.target_id] : e.target_id === hover ? [e.source_id] : []))]) : null
     const tagged: { n: (typeof graph.nodes)[number]; badge: string | null; color: string | null }[] = []  // on the thread or in the blast
@@ -112,9 +135,10 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       const hop = blast?.get(n.id)
       const label = n.kind === 'file' ? marked.names.get(n.id) : n.kind === 'route' ? <RouteLabel name={n.name} />
         : n.kind === 'skill' ? <><span className="mr-1 bg-lime px-1 text-[0.7em] text-bg">SKILL</span>{n.name}</> : n.name
-      const badge = steps.length ? steps.join('·') : hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
-      const color = steps.length ? THREAD : hop !== undefined ? IMPACT : null
-      if (badge) tagged.push({ n, badge, color })
+      // Thread steps carry knots over the card instead of a badge; the blast radius keeps its hop badges.
+      const badge = hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
+      const color = steps.length ? (steps[0] - 1 <= cur ? THREAD : WINE) : hop !== undefined ? IMPACT : null
+      if (badge || steps.length) tagged.push({ n, badge: badge ?? steps.join('·'), color })
       const [dotColor, language] = languageDot(n.path)
       const shade = changes ? heatColor(changes[n.path], busiest) : undefined
       return {
@@ -131,6 +155,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
               <i aria-hidden title={language} className="shrink-0 rounded-full" style={{ width: dot, height: dot, background: dotColor }} />
               {close && badge && <span className="shrink-0 rounded-full px-1.5 font-semibold text-bg" style={{ background: color ?? undefined }}>{badge}</span>}
               <span className={close ? 'truncate' : 'sr-only'}>{!close && badge && `${badge} `}{label}</span>
+              {steps.length > 0 && <span className="sr-only">, step {steps.join(' and ')}</span>}
               {shade && <span className="sr-only">, changed in {changes?.[n.path]} of the latest {heat?.commits} commits</span>}
             </span>
           ),
@@ -143,15 +168,14 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
           textAlign: 'left',
           ...(shade ? { background: shade } : {}),
           ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : {}),
-          ...((near ? !near.has(n.id) : active && !color) ? { opacity: 0.3 } : {}),
+          ...((near ? !near.has(n.id) : active && !color) ? { opacity: focus && !blast ? 0.1 : 0.3 } : {}),
         },
       }
     })
     const edges: Edge[] = graph.edges.map((e) => {
-      const onThread = hops.has(`${e.source_id}->${e.target_id}`) || hops.has(`${e.target_id}->${e.source_id}`)
       const onBlast = blast !== null && blast.has(e.source_id) && blast.has(e.target_id)
       const touching = hover !== null && (e.source_id === hover || e.target_id === hover)
-      const color = onThread ? THREAD : onBlast ? IMPACT : touching ? HOVER : undefined
+      const color = onBlast ? IMPACT : touching ? HOVER : undefined
       return {
         id: `${e.source_id}->${e.target_id}`,
         source: e.source_id,
@@ -160,16 +184,27 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         // Flowing dashes run from importer (source) to imported, like the calls they stand for.
         animated: touching && !reduced,
         style: {
-          ...(color ? { stroke: color, strokeWidth: onThread ? 4 : 2 } : {}),
-          ...((near ? !touching : active && !color) ? { opacity: 0.15 } : {}),
+          ...(color ? { stroke: color, strokeWidth: 2 } : {}),
+          ...((near ? !touching : active && !color) ? { opacity: focus && !blast ? 0.05 : 0.15 } : {}),
         },
         zIndex: color ? 1 : 0,
       }
     })
+    // The thread itself: one thick, outlined link per pair of steps, drawn over everything.
+    path.forEach((to, i) => {
+      const from = path[i - 1]
+      if (!i || !from || !to || from === to) return
+      edges.push({ id: `thread:${i}`, source: from, target: to, type: 'thread', zIndex: 2, data: { walked: i <= cur, thick: line } })
+    })
+    // Knots: one per step, at its card's corner (several steps on one card sit side by side).
+    const knots = path.flatMap((id, i) => {
+      const n = id ? graph.nodes.find((g) => g.id === id) : undefined
+      return n ? [{ i, n, before: path.slice(0, i).filter((p) => p === id).length }] : []
+    })
     // What to bring into view: the whole blast radius, or the thread / tour step being played.
-    const focus = blast ? [...blast.keys()] : step !== undefined ? path.slice(-1).filter((id): id is string => !!id) : []
-    return { nodes, edges, focus, tagged }
-  }, [graph, marked, thread, step, impact, heat, selectedId, hover, reduced, zoom, close])
+    const goTo = blast ? [...blast.keys()] : step !== undefined && path[cur] ? [path[cur]!] : []
+    return { nodes, edges, focus: goTo, tagged, knots, cur }
+  }, [graph, marked, thread, step, impact, heat, selectedId, hover, reduced, zoom, close, focus, line])
 
   // Zoomed out: names over the cards, at a fixed size on screen. What's shown right now first, then the landmarks,
   // then the folders; ones that would cover another move aside.
@@ -262,7 +297,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       </div>
     )
   }
-  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} />
+  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} />
   if (error || !view || view.nodes.length === 0) {
     return (
       <div>
@@ -278,6 +313,9 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     <ReactFlow
       nodes={view.nodes}
       edges={view.edges}
+      edgeTypes={EDGE_TYPES}
+      onEdgeMouseEnter={(_, e) => e.type === 'thread' && setLine(true)}
+      onEdgeMouseLeave={() => setLine(false)}
       nodesDraggable={false}
       nodesConnectable={false}
       onNodeClick={(_, n) => onSelect(n.id)}
@@ -302,6 +340,11 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
             style={{ transform: `translate(${t.x / zoom}px, ${t.y / zoom}px) scale(${1 / zoom})`, fontSize: TAG_PX, borderColor: t.color ?? undefined }}>
             {t.badge && <span className="rounded-full px-1.5 text-bg" style={{ background: t.color ?? undefined }}>{t.badge}</span>}
             {t.text}
+          </div>
+        ))}
+        {view.knots.map(({ i, n, before }) => (
+          <div key={i} className="absolute z-30 origin-top-left" style={{ transform: `translate(${n.x}px, ${n.y}px) scale(${1 / zoom}) translateX(${before * 34}px)` }}>
+            <Knot n={i + 1} step={thread[i]} summary={n.summary} state={i < view.cur ? 'done' : i === view.cur ? 'current' : 'next'} onGo={() => onStep?.(i + 1)} />
           </div>
         ))}
       </ViewportPortal>

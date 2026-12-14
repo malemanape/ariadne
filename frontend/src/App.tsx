@@ -55,6 +55,7 @@ export default function App() {
   const [tourError, setTourError] = useState('')
   const graphThread = tour ? tour.stops : thread
   const graphStep = tour ? tour.step : step
+  const [focus, setFocus] = useState(false)  // dim everything but the thread (F)
 
   const [progress, setProgress] = useState<Progress | null>(null)
 
@@ -280,9 +281,10 @@ export default function App() {
               <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
                 selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                 thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
-                impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null} />
+                impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
+                focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
             </div>
-            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} />}
+            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} />}
           </section>
           <aside aria-label={selected ? 'Code' : 'Ask and answers'} className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2">
             {selected ? (

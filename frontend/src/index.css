@@ -103,3 +103,23 @@
 @keyframes pulse-soft {
   50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-glow) 45%, transparent); }
 }
+
+/* The thread's knots: the current one pulses a ring; hover or focus grows a knot. */
+.knot {
+  transform: translate(-50%, -50%);
+  transition: scale 0.12s ease-out;
+}
+.knot:hover, .knot:focus-visible { scale: 1.18; }
+.knot-pulse { animation: knot-pulse 1.4s ease-out infinite; }
+@keyframes knot-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-impact) 80%, transparent); }
+  100% { box-shadow: 0 0 0 14px transparent; }
+}
+/* A short `impact` glow flowing along the walked part of the thread toward the current step. */
+.thread-flow { stroke-dasharray: 18 46; animation: thread-flow 1.6s linear infinite; }
+.thread-flow.back { animation-direction: reverse; }
+@keyframes thread-flow { to { stroke-dashoffset: -64; } }
+@media (prefers-reduced-motion: reduce) {
+  .knot-pulse, .thread-flow { animation: none; }
+  .knot { transition: none; }
+}

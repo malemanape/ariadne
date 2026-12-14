@@ -4,7 +4,8 @@ import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
 import { buildingOf, layout } from './three/layout'
-import { marks, routesOn } from './three/marks'
+import Knot from './Knot'
+import { marks, routesOn, stops } from './three/marks'
 import { C, methodColor } from './three/palette'
 import { keyOf, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
@@ -17,10 +18,12 @@ type Hotspots = { files: Record<string, number> }
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true }: {
+export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false }: {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
   heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
+  onStep?: (step: number) => void  // a click on a knot
+  focus?: boolean  // dim everything but the thread
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<RepoMap | null>(null)
@@ -70,6 +73,17 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     const s = thread[(step ?? thread.length) - 1], file = s && map.files.find((f) => f.path === s.file_path)
     city.follow(file ? { file: file.id, node: s.node_id, small: `Step ${step ?? thread.length} of ${thread.length}`, name: stepName(s) } : null, C.thread, step !== undefined)
   }, [city, map, thread, step])
+
+  // The thread stands out: raised arcs between its steps, a knot per step (HTML, pinned by the city each frame).
+  const knotEls = useRef<(HTMLButtonElement | null)[]>([])
+  const current = (step ?? thread.length) - 1
+  const knotted = !impact && thread.length > 0
+  useEffect(() => {
+    if (!city || !map) return
+    city.setKnots(knotted ? stops(map, thread) : [], current)
+    city.pinKnots(knotEls.current)
+  }, [city, map, thread, current, knotted])
+  useEffect(() => { city?.setFocus(focus && knotted) }, [city, focus, knotted])
 
   useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
 
@@ -135,7 +149,15 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
       )}
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
-        {!map && <p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
+        {city && knotted && (
+          <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+            {thread.map((s, i) => (
+              <Knot key={i} ref={(el) => { knotEls.current[i] = el }} n={i + 1} step={s} state={i < current ? 'done' : i === current ? 'current' : 'next'}
+                onGo={() => onStep?.(i + 1)} style={{ visibility: 'hidden' }} />
+            ))}
+          </div>
+        )}
+        {!map &&<p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
       </div>
       {tip && (
         <div className="pointer-events-none fixed z-30 border-2 border-ink bg-bg px-2 py-0.5 font-display text-sm font-semibold text-ink"
