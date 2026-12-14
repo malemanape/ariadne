@@ -236,6 +236,28 @@ function way(points: [number, number][]) {
 const walkPath = (at: (t: number) => { p: THREE.Vector3 }, y: (t: number) => number, n = 24) =>
   Array.from({ length: n + 1 }, (_, i) => at(i / n).p.setY(y(i / n)))
 
+// A district on a big island: a round patch of its own ground colour, a pale curb, and a name plate at the front
+// (its name is an HTML label over the plate). From `scene === 'districts'` in the prototype.
+export const DISTRICT_GROUNDS = [C.navy, C.terra, C.slate, C.teal, C.plum, C.deep]
+export function district(r: number, ground: string) {
+  const g = new THREE.Group()
+  g.add(mesh(new THREE.CylinderGeometry(r, r, 0.06, 36), mat(ground), 0, 0.03, 0))
+  const curb = mesh(new THREE.TorusGeometry(r + 0.05, 0.13, 6, 40), mat(C.light), 0, 0.08, 0)
+  curb.rotation.x = Math.PI / 2
+  const [px, pz] = around(r + 0.1, FRONT + 0.6)
+  const plate = box(1.8, 0.5, 0.12, mat(C.navy), px, 0.55, pz)
+  plate.rotation.y = FRONT
+  g.add(curb, plate, mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 6), mat(C.brown), px, 0.15, pz))
+  return { group: g, plate: new THREE.Vector3(px, 1.2, pz) }
+}
+
+// A street of sand on an island's plaza, from (x0, z0) to (x1, z1).
+export function street(x0: number, z0: number, x1: number, z1: number) {
+  const s = box(1.0, 0.05, Math.hypot(x1 - x0, z1 - z0), mat(C.sand), (x0 + x1) / 2, 0.025, (z0 + z1) / 2)
+  s.rotation.y = Math.atan2(x1 - x0, z1 - z0)
+  return s
+}
+
 // A bridge along island-edge points (world x, z): rope (sags, thin), wood (planks and rails), stone (arched, wide,
 // on piers). Planks run from the first point to the last; returns the group, the deck material (lit when the thread
 // crosses) and the deck's path.

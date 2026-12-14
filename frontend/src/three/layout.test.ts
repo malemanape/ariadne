@@ -21,6 +21,19 @@ describe('layout', () => {
     expect(islands.get('app')!.parent).toBe('')
   })
 
+  it('splits a big flat folder into districts by category, the same way every time', () => {
+    const files = [
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, path: `app/test_${i}.py`, category: 'tests' })),
+      ...Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, path: `app/m${i}.py`, category: 'classes' })),
+      { id: 'cfg', path: 'app/a.toml', category: 'config' }, { id: 'door', path: 'app/__init__.py', category: 'functions' },
+    ]
+    const [app] = layout(files)
+    expect(app.districts.map((d) => [d.name, d.folder, d.files.length])).toEqual([['classes', false, 7], ['tests', false, 8]])
+    expect(app.files.map((f) => f.id)).toEqual(['door', 'cfg'])  // the front door stays in the middle; a lone config file stays loose
+    expect(layout(files)).toEqual(layout([...files].reverse()))
+    expect(layout(files.slice(1, 15).concat(files.slice(16)))[0].districts).toEqual([])  // 15 files is not big
+  })
+
   it('puts the front door at the centre of its island', () => {
     const isl = byPath(['pkg/core.py', 'pkg/__init__.py', 'pkg/utils.py']).get('pkg')!
     expect(isl.frontDoor).toBe('pkg/__init__.py')

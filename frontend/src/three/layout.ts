@@ -1,12 +1,15 @@
 // Where everything goes in the archipelago, from file paths alone (no three.js, so it is testable).
-// Folders are islands; subfolders are islands up to 2 levels deep, deeper ones walled districts on their island;
+// Folders are islands; subfolders are islands up to 2 levels deep, deeper ones districts on their island (a big flat
+// folder splits into districts by category instead);
 // single-child folder chains collapse into one island; each island's front-door file stands at its centre.
 // Positions are deterministic, so a repo always looks the same.
 import { C } from './palette'
 
-export type FileRef = { id: string; path: string; r?: number }  // r: its building's footprint, where it needs more than a SLOT
+// r: its building's footprint, where it needs more than a SLOT; category: from /map, for districts in a big flat folder
+export type FileRef = { id: string; path: string; r?: number; category?: string }
 export type Spot = { id: string; path: string; x: number; z: number }  // x, z relative to the island centre
-export type District = { name: string; x: number; z: number; r: number; files: Spot[] }
+// A part of a big island: a deeper subfolder (folder: true, name "v1"), or one kind of file in a flat folder ("tests").
+export type District = { name: string; folder: boolean; x: number; z: number; r: number; files: Spot[] }
 export type Island = {
   path: string  // folder ('' for the repo root)
   name: string  // label: the folder path, or the repo root's "/"
@@ -73,18 +76,33 @@ function pack<T extends { r: number }>(items: T[]) {
 
 const byDoorThenPath = (a: FileRef, b: FileRef) => doorRank(a.path) - doorRank(b.path) || a.path.localeCompare(b.path)
 
+// Which files go in which district: deeper subfolders (below MAX_DEPTH) always; a big flat folder (over BIG files)
+// by category, for each category with at least FEW files, when that makes two districts or more.
+const BIG = 15, FEW = 3
+function districtsOf(folder: Folder, depth: number, loose: FileRef[]) {
+  const deep = depth >= MAX_DEPTH ? kids(folder) : []
+  if (deep.length) return { groups: deep.map((d) => ({ name: d.path.slice(folder.path.length + 1), folder: true, files: everyFile(d) })), loose }
+  const by = new Map<string, FileRef[]>()
+  for (const f of loose) if (f.category) by.set(f.category, [...(by.get(f.category) ?? []), f])
+  const big = [...by].filter(([, fs]) => fs.length >= FEW).sort(([a], [b]) => a.localeCompare(b))
+  if (folder.files.length <= BIG || big.length < 2) return { groups: [], loose }
+  const grouped = new Set(big.flatMap(([, fs]) => fs))
+  return { groups: big.map(([name, files]) => ({ name, folder: false, files })), loose: loose.filter((f) => !grouped.has(f)) }
+}
+
 function buildIsland(folder: Folder, depth: number, parent: string | null): Island {
   const own = [...folder.files].sort(byDoorThenPath)
   const door = own.length && doorRank(own[0].path) < DOORS.length ? own[0] : null
-  const districts = depth >= MAX_DEPTH ? kids(folder).map((d) => {
-    const inner = pack(everyFile(d).sort(byDoorThenPath).map((f) => ({ r: f.r ?? SLOT, f })))
-    return { name: d.path.slice(folder.path.length + 1), r: inner.r + 0.6, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
-  }) : []
+  const { groups, loose } = districtsOf(folder, depth, own.filter((f) => f !== door))
+  const districts = groups.map((g) => {
+    const inner = pack([...g.files].sort(byDoorThenPath).map((f) => ({ r: f.r ?? SLOT, f })))
+    return { name: g.name, folder: g.folder, r: inner.r + 0.8, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
+  })
   // The front door first (the centre), then districts (big, so they go in early), then the rest by path.
   const items = [
     ...(door ? [{ r: door.r ?? SLOT, file: door, district: null }] : []),
     ...districts.map((d) => ({ r: d.r, file: null, district: d })),
-    ...own.filter((f) => f !== door).map((f) => ({ r: f.r ?? SLOT, file: f, district: null })),
+    ...loose.map((f) => ({ r: f.r ?? SLOT, file: f, district: null })),
   ]
   const { placed, r } = pack(items)
   return {

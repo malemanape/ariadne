@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
-  blueprintOffice, dyeworks, guildhall, hallWidth, pennant, theatre, trainingYard, vault, windmill } from './builders'
+  blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { fade, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
@@ -93,7 +93,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const functionsIn = (f: MapFile) => f.sections.reduce((n, s) => n + s.functions.length, 0)
   const widthOf = (f: MapFile) => ({ keep: () => keepRadius(f.sections), hall: () => hallWidth(functionsIn(f)) / 2 + 0.25 } as Partial<Record<Building, () => number>>)[kinds.get(f.id)!]?.() ?? KEEP_R
   const widths = new Map(map.files.map((f) => [f.id, widthOf(f)]))
-  const islands = layout(map.files.map((f) => ({ id: f.id, path: f.path, r: widths.get(f.id)! + 0.7 })))
+  const islands = layout(map.files.map((f) => ({ id: f.id, path: f.path, category: f.category, r: widths.get(f.id)! + 0.7 })))
   const lod: THREE.Object3D[] = []
   const islandAt = new Map(islands.map((i) => [i.path, i]))
   const lands = new Map<string, ReturnType<typeof buildIsland>>()
@@ -134,13 +134,18 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const s of isl.files) put(s, s.x, s.z)
     // A skill's island is a walled compound.
     if (isl.files.some((f) => buildingOf(f.path) === 'skill')) land.decor.add(walls(isl.r - 0.8))
-    for (const d of isl.districts) {
-      const w = walls(d.r)
-      w.position.set(d.x, 0, d.z)
-      land.decor.add(w)
+    // Districts: a patch of ground with a curb and a name plate each, and a sand street to it from the middle. The
+    // ground and names stay when zoomed far out (the buildings go): they stand in for what's there.
+    isl.districts.forEach((d, i) => {
+      const patch = buildDistrict(d.r, DISTRICT_GROUNDS[i % DISTRICT_GROUNDS.length])
+      patch.group.position.set(d.x, 0, d.z)
+      const reach = Math.hypot(d.x, d.z)
+      if (reach > d.r) land.group.add(street(0, 0, d.x * (1 - d.r / reach), d.z * (1 - d.r / reach)))
+      land.group.add(patch.group)
       for (const s of d.files) put(s, d.x + s.x, d.z + s.z)
-      labels.add('district', `${d.name} (district)`, { at: new THREE.Vector3(d.x, 2.6, d.z), parent: land.group, show: () => !inside && here.island === isl.path })
-    }
+      const name = `${d.name}${d.folder ? '/' : ''} · ${d.files.length} ${d.files.length === 1 ? 'file' : 'files'}`
+      labels.add('district', name, { at: patch.plate.clone().add(patch.group.position), parent: land.group, show: () => !inside && (far || here.island === isl.path) })
+    })
     islandLabels.set(isl.path, labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside }))
     lod.push(land.decor)
   }
