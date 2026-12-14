@@ -1,3 +1,5 @@
+import pytest
+
 from app import repo_map
 
 
@@ -49,6 +51,48 @@ def test_deeper_doc_sections_share_their_top_headings_floor():
     assert out["files"][0]["sections"] == [
         {"class": {"id": "s1", "name": "Use"}, "functions": [{"id": "s2", "name": "v1.0"}, {"id": "s3", "name": "Keys"}]},
     ]
+
+
+@pytest.mark.parametrize(("path", "counts", "want"), [
+    ("tests/test_app.py", (1, 3, 0), "tests"),  # tests win over classes
+    ("pkg/app_test.go", (0, 2, 0), "tests"),
+    ("src/App.test.tsx", (0, 1, 0), "tests"),
+    ("src/Signer.spec.ts", (1, 0, 0), "tests"),
+    ("src/main/FooTest.java", (1, 2, 0), "tests"),
+    ("Api.Tests/ClientTests.cs", (1, 2, 0), "tests"),
+    ("spec/user_spec.rb", (0, 1, 0), "tests"),
+    ("web/__tests__/a.js", (0, 1, 0), "tests"),
+    ("tests/README.md", (0, 0, 0), "docs"),  # the tests folder only turns code into training yards
+    ("src/types.d.ts", (0, 0, 0), "types"),
+    ("include/list.h", (0, 3, 0), "types"),
+    ("src/shapes.ts", (2, 0, 2), "types"),  # only interfaces and enums
+    ("src/shapes.ts", (2, 1, 2), "classes"),  # a function among them: real code
+    ("db/schema.sql", (0, 0, 0), "data"),
+    ("app/migrations/0001_init.py", (1, 0, 0), "data"),
+    ("scripts/deploy.sh", (0, 2, 0), "scripts"),
+    ("Makefile", (0, 0, 0), "scripts"),
+    ("docker/Dockerfile", (0, 0, 0), "scripts"),
+    ("web/index.html", (0, 0, 0), "pages"),
+    ("src/App.vue", (0, 0, 0), "pages"),
+    ("src/app.scss", (0, 0, 0), "styles"),
+    ("pyproject.toml", (0, 0, 0), "config"),
+    ("docs/guide.md", (2, 0, 0), "docs"),
+    ("README", (0, 0, 0), "docs"),
+    ("app/signer.py", (1, 2, 0), "classes"),
+    ("cmd/util.go", (0, 4, 0), "functions"),
+    ("LICENSE", (0, 0, 0), "other"),
+    ("logo.png", (0, 0, 0), "other"),
+    ("vendor/lib/", (0, 0, 0), "other"),
+])
+def test_category_follows_the_designs_order(path, counts, want):
+    assert repo_map.category(path, *counts) == want
+
+
+def test_each_file_carries_its_category():
+    shape = node("i1", "class", "Shape", "b.ts", 1)
+    files = [*FILES, node("f3", "file", "b.ts", "b.ts", 1)]
+    out = repo_map.build(files, [*CLASSES, shape], FUNCTIONS, CONTAINS, {}, {"declarations": ["i1"]})
+    assert [f["category"] for f in out["files"]] == ["classes", "functions", "types"]
 
 
 def test_no_empty_ground_floor_when_a_file_only_has_classes():

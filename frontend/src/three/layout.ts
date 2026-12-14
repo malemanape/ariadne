@@ -184,6 +184,7 @@ export function connections(islands: Island[], imports: { source_id: string; tar
 }
 
 export type Building = 'keep' | 'library' | 'skill' | 'workshop' | 'house' | 'crate' | 'dock'
+export type Category = 'tests' | 'types' | 'data' | 'scripts' | 'pages' | 'styles' | 'config' | 'docs' | 'classes' | 'functions' | 'other'
 
 const CODE = new Set(['py', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go', 'java', 'kt', 'kts', 'rs', 'c', 'h', 'cpp', 'cc', 'hpp', 'cs',
   'rb', 'php', 'swift', 'scala', 'lua', 'sh', 'bash', 'html', 'vue', 'svelte', 'ipynb'])

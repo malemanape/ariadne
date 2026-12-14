@@ -7,14 +7,15 @@ import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { fade, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { createLabels, type Label } from './labels'
-import { buildingOf, connections, GATE, gateAngles, layout, route, seedOf, squareKeeps, type Building, type Spot } from './layout'
+import { buildingOf, connections, GATE, gateAngles, layout, route, seedOf, squareKeeps, type Building, type Category, type Spot } from './layout'
 import type { Stop } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPixelRenderer } from './pixel'
 import { MAX_FLOORS, roomOf } from './room'
 
-export type MapFile = { id: string; path: string; lines: number; sections: Section[] }
+// category: what the file does, decided by the backend from the parser and the file name (repo_map.category).
+export type MapFile = { id: string; path: string; lines: number; category?: Category; sections: Section[] }
 type Edge = { source_id: string; target_id: string }
 // Ids: doc sections that hold a `code` block; functions and classes that are `documented` (a docstring), `decorated`, or typing `overloads`.
 export type Route = { id: string; name: string; path: string; handler: string | null }  // name: "GET /items/{id}"

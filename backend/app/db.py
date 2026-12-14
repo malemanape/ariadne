@@ -163,6 +163,12 @@ def list_nodes(repo_id: str, kind: str) -> list[dict]:
 DOCSTRING = r"""^(\s*@[^\n]*\n)*\s*(async\s+)?(def|class)\s[^"']*?:\s*(#[^\n]*)?\n\s*[rRuU]?["']"""
 # A Python def whose decorators include typing's `@overload` (or `@t.overload`): a signature, not the function that runs.
 OVERLOAD = r"""^(\s*@[^\n]*\n)*\s*@([a-zA-Z_.]+\.)?overload\s*\n"""
+# A declaration with no behaviour: an interface, type, enum, protocol or trait (TS, Java, C#, Swift, Rust, Go), or a
+# Python class built on Enum, Protocol or TypedDict.
+DECLARATION = (
+    r"""^\s*((export|declare|default|public|private|protected|internal|abstract|sealed|static|pub)\s+)*"""
+    r"""(interface|type|enum|protocol|trait)\s|^\s*class\s+\w+\(([\w.]+\s*,\s*)*[\w.]*(Enum|Protocol|TypedDict)\)"""
+)
 
 
 def details(repo_id: str) -> dict[str, list[str]]:
@@ -173,6 +179,7 @@ def details(repo_id: str) -> dict[str, list[str]]:
         "documented": {"kind": "in.(function,class)", "code": f"match.{DOCSTRING}"},
         "decorated": {"kind": "in.(function,class)", "code": "like.@*"},
         "overloads": {"kind": "eq.function", "code": f"match.{OVERLOAD}"},
+        "declarations": {"kind": "eq.class", "code": f"match.{DECLARATION}"},
     }
     return {
         name: [r["id"] for r in _all_rows("/nodes", {"repo_id": f"eq.{repo_id}", "select": "id", "order": "id"} | f)]
