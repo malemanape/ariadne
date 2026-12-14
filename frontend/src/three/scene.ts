@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
   blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
-import { fade, type Fade } from './fade'
+import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { createLabels, type Label } from './labels'
 import { buildingFor, buildingOf, canEnter, connections, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Spot } from './layout'
@@ -98,6 +98,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const islandAt = new Map(islands.map((i) => [i.path, i]))
   const lands = new Map<string, ReturnType<typeof buildIsland>>()
   const islandLabels = new Map<string, Label>()
+  const banners = new Map<string, THREE.Object3D[]>()  // per island: flags and pennants, which rise once its mist clears
+  const names = new Map<string, Label[]>()  // per island: its own and its districts' names, which fade in then
   for (const isl of islands) {
     const land = buildIsland(isl.r, seedOf(isl.path))
     land.group.userData.island = isl.path
@@ -105,6 +107,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     world.add(land.group)
     lands.set(isl.path, land)
     let top = 0
+    const flags: THREE.Object3D[] = [], texts: Label[] = []
+    banners.set(isl.path, flags)
+    names.set(isl.path, texts)
     const square = squareKeeps([...isl.files, ...isl.districts.flatMap((d) => d.files)].map((f) => f.path))
     const put = (spot: Spot, x: number, z: number) => {
       const file = fileById.get(spot.id)!
@@ -123,7 +128,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
         const p = pennant(lang.color)
         p.group.position.set(entry ? -0.6 : 0, keep.height - 0.15, 0)
         keep.group.add(p.group)
+        flags.push(p.group)
       }
+      if (keep.flag) flags.push(keep.flag)
       keep.group.userData.kind = kind
       keep.group.position.set(x, 0, z)
       keep.group.userData.fileId = file.id
@@ -144,9 +151,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       land.group.add(patch.group)
       for (const s of d.files) put(s, d.x + s.x, d.z + s.z)
       const name = `${d.name}${d.folder ? '/' : ''} · ${d.files.length} ${d.files.length === 1 ? 'file' : 'files'}`
-      labels.add('district', name, { at: patch.plate.clone().add(patch.group.position), parent: land.group, show: () => !inside && (far || here.island === isl.path) })
+      texts.push(labels.add('district', name, { at: patch.plate.clone().add(patch.group.position), parent: land.group, show: () => !inside && (far || here.island === isl.path) }))
     })
     islandLabels.set(isl.path, labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside }))
+    texts.push(islandLabels.get(isl.path)!)
     lod.push(land.decor)
   }
 
@@ -888,27 +896,94 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
 
   // ---- Fog: folders you haven't opened yet sit under soft cream mist, their names say so ------------
-  const mistMat = new THREE.MeshLambertMaterial({ color: C.cream, emissive: C.dusk, transparent: true, opacity: 0.62, depthWrite: false })
-  const mists = new Map<string, THREE.Group>()
+  // Opening one clears it (fade.clearing): the puffs push out, grow, lift and fade while a ring of sparks rides the
+  // edge; then the details come in: its banners rise, a few birds lift off, its names fade in.
+  const mists = new Map<string, { group: THREE.Group; mat: THREE.MeshLambertMaterial }>()
+  const puff = (mist: THREE.Group, e: number) => {
+    for (const m of mist.children) {
+      const { a, d, y } = m.userData as { a: number; d: number; y: number }, out = d * (1 + 1.5 * e) + 1.5 * e
+      m.position.set(Math.sin(a) * out, y + 1.4 * e, Math.cos(a) * out)
+      m.scale.set(1 + 0.5 * e, 0.55 * (1 - 0.35 * e) * (1 + 0.5 * e), 1 + 0.5 * e)
+    }
+  }
+  const SPARKS = 14
+  const clearings = new Map<string, { start: number; sparks: THREE.Group }>()
+  const risings: { start: number; banners: THREE.Object3D[]; names: Label[] }[] = []
+  const lifting: { start: number; b: ReturnType<typeof bird>; x: number; z: number; a: number }[] = []
   function setFog(unexplored: Set<string>) {
     for (const isl of islands) {
       const on = unexplored.has(isl.path)
       let mist = mists.get(isl.path)
       if (on && !mist) {
-        mist = new THREE.Group()
-        const R = rng(seedOf(isl.path))
+        const group = new THREE.Group(), R = rng(seedOf(isl.path))
+        const m0 = new THREE.MeshLambertMaterial({ color: C.cream, emissive: C.dusk, transparent: true, opacity: MIST, depthWrite: false })
         for (let k = 0; k < 9; k++) {
-          const a = R() * Math.PI * 2, d = isl.r * (0.2 + R() * 0.8)
-          const m = new THREE.Mesh(new THREE.SphereGeometry(isl.r * (0.35 + R() * 0.3), 12, 8), mistMat)
-          m.position.set(Math.sin(a) * d, 0.6 + R() * 2.2, Math.cos(a) * d)
-          m.scale.y = 0.55
-          mist.add(m)
+          const m = new THREE.Mesh(new THREE.SphereGeometry(isl.r * (0.35 + R() * 0.3), 12, 8), m0)
+          m.userData = { a: R() * Math.PI * 2, d: isl.r * (0.2 + R() * 0.8), y: 0.6 + R() * 2.2 }
+          group.add(m)
         }
-        lands.get(isl.path)!.group.add(mist)
-        mists.set(isl.path, mist)
+        puff(group, 0)
+        lands.get(isl.path)!.group.add(group)
+        mists.set(isl.path, mist = { group, mat: m0 })
       }
-      if (mist) mist.visible = on
+      if (mist && on) {  // (again): whole, and its banners down
+        clearings.delete(isl.path)
+        puff(mist.group, 0)
+        mist.mat.opacity = MIST
+        mist.group.visible = true
+      } else if (mist?.group.visible && !clearings.has(isl.path)) {
+        const sparks = new THREE.Group()
+        for (let k = 0; k < SPARKS && !opts.reduced; k++) sparks.add(mesh(new THREE.SphereGeometry(0.12, 6, 4), mat(C.impact, C.impact)))
+        lands.get(isl.path)!.group.add(sparks)
+        clearings.set(isl.path, { start: clock.getElapsedTime(), sparks })
+        if (!opts.reduced) for (const l of names.get(isl.path) ?? []) l.el.style.opacity = '0'
+      }
+      for (const b of banners.get(isl.path) ?? []) b.visible = !on && !clearings.has(isl.path)
       labels.relabel(islandLabels.get(isl.path)!, on ? `${isl.name} · not explored` : isl.name)
+    }
+  }
+  function moveClearings(t: number) {
+    for (const [path, c] of clearings) {
+      const isl = islandAt.get(path)!, mist = mists.get(path)!, now = clearing(t - c.start, opts.reduced)
+      puff(mist.group, now.push)
+      mist.mat.opacity = now.opacity
+      c.sparks.visible = now.sparks
+      c.sparks.children.forEach((s, k) => {
+        const [x, z] = around(isl.r * (0.5 + now.push * 0.9), (k / SPARKS) * Math.PI * 2)
+        s.position.set(x, 1.2 + (k % 3) * 0.35, z)
+      })
+      if (!now.done) continue
+      mist.group.visible = false
+      c.sparks.removeFromParent()
+      c.sparks.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+      clearings.delete(path)
+      for (const b of banners.get(path) ?? []) b.visible = true
+      if (opts.reduced) continue
+      risings.push({ start: t, banners: banners.get(path) ?? [], names: names.get(path) ?? [] })
+      for (let k = 0; k < 3; k++) {
+        const b = bird(0.7 + k * 0.1)
+        world.add(b.group)
+        lifting.push({ start: t + k * 0.15, b, x: isl.x, z: isl.z, a: FRONT + k * 2.1 })
+      }
+    }
+    // Details come in: banners rise up their poles and names fade in (0.6 s); birds lift off and fly out (2.5 s).
+    for (const r of [...risings]) {
+      const u = Math.min(1, (t - r.start) / 0.6), up = 1 - (1 - u) ** 2
+      for (const b of r.banners) b.scale.y = Math.max(0.01, up)
+      for (const l of r.names) l.el.style.opacity = u < 1 ? String(u) : ''
+      if (u === 1) risings.splice(risings.indexOf(r), 1)
+    }
+    for (const f of [...lifting]) {
+      const u = (t - f.start) / 2.5
+      if (u < 0) continue
+      const [x, z] = around(u * 9, f.a)
+      f.b.group.position.set(f.x + x, 1 + u * 8, f.z + z)
+      f.b.group.rotation.y = f.a
+      f.b.flap(t * 1.3)
+      if (u < 1) continue
+      f.b.group.removeFromParent()
+      f.b.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+      lifting.splice(lifting.indexOf(f), 1)
     }
   }
   // For the corner map: where the camera looks on the ground, and about how much of it shows.
@@ -929,6 +1004,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const clock = new THREE.Clock()
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
+    moveClearings(t)  // with reduced motion too: then it is a short fade
     if (!opts.reduced) {
       moveCritters(t)
       moveBeads(t)
