@@ -56,6 +56,21 @@ export default function App() {
   const graphThread = tour ? tour.stops : thread
   const graphStep = tour ? tour.step : step
   const [focus, setFocus] = useState(false)  // dim everything but the thread (F)
+  // The side column folds to a 48 px rail; it remembers your choice and opens by itself when there is something new.
+  const [panel, setPanel] = useState(() => localStorage.getItem('ariadne.panel') !== 'closed')
+  const togglePanel = useCallback((open: boolean) => {
+    setPanel(open)
+    localStorage.setItem('ariadne.panel', open ? 'open' : 'closed')
+  }, [])
+  useEffect(() => { if (selected || turns.length) setPanel(true) }, [selected, turns.length])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ']' || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      togglePanel(!panel)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [panel, togglePanel])
 
   const [progress, setProgress] = useState<Progress | null>(null)
 
@@ -286,7 +301,29 @@ export default function App() {
             </div>
             {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} />}
           </section>
-          <aside aria-label={selected ? 'Code' : 'Ask and answers'} className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2">
+          {!panel && (
+            <nav aria-label="Side panel" className="flex shrink-0 items-center gap-1.5 border-stone bg-navy p-0.5 max-md:border-t-2 md:w-12 md:flex-col md:border-l-2 md:py-1.5">
+              <button className="btn grid size-11 place-items-center bg-bg p-0" aria-label="Open the side panel" title="Open the side panel ( ] )" onClick={() => togglePanel(true)}>
+                <span aria-hidden className="md:hidden">⌃</span><span aria-hidden className="max-md:hidden">‹</span>
+              </button>
+              {([
+                ['Ask', '?', () => { setSelected(null); setMode('thread'); setTimeout(() => document.getElementById('q')?.focus()) }],
+                ['Steps', '≡', () => setSelected(null)],
+                ...(selected ? [['Code', '</>', () => {}] as const] : []),
+              ] as const).map(([name, icon, go]) => (
+                <button key={name} className="relative grid size-11 place-items-center font-mono text-soft hover:bg-slate" title={name} aria-label={name === 'Steps' && thread.length ? `Steps, ${step ?? thread.length} of ${thread.length}` : name}
+                  onClick={() => { go(); togglePanel(true) }}>
+                  <span aria-hidden>{icon}</span>
+                  {name === 'Steps' && thread.length > 0 && (
+                    <span aria-hidden className="absolute -top-0.5 -right-0.5 bg-thread px-1 font-display text-[11px] font-bold text-bg">{step ?? thread.length}/{thread.length}</span>
+                  )}
+                </button>
+              ))}
+            </nav>
+          )}
+          <aside aria-label={selected ? 'Code' : 'Ask and answers'} hidden={!panel}
+            className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out]">
+            <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
             {selected ? (
               <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />

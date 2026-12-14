@@ -33,3 +33,15 @@ it('switches modes with the top-bar tabs, each with its own side panel', async (
   expect(screen.getByText(/Pick a file or function in the view/)).toBeTruthy()
   expect(screen.queryByRole('group', { name: 'Pixel size' })).toBeNull()
 })
+
+it('folds the side panel to a rail, remembers it, and ] opens it again', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Fold the side panel' }))
+  expect(screen.getByRole('navigation', { name: 'Side panel' })).toBeTruthy()
+  expect(localStorage.getItem('ariadne.panel')).toBe('closed')
+  fireEvent.keyDown(window, { key: ']' })
+  expect(screen.queryByRole('navigation', { name: 'Side panel' })).toBeNull()
+  expect(screen.getByLabelText('Question')).toBeTruthy()
+})

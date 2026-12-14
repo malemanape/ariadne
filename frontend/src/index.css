@@ -104,6 +104,9 @@
   50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-glow) 45%, transparent); }
 }
 
+/* The side column slides in when it opens (App.tsx; only with motion allowed). */
+@keyframes panel-in { from { transform: translateX(32px); opacity: 0; } }
+
 /* The thread's knots: the current one pulses a ring; hover or focus grows a knot. */
 .knot {
   transform: translate(-50%, -50%);
