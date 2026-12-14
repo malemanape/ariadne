@@ -31,6 +31,7 @@ def test_answer_builds_prompt_and_sources(monkeypatch):
             {"node_id": "n2", "kind": "file", "name": "a.py", "file_path": "a.py", "start_line": 1, "end_line": 9},
         ],
         "node_ids": [],
+        "read": {"chunks": 3, "files": ["a.py", "b.py", "src/signer.py"]},  # the hits and their neighbour
     }
     assert seen["match"] == ("r1", 768, retrieval.TOP_K)
     assert "[1] src/signer.py:10-20 (function sign)" in seen["prompt"]

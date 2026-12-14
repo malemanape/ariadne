@@ -38,7 +38,9 @@ def answer(repo_id: str, question: str) -> dict:
         {"node_id": n["id"], "kind": n["kind"], "name": n["name"], "file_path": n["path"], "start_line": n["start_line"], "end_line": n["end_line"]}
         for n in shown
     ]
-    return {"answer": text, "sources": sources, "node_ids": [nodes[i - 1]["id"] for i in order]}
+    # Every piece of code the answer was based on (hits and neighbours), for "Based on N pieces of code in M files".
+    read = {"chunks": len(nodes), "files": sorted({n["path"] for n in nodes})}
+    return {"answer": text, "sources": sources, "node_ids": [nodes[i - 1]["id"] for i in order], "read": read}
 
 
 def thread(text: str, count: int) -> tuple[str, list[int]]:

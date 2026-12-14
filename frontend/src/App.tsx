@@ -5,6 +5,7 @@ import BlastRadius from './BlastRadius'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
+import NextSteps from './NextSteps'
 import type { RepoMap } from './three/scene'
 import NodePanel from './NodePanel'
 import StepList from './StepList'
@@ -15,7 +16,7 @@ import { Indexing, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = ThreadStep & { start_line: number; end_line?: number }
-type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; error?: string }
+type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; error?: string }
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
 const MODES: [Mode, string, string][] = [
@@ -100,11 +101,12 @@ export default function App() {
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [isReady])
-  const goJump = (hit: Hit) => {
+  const goJump = (hit: Pick<Hit, 'id'>) => {
     setJumping(false)
     setSelected(hit.id)
     setJump((j) => ({ id: hit.id, n: (j?.n ?? 0) + 1 }))
   }
+  const [lit, setLit] = useState<number | null>(null)  // the answer whose files are lit ("Based on N pieces of code")
   const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
   // Follow indexing over Server-Sent Events until ready / failed.
@@ -138,6 +140,7 @@ export default function App() {
     setTour(null)
     setTourError('')
     setProgress(null)
+    setLit(null)
     try {
       setRepo(await api<Repo>('/repos', { url: target }))
     } catch (err) {
@@ -267,6 +270,11 @@ export default function App() {
                 <Answer text={t.answer} steps={path.length} onStep={(s) => goTo(i, s)} />
               </details>
             )}
+            {t.answer && (
+              <NextSteps read={t.read} steps={path} current={((shown === i ? step : undefined) ?? path.length) - 1} map={repoMap}
+                lit={lit === i} onLight={() => setLit(lit === i ? null : i)} onBlast={startBlast} onOpen={setSelected}
+                onInside={(p) => { const f = repoMap?.files.find((x) => x.path === p); if (f) goJump(f); else openFile(p) }} />
+            )}
             {path.length === 0 && t.sources && t.sources.length > 0 && (
               <div className="text-sm">
                 <p className="label text-light">Read for this answer</p>
@@ -334,7 +342,7 @@ export default function App() {
                 selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                 thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
                 impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
-                map={repoMap} jump={jump}
+                map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
                 focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
             </div>
             {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} />}

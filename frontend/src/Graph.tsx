@@ -22,6 +22,7 @@ const READABLE = MIN_PX / FONT
 const THREAD = 'var(--color-thread)'
 const IMPACT = 'var(--color-impact)'
 const WINE = 'var(--color-wine)'
+const SKY = 'var(--color-sky)'
 const HOVER = 'var(--color-blue)'
 const HEAT = ['var(--color-heat-1)', 'var(--color-heat-2)', 'var(--color-heat-3)']
 
@@ -86,7 +87,7 @@ const EDGE_TYPES = { thread: ThreadEdge }
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
@@ -98,6 +99,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   focus?: boolean  // dim everything but the thread
   map?: RepoMap | null  // the city's map, when the parent already has it
   jump?: { id: string; n: number } | null  // Jump to: go to this file, class or function
+  lit?: string[]  // file paths to light up: what an answer was based on
 }) {
   const [line, setLine] = useState(false)  // the pointer is on the thread: it thickens
   const [graph, setGraph] = useState<Arranged | null>(null)
@@ -125,6 +127,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     const changes = heat ? heat.files : null
     const busiest = changes ? Math.max(0, ...graph.nodes.map((n) => changes[n.path] ?? 0)) : 0
     const active = blast !== null || thread.length > 0
+    const read = lit ? new Set(lit) : null
     const shown = blast ? [] : thread
     const cur = (step ?? shown.length) - 1  // the current step, 0-based: walked up to here
     // Graph node each step lands on: the thread runs between them.
@@ -171,7 +174,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
           textAlign: 'left',
           ...(shade ? { background: shade } : {}),
           ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : {}),
-          ...((near ? !near.has(n.id) : active && !color) ? { opacity: focus && !blast ? 0.1 : 0.3 } : {}),
+          ...(!color && read?.has(n.path) ? { borderColor: SKY, borderWidth: 3 } : {}),
+          ...((near ? !near.has(n.id) : active && !color && !read?.has(n.path)) ? { opacity: focus && !blast ? 0.1 : 0.3 } : {}),
         },
       }
     })
@@ -207,7 +211,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     // What to bring into view: the whole blast radius, or the thread / tour step being played.
     const goTo = blast ? [...blast.keys()] : step !== undefined && path[cur] ? [path[cur]!] : []
     return { nodes, edges, focus: goTo, tagged, knots, cur }
-  }, [graph, marked, thread, step, impact, heat, selectedId, hover, reduced, zoom, close, focus, line])
+  }, [graph, marked, thread, step, impact, heat, selectedId, hover, reduced, zoom, close, focus, line, lit])
 
   // Zoomed out: names over the cards, at a fixed size on screen. What's shown right now first, then the landmarks,
   // then the folders; ones that would cover another move aside.
@@ -300,7 +304,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       </div>
     )
   }
-  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} />
+  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} />
   if (error || !view || view.nodes.length === 0) {
     return (
       <div>

@@ -23,7 +23,7 @@ type Hotspots = { files: Record<string, number> }
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map: given, jump }: {
+export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map: given, jump, lit }: {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
   heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
@@ -31,6 +31,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   focus?: boolean  // dim everything but the thread
   map?: RepoMap | null  // the parent's copy of /map; fetched here when not given
   jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
+  lit?: string[]  // file paths to ring in `sky`: what an answer was based on
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [fetched, setMap] = useState<RepoMap | null>(null)
@@ -70,11 +71,12 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   useEffect(() => {
     if (!city || !map) return
     const m = marks(map, { thread, step, impact, heat: heat?.files ?? null })
+    for (const f of map.files) if (lit?.includes(f.path) && !m.rings.has(f.id)) m.rings.set(f.id, C.sky)  // what an answer read
     city.setMood(m.mood)
     city.show(m)
     city.setThread(impact ? [] : m.walk)
     city.pulse(m.pulse)
-  }, [city, map, thread, step, impact, heat])
+  }, [city, map, thread, step, impact, heat, lit])
 
   // The plaque names the step on the keep it reached. While stepping through, the camera goes there too.
   useEffect(() => {
