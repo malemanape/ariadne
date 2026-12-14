@@ -120,7 +120,7 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
       b.group.rotation.y = a + Math.PI / 2
       b.flap(t + i)
     })
-    maker.wings.forEach((w, i) => { w.rotation.y = (i < 2 ? 1 : -1) * (0.5 + Math.sin(t * (flying ? 12 : 2)) * 0.15) })
+    maker.wings.forEach((w, i) => { w.rotation.y = (i ? 1 : -1) * (0.35 + Math.sin(t * (flying ? 12 : 2)) * 0.15) })  // left wing, then right
     px.render(scene, camera)
   })
 
