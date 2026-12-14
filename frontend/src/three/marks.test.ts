@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { flows, marks } from './marks'
+import { flows, marks, stops } from './marks'
 import { C } from './palette'
 import type { RepoMap } from './scene'
 
@@ -12,6 +12,13 @@ const MAP: RepoMap = {
   ],
   code: [], documented: [], decorated: [], overloads: [], routes: [], imports: [], calls: [], inherits: [], links: [], embeds: [],
 }
+
+describe('stops', () => {
+  it('puts each knot on the floor of the class that holds its step, or on the whole file', () => {
+    const thread = [{ node_id: 'Am', file_path: 'a.py' }, { node_id: 'c', file_path: 'c.py' }, { node_id: 'x', file_path: 'gone.py' }]
+    expect(stops(MAP, thread)).toEqual([{ file: 'a', floor: 1 }, { file: 'c', floor: null }, null])
+  })
+})
 
 describe('marks', () => {
   it('golden hour: each step lights the floor it reached, and Ariadne walks file to file', () => {

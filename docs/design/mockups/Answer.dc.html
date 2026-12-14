@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Answer: grounded line and follow-ups</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+a{color:#ffcd75}a:hover{color:#f4f4f4}
+.notch{clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<dc-import name="TopBar" active="thread" view="3d" hint-size="1280px,56px"></dc-import>
+<nav aria-label="Where you are" style="position: absolute; left: 0; top: 56px; width: 920px; height: 44px; box-sizing: border-box; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 10px; background: #1a1c2c; border-bottom: 2px solid #333c57; font-size: 14px">
+<a href="Explore.dc.html" style="color: #c9d6e0; text-decoration: none">Archipelago</a><span aria-hidden="true" style="color: #566c86">›</span><a href="Leaf.dc.html" style="color: #c9d6e0; text-decoration: none">src/itsdangerous</a><span aria-hidden="true" style="color: #566c86">›</span><a href="KeepInside.dc.html" style="color: #c9d6e0; text-decoration: none">signer.py</a><span aria-hidden="true" style="color: #566c86">›</span><span aria-current="page" style="font-weight: 600; color: #f4f4f4">class Signer</span><a href="JumpTo.dc.html" style="margin-left: auto; min-height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: #29366f; border: 2px solid #566c86; color: #c9d6e0; text-decoration: none; font-size: 13px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search files and functions<span style="padding: 0 5px; border: 1px solid #566c86; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #94b0c2">Ctrl K</span></a>
+</nav>
+<img src="/_blob/068e27413d9470b2cda3d4e4e67d11fd" alt="The src/itsdangerous island with Ariadne and the red thread" style="position: absolute; left: 0; top: 100px; width: 920px; height: 700px; object-fit: cover; image-rendering: pixelated">
+<aside style="position: absolute; top: 56px; right: 0; bottom: 0; width: 360px; box-sizing: border-box; padding: 16px; background: #29366f; border-left: 2px solid #566c86; display: flex; flex-direction: column; gap: 12px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 16px; line-height: 1.35">How does a signed token get loaded back?</div>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px"><li style="display: flex; gap: 10px; align-items: center; padding: 5px 8px; background: transparent; border: 2px solid #333c57"><span style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; background: #ef7d57; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px">1</span><span style="font-size: 13px; font-weight: 600">Serializer.loads()</span><span style="margin-left: auto; font-size: 12px; color: #94b0c2">serializer.py</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 5px 8px; background: transparent; border: 2px solid #333c57"><span style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; background: #ef7d57; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px">2</span><span style="font-size: 13px; font-weight: 600">TimedSerializer.loads()</span><span style="margin-left: auto; font-size: 12px; color: #94b0c2">timed.py</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 5px 8px; background: #3b5dc9; border: 2px solid #ef7d57"><span style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; background: #ef7d57; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px">3</span><span style="font-size: 13px; font-weight: 600">Signer.unsign()</span><span style="margin-left: auto; font-size: 12px; color: #94b0c2">signer.py</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 5px 8px; background: transparent; border: 2px solid #333c57"><span style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; background: #ef7d57; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px">4</span><span style="font-size: 13px; font-weight: 600">Signer.verify_signature()</span><span style="margin-left: auto; font-size: 12px; color: #94b0c2">signer.py</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 5px 8px; background: transparent; border: 2px solid #333c57"><span style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; background: #ef7d57; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px">5</span><span style="font-size: 13px; font-weight: 600">want_bytes()</span><span style="margin-left: auto; font-size: 12px; color: #94b0c2">encoding.py</span></li></ol>
+<p style="margin: 0; font-size: 14px; line-height: 1.55; color: #e6edf3"><b>Serializer.loads()</b> passes the token to a signer. <b>Signer.unsign()</b> splits off the signature and checks it with <b>verify_signature()</b>; if it matches, the original value comes back.</p>
+<a href="KeepInside.dc.html" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ffcd75; text-decoration: none"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Based on 6 pieces of code in 4 files</a>
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; color: #94b0c2; letter-spacing: 1.2px; text-transform: uppercase; margin-top: 4px">Next</div>
+<div style="display: flex; flex-direction: column; gap: 8px"><a href="Answer.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: #1a1c2c; border: 2px solid #41a6f6; color: #f4f4f4; text-decoration: none; font-size: 14px"><span aria-hidden="true" style="width: 10px; height: 10px; background: #41a6f6"></span>What calls Signer.unsign()?</a><a href="Blast.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: #1a1c2c; border: 2px solid #ffcd75; color: #f4f4f4; text-decoration: none; font-size: 14px"><span aria-hidden="true" style="width: 10px; height: 10px; background: #ffcd75"></span>What breaks if this changes?</a><a href="KeepInside.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: #1a1c2c; border: 2px solid #a7f070; color: #f4f4f4; text-decoration: none; font-size: 14px"><span aria-hidden="true" style="width: 10px; height: 10px; background: #a7f070"></span>Show me inside signer.py</a></div>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -94,5 +94,10 @@ export function createLabels(container: HTMLElement) {
       l.el.style.visibility = 'visible'
     })
   }
-  return { add, remove, update, dispose: () => layer.remove() }
+  function relabel(l: Label, text: string) {
+    if (l.el.textContent === text) return
+    l.el.textContent = text
+    measure(l)
+  }
+  return { add, remove, relabel, update, dispose: () => layer.remove() }
 }

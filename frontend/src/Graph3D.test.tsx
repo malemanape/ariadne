@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import Graph3D from './Graph3D'
 import type { CityOptions, RepoMap } from './three/scene'
@@ -11,24 +11,32 @@ const MAP: RepoMap = {
   code: [], documented: [], decorated: [], overloads: [], routes: [], imports: [], calls: [{ source_id: 'f', target_id: 'g' }], inherits: [], links: [], embeds: [],
 }
 let opts: CityOptions
-const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), pulse: vi.fn(), dispose: vi.fn() }
+const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), setKnots: vi.fn(), pinKnots: vi.fn(), setFocus: vi.fn(), pulse: vi.fn(), dispose: vi.fn(),
+  setFog: vi.fn(), view: () => ({ x: 0, z: 0, w: 10, h: 10 }), islands: [{ path: 'app', name: 'app', x: 0, z: 0, r: 3 }, { path: 'docs', name: 'docs', x: 9, z: 0, r: 2 }] }
 vi.mock('./three/scene', () => ({ createCity: (_: unknown, __: unknown, o: CityOptions) => { opts = o; return city } }))  // no WebGL in jsdom
 vi.mock('./api', () => ({ api: () => Promise.resolve(MAP) }))
 
-it('flies to an island, steps inside, and goes back one level at a time', async () => {
+it('flies to an island, steps inside, and goes back one level at a time from the breadcrumb', async () => {
+  localStorage.clear()
   render(<Graph3D repoId="r" thread={[]} heat={null} onSelect={() => {}} />)
   fireEvent.change(await screen.findByLabelText('Fly to an island'), { target: { value: 'docs' } })
   expect(city.flyTo).toHaveBeenCalledWith('docs')
-  expect(screen.queryByRole('button', { name: /back/i })).toBeNull()  // nothing above the archipelago
+  const crumbs = () => screen.getByRole('navigation', { name: 'Where you are' }).textContent
+  expect(crumbs()).toBe('Archipelago')  // nothing above the archipelago
+  expect(screen.getByText('0 of 2 folders · 0 of 2 files')).toBeTruthy()
+  await waitFor(() => expect(city.setFog).toHaveBeenLastCalledWith(new Set(['app', 'docs'])))
 
   act(() => opts.onPlace!({ island: 'app', file: 'a', floor: 0 }))
-  screen.getByText('Inside a.py')  // throws if missing
-  fireEvent.click(screen.getByRole('button', { name: 'Back to app' }))
+  expect(crumbs()).toBe('Archipelago›app›a.py›Functions')
+  expect(city.setFog).toHaveBeenLastCalledWith(new Set(['docs']))  // opening a file clears its folder's mist
+  fireEvent.click(screen.getByRole('button', { name: 'app' }))
   expect(city.flyTo).toHaveBeenLastCalledWith('app')
   act(() => opts.onPlace!({ island: 'app', file: null, floor: null }))
+  expect(screen.getByText('1 of 2 folders · 1 of 2 files')).toBeTruthy()
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(city.back).toHaveBeenCalledTimes(1)
-  screen.getByRole('button', { name: 'Back to the archipelago' })  // throws if missing
+  fireEvent.click(screen.getByRole('button', { name: 'Fly to docs (not explored yet)' }))  // the corner map
+  expect(city.flyTo).toHaveBeenLastCalledWith('docs')
 })
 
 it('keeps the key folded away, shows every call on request, and follows the step being played', async () => {

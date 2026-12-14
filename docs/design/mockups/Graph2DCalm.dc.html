@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>2D view, calm flow</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+a{color:#ffcd75}a:hover{color:#f4f4f4}
+.flowv{background-image:repeating-linear-gradient(180deg,#fff1c1 0 8px,transparent 8px 14px);animation:fv .8s linear infinite}
+.flowh{background-image:repeating-linear-gradient(90deg,#fff1c1 0 8px,transparent 8px 14px);animation:fh .8s linear infinite}
+@keyframes fv{from{background-position:0 0}to{background-position:0 14px}}
+@keyframes fh{from{background-position:0 0}to{background-position:14px 0}}
+.notch{clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+.card{filter:drop-shadow(3px 4px 0 #1a1c2c);transition:opacity .2s,transform .15s}
+.card.lift{transform:translateY(-3px);filter:drop-shadow(3px 7px 0 #1a1c2c)}
+.card:focus-visible{outline:3px solid #ffcd75;outline-offset:4px}
+@media (prefers-reduced-motion: reduce){.flowv,.flowh{animation:none}.card.lift{transform:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+  <dc-import name="TopBar" active="thread" view="2d" hint-size="1280px,56px"></dc-import>
+  <div style="position: absolute; inset: 0; transform: translateX({{dx}}px); transition: transform .2s">
+  <div aria-hidden="true" style="position: absolute; left: {{bgx}}px; top: 56px; width: 1280px; bottom: 0; background-image: radial-gradient(#333c57 1.4px, transparent 1.4px), radial-gradient(ellipse at 50% 45%, rgba(41,54,111,.55), rgba(26,28,44,0) 70%); background-size: 22px 22px, 100% 100%"></div>
+
+  <sc-for list="{{sections}}" as="s" hint-placeholder-count="2">
+    <div style="position: absolute; left: {{s.x}}px; top: {{s.y}}px; width: {{s.w}}px; height: {{s.h}}px; box-sizing: border-box; background: {{s.bg}}; border: 2px dashed {{s.border}}; border-radius: 12px; opacity: {{s.op}}; transition: opacity .2s"></div>
+    <div class="notch" style="position: absolute; left: {{s.lx}}px; top: {{s.ly}}px; display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 10px; background: {{s.ink}}; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase; opacity: {{s.op}}">
+      <svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="1" height="6" fill="#1a1c2c"/><rect x="1" y="0" width="5" height="3" fill="#1a1c2c"/></svg>{{s.label}}
+    </div>
+  </sc-for>
+
+  <div aria-hidden="true" class="notch" style="position: absolute; left: 424px; top: 66px; width: 72px; height: 56px; background: #94b0c2; padding: 2px; box-sizing: border-box">
+    <div class="notch" style="width: 100%; height: 100%; background: #333c57; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+      <svg width="20" height="16" viewBox="0 0 10 8" shape-rendering="crispEdges"><rect x="0" y="2" width="2" height="6" fill="#94b0c2"/><rect x="8" y="2" width="2" height="6" fill="#94b0c2"/><rect x="0" y="0" width="10" height="2" fill="#94b0c2"/><rect x="0" y="0" width="1" height="1" fill="#333c57"/><rect x="3" y="0" width="1" height="1" fill="#333c57"/><rect x="6" y="0" width="1" height="1" fill="#333c57"/><rect x="9" y="0" width="1" height="1" fill="#333c57"/></svg>
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px">Your app</span>
+    </div>
+  </div>
+
+  <sc-for list="{{segs}}" as="g" hint-placeholder-count="20">
+    <span aria-hidden="true" class="{{g.cls}}" style="position: absolute; left: {{g.x}}px; top: {{g.y}}px; width: {{g.w}}px; height: {{g.h}}px; background-color: {{g.color}}; opacity: {{g.op}}; transition: opacity .2s"></span>
+  </sc-for>
+  <sc-for list="{{heads}}" as="a" hint-placeholder-count="8">
+    <span aria-hidden="true" style="position: absolute; left: {{a.x}}px; top: {{a.y}}px; width: 0; height: 0; border-style: solid; border-width: {{a.bw}}; border-color: {{a.bc}}; opacity: {{a.op}}"></span>
+  </sc-for>
+  <sc-for list="{{tags}}" as="t" hint-placeholder-count="9">
+    <span aria-hidden="true" style="position: absolute; left: {{t.x}}px; top: {{t.y}}px; padding: 1px 6px; background: #1a1c2c; border: 1px solid #333c57; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{t.color}}; opacity: {{t.op}}; white-space: nowrap; transition: opacity .2s">{{t.text}}</span>
+  </sc-for>
+
+  <sc-for list="{{nodes}}" as="n" hint-placeholder-count="8">
+    <button class="card notch {{n.cls}}" onMouseEnter="{{n.enter}}" onMouseLeave="{{n.leave}}" onFocus="{{n.enter}}" onBlur="{{n.leave}}" aria-label="{{n.label}}" style="position: absolute; left: {{n.x}}px; top: {{n.y}}px; width: 206px; height: 66px; padding: 2px; border: 0; background: {{n.border}}; opacity: {{n.op}}; cursor: pointer">
+      <span class="notch" style="width: 100%; height: 100%; box-sizing: border-box; padding: 7px 10px; background: {{n.bg}}; color: #f4f4f4; display: flex; gap: 10px; align-items: center; text-align: left">
+        <span style="width: 30px; height: 30px; flex: none; display: grid; place-items: center; background: #1a1c2c; border: 1px solid #566c86">
+          <sc-if value="{{n.isTower}}" hint-placeholder-val="{{ true }}">
+            <svg width="18" height="18" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="1" height="2" fill="#b13e53"/><rect x="3" y="0" width="1" height="2" fill="#b13e53"/><rect x="5" y="0" width="1" height="2" fill="#b13e53"/><rect x="7" y="0" width="1" height="2" fill="#b13e53"/><rect x="1" y="2" width="7" height="7" fill="#7590ab"/><rect x="4" y="5" width="1" height="4" fill="#1a1c2c"/><rect x="2" y="3" width="1" height="1" fill="#ffcd75"/><rect x="6" y="3" width="1" height="1" fill="#ffcd75"/></svg>
+          </sc-if>
+          <sc-if value="{{n.isGate}}" hint-placeholder-val="{{ false }}">
+            <svg width="18" height="18" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="1" width="9" height="2" fill="#ffcd75"/><rect x="1" y="3" width="2" height="6" fill="#d9a066"/><rect x="6" y="3" width="2" height="6" fill="#d9a066"/><rect x="4" y="0" width="1" height="1" fill="#ffcd75"/></svg>
+          </sc-if>
+          <sc-if value="{{n.isShield}}" hint-placeholder-val="{{ false }}">
+            <svg width="18" height="18" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="7" height="5" fill="#b13e53"/><rect x="2" y="5" width="5" height="2" fill="#b13e53"/><rect x="3" y="7" width="3" height="1" fill="#b13e53"/><rect x="4" y="8" width="1" height="1" fill="#b13e53"/><rect x="4" y="1" width="1" height="3" fill="#f4f4f4"/><rect x="4" y="5" width="1" height="1" fill="#f4f4f4"/></svg>
+          </sc-if>
+        </span>
+        <span style="display: flex; flex-direction: column; gap: 1px; min-width: 0">
+          <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px; white-space: nowrap">{{n.title}}</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94b0c2; white-space: nowrap">{{n.file}} · {{n.meta}}</span>
+        </span>
+      </span>
+    </button>
+    <sc-if value="{{n.step}}" hint-placeholder-val="{{ false }}">
+      <span aria-hidden="true" style="position: absolute; left: {{n.bx}}px; top: {{n.by}}px; width: 22px; height: 22px; display: grid; place-items: center; background: #ef7d57; color: #1a1c2c; border: 2px solid #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; opacity: {{n.op}}">{{n.step}}</span>
+    </sc-if>
+  </sc-for>
+
+  <sc-if value="{{card.show}}" hint-placeholder-val="{{ false }}">
+    <div class="notch" style="position: absolute; left: {{card.x}}px; top: {{card.y}}px; width: 236px; padding: 2px; background: #ffcd75; filter: drop-shadow(4px 5px 0 #1a1c2c); pointer-events: none">
+      <div class="notch" style="padding: 10px 12px; background: #29366f; display: flex; flex-direction: column; gap: 6px">
+        <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px">{{card.title}}</div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94b0c2">{{card.file}}</div>
+        <p style="margin: 0; font-size: 13px; line-height: 1.45; color: #c9d6e0">{{card.text}}</p>
+        <div style="font-size: 12px; color: #ffcd75; font-weight: 600">{{card.links}} · Open code</div>
+      </div>
+    </div>
+  </sc-if>
+
+  <div class="notch" style="position: absolute; left: 748px; top: 596px; width: 158px; padding: 2px; background: #566c86">
+    <div class="notch" style="padding: 10px 12px; background: #29366f; display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: #c9d6e0">
+      <span style="display: flex; align-items: center; gap: 6px"><span style="width: 20px; height: 4px; background: #ef7d57"></span>the thread</span>
+      <span style="display: flex; align-items: center; gap: 6px"><span style="width: 20px; height: 2px; background: #566c86"></span>main links</span>
+      <span>Hover a card for all its links</span>
+    </div>
+  </div>
+  </div>
+
+  <sc-if value="{{closed}}" hint-placeholder-val="{{ false }}">
+  <nav aria-label="Side panel" style="position: absolute; top: 56px; right: 0; bottom: 0; width: 48px; box-sizing: border-box; padding: 6px 2px; background: #29366f; border-left: 2px solid #566c86; display: flex; flex-direction: column; align-items: center; gap: 6px">
+    <button onClick="{{toggle}}" aria-label="Open the side panel" title="Open the side panel ( ] )" style="width: 44px; height: 44px; display: grid; place-items: center; background: #1a1c2c; color: #f4f4f4; border: 2px solid #566c86; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button onClick="{{toggle}}" aria-label="Ask a question" style="width: 44px; height: 44px; display: grid; place-items: center; background: transparent; color: #c9d6e0; border: 0; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+    <button onClick="{{toggle}}" aria-label="The thread: step 4 of 5" style="position: relative; width: 44px; height: 44px; display: grid; place-items: center; background: transparent; color: #ef7d57; border: 0; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="5" cy="18" r="2"/><path d="M10 6h10M10 12h10M10 18h10"/></svg><span style="position: absolute; right: -2px; bottom: 2px; padding: 0 3px; background: #ef7d57; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 15px">4/5</span></button>
+    <button onClick="{{toggle}}" aria-label="Open code" style="width: 44px; height: 44px; display: grid; place-items: center; background: transparent; color: #c9d6e0; border: 0; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></button>
+  </nav>
+  </sc-if>
+  <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+  <aside style="position: absolute; top: 56px; right: 0; bottom: 0; width: 360px; box-sizing: border-box; padding: 16px; background: #29366f; border-left: 2px solid #566c86; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; color: #94b0c2; letter-spacing: 1.2px; text-transform: uppercase">Ask</div>
+    <button onClick="{{toggle}}" aria-label="Collapse the side panel" title="Collapse ( ] )" style="width: 44px; height: 36px; display: grid; place-items: center; background: #1a1c2c; color: #f4f4f4; border: 2px solid #566c86; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <div style="font-size: 15px; font-weight: 600; line-height: 1.4">How does a signed token get loaded back?</div>
+    <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px">
+      <sc-for list="{{steps}}" as="s" hint-placeholder-count="5">
+        <li class="notch" style="display: flex; gap: 10px; align-items: center; padding: 6px 8px; background: {{s.bg}}; box-shadow: inset 0 0 0 2px {{s.border}}">
+          <span style="width: 22px; height: 22px; flex: none; display: grid; place-items: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; background: #ef7d57; color: #1a1c2c; border: 2px solid #1a1c2c">{{s.n}}</span>
+          <span style="display: flex; flex-direction: column; min-width: 0">
+            <span style="font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{s.fn}}</span>
+            <span style="font-size: 12px; color: #94b0c2">{{s.file}}</span>
+          </span>
+        </li>
+      </sc-for>
+    </ol>
+    <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #c9d6e0">Cards are named from their summaries; files and links come from parsing. Big repos start with folders as single cards that open on click.</p>
+  </aside>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { hover: null, closed: false }; }
+  renderVals() {
+    const W = 206, H = 66;
+    const N = {
+      '__init__.py': [357, 140, 'Package API', 'gate', 'entry · 17 lines', 'The front door: re-exports the public classes and functions.'],
+      'url_safe.py': [357, 262, 'URL-safe serializers', 'tower', '3 classes', 'Serializers whose output is safe in URLs: compact JSON and URL-safe base64.'],
+      'timed.py': [357, 358, 'Expiring serializers', 'tower', '2 classes', 'Adds a timestamp to signatures, so values can expire.'],
+      'serializer.py': [357, 454, 'Serializer core', 'tower', '1 class', 'Dumps values to signed strings and loads them back, using a signer.'],
+      '_json.py': [660, 454, 'Compact JSON', 'tower', '1 class', 'A compact JSON helper used by the serializers.'],
+      'signer.py': [357, 588, 'Signing', 'tower', '4 classes', 'Signs values and checks signatures.'],
+      'encoding.py': [222, 692, 'Bytes and base64', 'tower', '5 functions', 'Small helpers: bytes conversion and base64 encoding.'],
+      'exc.py': [500, 692, 'Errors', 'shield', '6 classes', 'The errors, such as BadSignature and SignatureExpired.'],
+    };
+    const STEP = { 'url_safe.py': 1, 'timed.py': 2, 'serializer.py': 3, 'signer.py': 4, 'encoding.py': 5 };
+    // [from, to, segments [x, y, w, h], verb, verb position, arrowhead [x, y, direction], on the thread]
+    const L = [
+      ['app', '__init__.py', [[459, 122, 2, 18]], 'imports', [470, 122], [455, 132, 'down'], false],
+      ['__init__.py', 'url_safe.py', [[459, 206, 2, 56]], 'exports', [470, 222], [455, 254, 'down'], false],
+      ['url_safe.py', 'timed.py', [[459, 328, 2, 30]], 'extends', [470, 332], [455, 350, 'down'], true],
+      ['timed.py', 'serializer.py', [[459, 424, 2, 30]], 'extends', [470, 428], [455, 446, 'down'], true],
+      ['serializer.py', '_json.py', [[563, 487, 97, 2]], 'dumps with', [572, 460], [652, 483, 'right'], false],
+      ['serializer.py', 'signer.py', [[459, 520, 2, 68]], 'signs with', [470, 542], [455, 580, 'down'], true],
+      ['signer.py', 'encoding.py', [[459, 654, 2, 16], [325, 670, 136, 2], [325, 670, 2, 22]], 'calls want_bytes', [196, 646], [321, 684, 'down'], true],
+      ['signer.py', 'exc.py', [[459, 654, 2, 16], [459, 670, 146, 2], [603, 670, 2, 22]], 'raises', [612, 646], [599, 684, 'down'], false],
+    ];
+    const hover = this.state.hover;
+    const near = new Set(hover ? [hover] : []);
+    if (hover) L.forEach(([a, b]) => { if (a === hover) near.add(b); if (b === hover) near.add(a); });
+    const segs = [], tags = [], heads = [];
+    for (const [a, b, parts, verb, at, head, thread] of L) {
+      const lit = hover && (a === hover || b === hover);
+      const op = hover && !lit ? 0.3 : 1;
+      const color = thread ? '#ef7d57' : lit ? '#41a6f6' : '#566c86';
+      const t = thread || lit ? 4 : 2;
+      for (const [x, y, w, h] of parts) {
+        const v = h > w;
+        segs.push({ x: v ? x - (t - 2) / 2 : x, y: v ? y : y - (t - 2) / 2, w: v ? t : w, h: v ? h : t, color, op,
+                    cls: lit || (!hover && thread) ? (v ? 'flowv' : 'flowh') : '' });
+      }
+      const [hx, hy, dir] = head;
+      heads.push({ x: hx, y: hy, op, bw: dir === 'down' ? '8px 5px 0 5px' : '5px 0 5px 8px',
+                   bc: dir === 'down' ? `${color} transparent transparent transparent` : `transparent transparent transparent ${color}` });
+      tags.push({ x: at[0], y: at[1], text: verb, color: thread ? '#f2a65a' : '#94b0c2', op });
+    }
+    const nodes = Object.entries(N).map(([file, [x, y, title, kind, meta]]) => {
+      const step = STEP[file] ?? null;
+      const on = !hover || near.has(file);
+      return { file, title, meta, x, y, step, bx: x + W - 14, by: y - 10, label: `${title}, ${file}, ${meta}`,
+               isTower: kind === 'tower', isGate: kind === 'gate', isShield: kind === 'shield',
+               border: file === hover ? '#ffcd75' : step ? '#ef7d57' : '#566c86',
+               bg: file === hover ? '#3b5dc9' : '#29366f', op: on ? 1 : 0.4, cls: file === hover ? 'lift' : '',
+               enter: () => this.setState({ hover: file }), leave: () => this.setState({ hover: null }) };
+    });
+    let card = { show: false, x: 0, y: 0, title: '', file: '', text: '', links: '' };
+    if (hover) {
+      const [x, y, title, , , text] = N[hover];
+      const outs = L.filter(([a]) => a === hover).length, ins = L.filter(([, b]) => b === hover).length;
+      card = { show: true, title, file: hover, text, links: `uses ${outs} · used by ${ins}`, x: 654, y: 70 };
+    }
+    const sop = hover ? 0.6 : 1;
+    const sections = [
+      { label: 'Serialize', x: 330, y: 238, w: 560, h: 312, lx: 344, ly: 226, bg: 'rgba(59,93,201,.10)', border: 'rgba(65,166,246,.45)', ink: '#41a6f6', op: sop },
+      { label: 'Sign and encode', x: 190, y: 566, w: 548, h: 214, lx: 204, ly: 554, bg: 'rgba(37,113,121,.14)', border: 'rgba(115,239,247,.4)', ink: '#73eff7', op: sop },
+    ];
+    const steps = [['URLSafeSerializerMixin.load_payload()', 'url_safe.py'], ['TimedSerializer.loads()', 'timed.py'], ['Serializer.loads()', 'serializer.py'],
+                   ['Signer.unsign()', 'signer.py'], ['want_bytes()', 'encoding.py']].map(([fn, file], i) => {
+      const cur = hover ? file === hover : i === 3;
+      return { n: i + 1, fn, file, bg: cur ? '#3b5dc9' : 'transparent', border: cur ? '#ef7d57' : '#333c57' };
+    });
+    const closed = this.state.closed;
+    return { segs, heads, tags, nodes, card, sections, steps, closed, open: !closed, dx: closed ? 156 : 0, bgx: closed ? -156 : 0,
+             toggle: () => this.setState({ closed: !this.state.closed, hover: null }) };
+  }
+}
+</script>
+</body>
+</html>

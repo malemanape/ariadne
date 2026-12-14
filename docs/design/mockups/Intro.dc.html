@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First visit: three short bubbles</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+a{color:#ffcd75}a:hover{color:#f4f4f4}
+.notch{clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<dc-import name="TopBar" active="thread" view="3d" hint-size="1280px,56px"></dc-import>
+<nav aria-label="Where you are" style="position: absolute; left: 0; top: 56px; width: 920px; height: 44px; box-sizing: border-box; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 10px; background: #1a1c2c; border-bottom: 2px solid #333c57; font-size: 14px">
+<a href="Explore.dc.html" style="color: #c9d6e0; text-decoration: none">Archipelago</a><span aria-hidden="true" style="color: #566c86">›</span><span aria-current="page" style="font-weight: 600; color: #f4f4f4">src/itsdangerous</span>
+</nav>
+<img src="/_blob/068e27413d9470b2cda3d4e4e67d11fd" alt="The src/itsdangerous island with Ariadne standing by the keeps" style="position: absolute; left: 0; top: 100px; width: 920px; height: 700px; object-fit: cover; image-rendering: pixelated">
+<div class="notch" style="position: absolute; left: 560px; top: 420px; width: 330px; padding: 2px; background: #f4f4f4">
+<div class="notch" style="padding: 14px 16px; background: #f4f4f4; color: #1a1c2c; display: flex; flex-direction: column; gap: 10px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #b13e53">1 of 3 · The city</div>
+<p style="margin: 0; font-size: 15px; line-height: 1.5">This is the repo as a city. Each island is a folder, each building a file, and the floors inside are its classes.</p>
+<div style="display: flex; align-items: center; gap: 8px"><span style="width: 10px; height: 10px; background: #ef7d57"></span><span style="width: 10px; height: 10px; background: #c9d6e0"></span><span style="width: 10px; height: 10px; background: #c9d6e0"></span>
+<a href="Explore.dc.html" style="margin-left: auto; min-height: 40px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; color: #29366f; font-weight: 600; font-size: 14px">Skip</a>
+<a href="Explore.dc.html" style="min-height: 40px; box-sizing: border-box; display: flex; align-items: center; padding: 0 16px; background: #ef7d57; color: #1a1c2c; border: 2px solid #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 14px; text-decoration: none">Next</a></div>
+</div></div>
+<span aria-hidden="true" style="position: absolute; left: 600px; top: 404px; width: 0; height: 0; border-style: solid; border-width: 0 10px 16px 10px; border-color: transparent transparent #f4f4f4 transparent"></span>
+<aside style="position: absolute; top: 56px; right: 0; bottom: 0; width: 360px; box-sizing: border-box; padding: 16px; background: #29366f; border-left: 2px solid #566c86; display: flex; flex-direction: column; gap: 12px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; color: #94b0c2; letter-spacing: 1.2px; text-transform: uppercase">Getting started</div>
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; color: #c9d6e0">
+<li><b style="color: #f4f4f4">The city:</b> folders, files and classes.</li>
+<li><b style="color: #f4f4f4">Ask:</b> type a question about the code.</li>
+<li><b style="color: #f4f4f4">The thread:</b> follow the answer step by step.</li>
+</ol>
+<p style="margin: 0; font-size: 13px; color: #94b0c2">Shown once. Reopen it from the ? in the top bar.</p>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

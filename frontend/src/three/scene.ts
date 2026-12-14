@@ -8,7 +8,7 @@ import { fade, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { createLabels, type Label } from './labels'
 import { buildingOf, connections, GATE, gateAngles, layout, route, seedOf, squareKeeps, type Building, type Spot } from './layout'
-import { flows } from './marks'
+import type { Stop } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPixelRenderer } from './pixel'
@@ -93,6 +93,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const lod: THREE.Object3D[] = []
   const islandAt = new Map(islands.map((i) => [i.path, i]))
   const lands = new Map<string, ReturnType<typeof buildIsland>>()
+  const islandLabels = new Map<string, Label>()
   for (const isl of islands) {
     const land = buildIsland(isl.r, seedOf(isl.path))
     land.group.userData.island = isl.path
@@ -127,7 +128,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       for (const s of d.files) put(s, d.x + s.x, d.z + s.z)
       labels.add('district', `${d.name} (district)`, { at: new THREE.Vector3(d.x, 2.6, d.z), parent: land.group, show: () => !inside && here.island === isl.path })
     }
-    labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside })
+    islandLabels.set(isl.path, labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside }))
     lod.push(land.decor)
   }
 
@@ -346,6 +347,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     el.style.cursor = desk || floor !== undefined ? 'pointer' : ''
     if (desk) return opts.onHover(desk.userData.label as string, e.clientX, e.clientY)
     if (inside) return opts.onHover(floor !== undefined && inside.floor === null && inside.floors.length > 1 ? `Look at ${inside.floors[floor].name}` : null, e.clientX, e.clientY)
+    const onYarn = yarn.children.length > 0 && hits(e, yarn.children).length > 0
+    if (onYarn !== thick) {  // hover the thread: it thickens
+      thick = onYarn
+      drawThread()
+    }
     const { keep: p, gate, island } = pickAt(e)
     el.style.cursor = p || gate ? 'pointer' : ''
     if (gate) return opts.onHover(`${gate.name} · goes to ${handlerOf(gate)}`, e.clientX, e.clientY)
@@ -608,14 +614,100 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     else plaque.at.set(p.x, inside ? inside.base + inside.height : p.keep.height + 1.1, p.z)
   }
 
-  // ---- The thread: yarn between steps, and Ariadne walking to the newest one -----------------------
+  // ---- The thread: raised arcs between its steps' buildings, outlined so it reads on any ground or wall --------
+  // Knots are HTML pinned over the canvas (pinKnots), so they stay crisp, clickable and on top of the walls.
   const yarn = new THREE.Group()
   world.add(yarn)
-  const yarnMat = new THREE.MeshLambertMaterial({ color: C.thread, emissive: C.wine })
-  const toward = flows(map)
-  const beadMat = mat(C.cream, C.impact), BEADS = 3
+  const basic = (color: string, more: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, ...more })  // transparent: drawn after the focus veil
+  const inkMat = basic(C.bg, { side: THREE.BackSide }), walkMat = basic(C.thread), restMat = basic(C.wine)
+  const ghostMat = basic(C.thread, { opacity: 0.45, depthTest: false, depthWrite: false })  // where a building hides it, the way still shows
+  const beadMat = basic(C.impact), BEADS = 3
   let beads: { m: THREE.Mesh; curve: THREE.Curve<THREE.Vector3>; at: number; speed: number }[] = []
   const moveBeads = (t: number) => { for (const b of beads) b.m.position.copy(b.curve.getPointAt((((b.at + t * b.speed) % 1) + 1) % 1)) }
+  let knots: { stops: Stop[]; current: number } = { stops: [], current: -1 }
+  let knotAt: (THREE.Vector3 | null)[] = []
+  let pins: (HTMLElement | null)[] = []
+  let thick = false  // the pointer is on the thread
+  // On the side of the building that faces the camera, at the floor of the class that holds the step.
+  function knotSpot(s: NonNullable<Stop>, toward: THREE.Vector3) {
+    const p = placed.get(s.file)!, floors = HAS_FLOORS.has(p.kind) ? Math.min(MAX_FLOORS, Math.max(1, p.file.sections.length)) : 1
+    const y = s.floor === null ? p.keep.height * 0.6 : (p.keep.height * 0.85 * (s.floor + 0.5)) / floors
+    return new THREE.Vector3(p.x + toward.x * p.reach * 0.85, Math.max(0.5, y), p.z + toward.z * p.reach * 0.85)
+  }
+  function drawThread() {
+    for (const o of yarn.children) (o as THREE.Mesh).geometry.dispose()
+    yarn.clear()
+    beads = []
+    knotAt = knots.stops.map(() => null)
+    const toward = angle().setY(0).normalize(), side = new THREE.Vector3(-toward.z, 0, toward.x)
+    const pts: THREE.Vector3[] = [], at: number[] = []  // the arc's control points; the one each knot sits on
+    knots.stops.forEach((s, i) => {
+      if (!s || !placed.has(s.file)) return
+      const p = knotSpot(s, toward)
+      p.addScaledVector(side, knotAt.filter((k) => k && k.distanceTo(p) < 0.6).length * 0.8)  // steps on one floor sit side by side
+      if (!pts.length) pts.push(door(placed.get(s.file)!, 0.05))  // it rises from step 1's doorstep
+      const prev = pts[pts.length - 1], mid = prev.clone().lerp(p, 0.5)
+      mid.y = Math.max(prev.y, p.y) + 1.2 + prev.distanceTo(p) * 0.12  // a raised arc, higher for a longer way
+      pts.push(mid, p)
+      knotAt[i] = p
+      at[i] = pts.length - 1
+    })
+    if (pts.length < 3) return
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
+    const reached = at.slice(0, knots.current + 1).filter((v) => v !== undefined)
+    const n = Math.max(60, Math.round(curve.getLength() * 6)), all = curve.getPoints(n)
+    const cut = Math.round(((reached[reached.length - 1] ?? 0) / (pts.length - 1)) * n)
+    const unit = ((camera.top - camera.bottom) / (container.clientHeight || 1)) * (thick ? 1.4 : 1)  // world units per CSS pixel at zoom 1
+    const tube = (points: THREE.Vector3[], r: number, m: THREE.Material, order: number) => {
+      const c = new THREE.CatmullRomCurve3(points), t = new THREE.Mesh(new THREE.TubeGeometry(c, points.length * 2, r, 8), m)
+      t.renderOrder = order
+      yarn.add(t)
+      return c
+    }
+    // Walked: about 11 px, in `thread`. Not walked yet: thinner, in `wine`. Both with a dark outline.
+    if (cut < n) {
+      tube(all.slice(cut), unit * 5.5, inkMat, 60)
+      tube(all.slice(cut), unit * 3.5, restMat, 61)
+    }
+    if (cut > 0) {
+      tube(all.slice(0, cut + 1), unit * 7.5, inkMat, 60)
+      const walked = tube(all.slice(0, cut + 1), unit * 5.5, walkMat, 61)
+      for (let k = 0; k < BEADS && !opts.reduced; k++) {  // an `impact` glow flowing toward the current step
+        const m = new THREE.Mesh(new THREE.SphereGeometry(unit * 6, 8, 6), beadMat)
+        m.renderOrder = 62
+        yarn.add(m)
+        beads.push({ m, curve: walked, at: k / BEADS, speed: 2.2 / walked.getLength() })
+      }
+    }
+    tube(all, unit * 2, ghostMat, 63)
+    moveBeads(clock.getElapsedTime())
+  }
+  // One knot per step (null: not in the city) and the current one, 0-based; then the HTML knots to pin over them.
+  function setKnots(stops: Stop[], current: number) {
+    knots = { stops, current }
+    drawThread()
+  }
+  function placeKnots() {
+    const w = container.clientWidth, h = container.clientHeight, v = new THREE.Vector3()
+    pins.forEach((pin, i) => {
+      const at = knotAt[i]
+      if (!pin) return
+      if (at) world.localToWorld(v.copy(at)).project(camera)
+      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h
+      const on = !!at && !inside && x > 0 && x < w && y > 0 && y < h
+      pin.style.visibility = on ? 'visible' : 'hidden'
+      if (on) Object.assign(pin.style, { left: `${x}px`, top: `${y}px` })
+    })
+  }
+  // Focus: about 60% `bg` over the scene, the thread drawn above it.
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(2e4, 2e4), basic(C.bg, { opacity: 0.6, depthTest: false, depthWrite: false }))
+  veil.renderOrder = 50
+  veil.position.z = -1
+  veil.visible = false
+  camera.add(veil)
+  scene.add(camera)
+
+  // ---- Ariadne walking to the newest step --------------------------------------------------------
   let shown: string[] = []
   let arrived = -9
   let host: THREE.Group | null = null  // the keep she's walking to; it pulses when she gets there
@@ -634,23 +726,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   function setThread(ids: string[]) {
     const steps = ids.filter((id) => placed.has(id))
     const grew = steps.length === shown.length + 1 && shown.every((id, i) => steps[i] === id)
-    for (const o of yarn.children) (o as THREE.Mesh).geometry.dispose()
-    yarn.clear()
-    beads = []
     for (const br of bridges) br.deck.emissive.set('#000000')  // a walk cut short may have left one glowing
-    for (let i = 1; i < steps.length; i++) {
-      const pts = floorPath(placed.get(steps[i - 1])!, placed.get(steps[i])!, 0.1)
-      if (pts[0].distanceTo(pts[2]) <= 0.01) continue
-      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1)
-      yarn.add(new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 12, 0.09, 6), yarnMat))
-      const a = steps[i - 1], b = steps[i], back = toward.has(`${b}\n${a}`) && !toward.has(`${a}\n${b}`)
-      for (let k = 0; k < BEADS; k++) {
-        const m = mesh(new THREE.SphereGeometry(0.15, 8, 6), beadMat)
-        yarn.add(m)
-        beads.push({ m, curve, at: (k + 0.5) / BEADS, speed: ((back ? -1 : 1) * 1.6) / curve.getLength() })
-      }
-    }
-    moveBeads(0)
     const last = placed.get(steps[steps.length - 1] ?? '')
     if (grew && shown.length && !opts.reduced) {
       host = last!.keep.group
@@ -797,6 +873,36 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const [path, share] of heatOf) shine(path, share > 0.66 ? C.glow : share > 0.33 ? C.sky : C.blue, 0.4 + share * 0.6)
   }
 
+  // ---- Fog: folders you haven't opened yet sit under soft cream mist, their names say so ------------
+  const mistMat = new THREE.MeshLambertMaterial({ color: C.cream, emissive: C.dusk, transparent: true, opacity: 0.62, depthWrite: false })
+  const mists = new Map<string, THREE.Group>()
+  function setFog(unexplored: Set<string>) {
+    for (const isl of islands) {
+      const on = unexplored.has(isl.path)
+      let mist = mists.get(isl.path)
+      if (on && !mist) {
+        mist = new THREE.Group()
+        const R = rng(seedOf(isl.path))
+        for (let k = 0; k < 9; k++) {
+          const a = R() * Math.PI * 2, d = isl.r * (0.2 + R() * 0.8)
+          const m = new THREE.Mesh(new THREE.SphereGeometry(isl.r * (0.35 + R() * 0.3), 12, 8), mistMat)
+          m.position.set(Math.sin(a) * d, 0.6 + R() * 2.2, Math.cos(a) * d)
+          m.scale.y = 0.55
+          mist.add(m)
+        }
+        lands.get(isl.path)!.group.add(mist)
+        mists.set(isl.path, mist)
+      }
+      if (mist) mist.visible = on
+      labels.relabel(islandLabels.get(isl.path)!, on ? `${isl.name} · not explored` : isl.name)
+    }
+  }
+  // For the corner map: where the camera looks on the ground, and about how much of it shows.
+  function view() {
+    const w = (camera.right - camera.left) / camera.zoom, h = ((camera.top - camera.bottom) / camera.zoom) * 1.4  // the ground runs away from an angled camera
+    return { x: controls.target.x - world.position.x, z: controls.target.z - world.position.z, w, h }
+  }
+
   let pulsing: THREE.Group | null = null
   function pulse(id: string | null) {
     pulsing?.scale.set(1, 1, 1)
@@ -861,8 +967,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const decor of lod) decor.visible = !far || inside !== null
     guide.group.scale.setScalar(Math.min(3, Math.max(0.7, (GUIDE_PX * seen) / (container.clientHeight || 1) / GUIDE_H)))
     placePlaque()
+    yarn.visible = !inside
     px.render(scene, camera)
     labels.update(camera)
+    placeKnots()
   })
 
   return {
@@ -870,6 +978,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     flyTo,
     back,
     setThread,
+    setKnots,
+    pinKnots(els: (HTMLElement | null)[]) { pins = els },
+    setFocus(on: boolean) { veil.visible = on },
+    setFog,
+    view,
+    islands: islands.map(({ path, name, x, z, r }) => ({ path, name, x, z, r })),
     setMood,
     show,
     pulse,

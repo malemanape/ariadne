@@ -4,10 +4,16 @@ import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
 import { buildingOf, layout } from './three/layout'
-import { marks, routesOn } from './three/marks'
+import { Breadcrumb, CornerMap, ExploredCounter } from './Explore'
+import { useExplored } from './useExplored'
+import Knot from './Knot'
+import type { Section } from './three/builders'
+import { marks, routesOn, stops } from './three/marks'
 import { C, methodColor } from './three/palette'
-import { keyOf, roomOf } from './three/room'
+import { keyOf, MAX_FLOORS, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
+
+const floorName = (s: Section) => (s.class ? `class ${s.class.name}` : 'Functions')
 
 const ALL = '\n'  // the select's value for no island; a folder path can be "" (the root)
 const ARCHIPELAGO: Place = { island: null, file: null, floor: null }
@@ -17,13 +23,19 @@ type Hotspots = { files: Record<string, number> }
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true }: {
+export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map: given, jump, lit }: {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
   heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
+  onStep?: (step: number) => void  // a click on a knot
+  focus?: boolean  // dim everything but the thread
+  map?: RepoMap | null  // the parent's copy of /map; fetched here when not given
+  jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
+  lit?: string[]  // file paths to ring in `sky`: what an answer was based on
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const [map, setMap] = useState<RepoMap | null>(null)
+  const [fetched, setMap] = useState<RepoMap | null>(null)
+  const map = given ?? fetched
   const [error, setError] = useState('')
   const [city, setCity] = useState<City | null>(null)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
@@ -34,9 +46,10 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   const pick = useRef({ onSelect, stepIn })
   useEffect(() => { pick.current = { onSelect, stepIn } })
 
+  const has = !!given
   useEffect(() => {
-    api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
-  }, [repoId])
+    if (!has) api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
+  }, [repoId, has])
 
   useEffect(() => {
     if (!map || !box.current) return
@@ -58,11 +71,12 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   useEffect(() => {
     if (!city || !map) return
     const m = marks(map, { thread, step, impact, heat: heat?.files ?? null })
+    for (const f of map.files) if (lit?.includes(f.path) && !m.rings.has(f.id)) m.rings.set(f.id, C.sky)  // what an answer read
     city.setMood(m.mood)
     city.show(m)
     city.setThread(impact ? [] : m.walk)
     city.pulse(m.pulse)
-  }, [city, map, thread, step, impact, heat])
+  }, [city, map, thread, step, impact, heat, lit])
 
   // The plaque names the step on the keep it reached. While stepping through, the camera goes there too.
   useEffect(() => {
@@ -70,6 +84,17 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     const s = thread[(step ?? thread.length) - 1], file = s && map.files.find((f) => f.path === s.file_path)
     city.follow(file ? { file: file.id, node: s.node_id, small: `Step ${step ?? thread.length} of ${thread.length}`, name: stepName(s) } : null, C.thread, step !== undefined)
   }, [city, map, thread, step])
+
+  // The thread stands out: raised arcs between its steps, a knot per step (HTML, pinned by the city each frame).
+  const knotEls = useRef<(HTMLButtonElement | null)[]>([])
+  const current = (step ?? thread.length) - 1
+  const knotted = !impact && thread.length > 0
+  useEffect(() => {
+    if (!city || !map) return
+    city.setKnots(knotted ? stops(map, thread) : [], current)
+    city.pinKnots(knotEls.current)
+  }, [city, map, thread, current, knotted])
+  useEffect(() => { city?.setFocus(focus && knotted) }, [city, focus, knotted])
 
   useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
 
@@ -91,22 +116,47 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     if (!same.includes(m)) methods.set(methodColor(r.name), [...same, m])
   }
   const key: [string, string][] = inside ? keyOf(inside, room!) : [...methods].map(([color, names]) => [color, `Gate: ${names.join(' or ')} route`])
+
+  // Explore: what you've opened, or a thread passed through, clears its mist.
+  const [seen, see] = useExplored(repoId)
+  const fileOf = useMemo(() => {
+    const of = new Map<string, string>()
+    for (const f of map?.files ?? []) for (const id of [f.id, ...f.sections.flatMap((s) => [s.class?.id ?? f.id, ...s.functions.map((fn) => fn.id)])]) of.set(id, f.id)
+    return of
+  }, [map])
+  const islandOf = useMemo(() => new Map(islands.flatMap((i) => [...i.files, ...i.districts.flatMap((d) => d.files)].map((f) => [f.id, i.path]))), [islands])
+  useEffect(() => { if (place.island !== null) see(place.file ? [place.file] : [], [place.island]) }, [place, see])
+  useEffect(() => { const f = selectedId && fileOf.get(selectedId); if (f) see([f]) }, [selectedId, fileOf, see])
+  useEffect(() => { if (map) see(stops(map, thread).flatMap((s) => (s ? [s.file] : []))) }, [map, thread, see])
+  const exploredFolders = useMemo(() => new Set([...seen.folders, ...seen.files.flatMap((f) => islandOf.get(f) ?? [])]), [seen, islandOf])
+  const exploredFiles = map ? seen.files.filter((id) => islandOf.has(id)).length : 0
+  // Jump to: step inside its building (one without floors: fly to its island); a class or function opens its floor.
+  useEffect(() => {
+    if (!city || !map || !jump) return
+    const file = map.files.find((f) => f.id === fileOf.get(jump.id))
+    if (!file) return
+    if (!['keep', 'library', 'skill'].includes(buildingOf(file.path))) return city.flyTo(islandOf.get(file.id) ?? null)
+    city.enter(file.id)
+    const floor = file.sections.findIndex((s) => s.class?.id === jump.id || s.functions.some((fn) => fn.id === jump.id))
+    if (jump.id !== file.id && floor >= 0) city.focus(Math.min(floor, MAX_FLOORS - 1))
+  }, [city, map, jump, fileOf, islandOf])
+  useEffect(() => { city?.setFog(new Set(islands.map((i) => i.path).filter((p) => !exploredFolders.has(p)))) }, [city, islands, exploredFolders])
   return (
     <div className="flex h-full w-full flex-col bg-bg">
       {city && (
         <div className="relative z-20 flex flex-wrap items-center gap-2 border-b-2 border-slate bg-bg px-3 py-2 text-sm">
+          <Breadcrumb parts={[
+            { name: 'Archipelago', go: () => city.flyTo(null) },
+            ...(island ? [{ name: island.name, go: () => city.flyTo(island.path) }] : []),
+            ...(inside ? [{ name: fileName(inside.path), go: () => city.focus(null) }] : []),
+            ...(inside && place.floor !== null && inside.sections[place.floor] ? [{ name: floorName(inside.sections[place.floor]) }] : []),
+          ]} />
           {inside ? (
-            <>
-              <button className="btn min-h-11" onClick={() => city.flyTo(place.island)}>Back to {island?.name ?? 'the island'}</button>
-              <p className="font-display font-semibold" title={inside.path}>Inside {fileName(inside.path)}</p>
-              {place.floor !== null && inside.sections.length > 1 && <button className="btn min-h-11" onClick={() => city.focus(null)}>Show all floors</button>}
-              {room!.strings.length > 0 && (
-                <button className="btn min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={allCalls} onClick={() => setAllCalls(!allCalls)}>Show all calls</button>
-              )}
-            </>
+            room!.strings.length > 0 && (
+              <button className="btn min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={allCalls} onClick={() => setAllCalls(!allCalls)}>Show all calls</button>
+            )
           ) : (
             <>
-              {island && <button className="btn min-h-11" onClick={() => city.back()}>Back to the archipelago</button>}
               <label className="flex items-center gap-2">
                 <span className="label text-light">Fly to an island</span>
                 <select className="field min-h-11 max-w-60" value={place.island ?? ALL} onChange={(e) => city.flyTo(e.target.value === ALL ? null : e.target.value)}>
@@ -135,7 +185,21 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
       )}
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
-        {!map && <p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
+        {city && map && !inside && (
+          <>
+            <ExploredCounter folders={islands.filter((i) => exploredFolders.has(i.path)).length} totalFolders={islands.length} files={exploredFiles} totalFiles={map.files.length} />
+            <CornerMap city={city} explored={exploredFolders} />
+          </>
+        )}
+        {city && knotted && (
+          <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+            {thread.map((s, i) => (
+              <Knot key={i} ref={(el) => { knotEls.current[i] = el }} n={i + 1} step={s} state={i < current ? 'done' : i === current ? 'current' : 'next'}
+                onGo={() => onStep?.(i + 1)} style={{ visibility: 'hidden' }} />
+            ))}
+          </div>
+        )}
+        {!map &&<p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
       </div>
       {tip && (
         <div className="pointer-events-none fixed z-30 border-2 border-ink bg-bg px-2 py-0.5 font-display text-sm font-semibold text-ink"

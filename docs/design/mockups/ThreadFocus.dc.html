@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The thread: standing out, interactive</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+.flow{stroke-dasharray:18 46;animation:flow 1.6s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-64}}
+.pulse{animation:pulse 1.4s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,205,117,.8)}100%{box-shadow:0 0 0 14px rgba(255,205,117,0)}}
+.knot{transition:transform .12s ease-out}
+.knot:hover,.knot:focus-visible{transform:translate(-50%,-50%) scale(1.18)!important;outline:none}
+.knot:focus-visible{box-shadow:0 0 0 3px #41a6f6}
+.dim{transition:opacity .2s ease-out}
+@media (prefers-reduced-motion: reduce){.flow,.pulse{animation:none}.knot,.dim{transition:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+  <img src="/_blob/2f9fa49b07f0e829e839305f13638ab2" alt="The src/itsdangerous island. A thick red thread with a dark outline arcs from Ariadne's yarn ball between the keeps: serializer.py, timed.py, up to the top floor of signer.py where a yellow knot with a ring marks the current step, then on to encoding.py" style="position: absolute; inset: 0; width: 1280px; height: 800px; image-rendering: pixelated">
+  <div class="dim" aria-hidden="true" style="position: absolute; inset: 0; background: #1a1c2c; opacity: {{dimOp}}; pointer-events: none"></div>
+
+  <svg width="1280" height="800" viewBox="0 0 1280 800" style="position: absolute; inset: 0" aria-hidden="true">
+    <polyline points="{{restPts}}" fill="none" stroke="#1a1c2c" stroke-width="{{restInk}}" stroke-linecap="round" stroke-linejoin="round" opacity="{{lineOp}}"/>
+    <polyline points="{{restPts}}" fill="none" stroke="#f4f4f4" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round" opacity="{{restOp}}"/>
+    <polyline points="{{walkPts}}" fill="none" stroke="#1a1c2c" stroke-width="{{walkInk}}" stroke-linecap="round" stroke-linejoin="round" opacity="{{lineOp}}"/>
+    <polyline points="{{walkPts}}" fill="none" stroke="#ef7d57" stroke-width="{{walkW}}" stroke-linecap="round" stroke-linejoin="round" opacity="{{lineOp}}"/>
+    <polyline class="flow" points="{{walkPts}}" fill="none" stroke="#ffcd75" stroke-width="{{flowW}}" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="{{allPts}}" fill="none" stroke="transparent" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" style="pointer-events: stroke; cursor: pointer" onMouseEnter="{{lineEnter}}" onMouseLeave="{{lineLeave}}"/>
+  </svg>
+
+  <sc-for list="{{knots}}" as="k" hint-placeholder-count="5">
+    <button class="knot {{k.cls}}" onClick="{{k.pick}}" onMouseEnter="{{k.enter}}" onMouseLeave="{{k.leave}}" onFocus="{{k.enter}}" onBlur="{{k.leave}}" aria-label="{{k.aria}}" aria-current="{{k.cur}}" style="position: absolute; left: {{k.x}}px; top: {{k.y}}px; transform: translate(-50%, -50%); width: {{k.s}}px; height: {{k.s}}px; border-radius: 50%; box-sizing: border-box; padding: 0; display: grid; place-items: center; background: {{k.bg}}; color: #1a1c2c; border: 3px solid #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: {{k.fs}}px; cursor: pointer">{{k.n}}</button>
+  </sc-for>
+
+  <sc-if value="{{tip}}" hint-placeholder-val="{{ false }}">
+    <div role="tooltip" style="position: absolute; left: {{tip.x}}px; top: {{tip.y}}px; width: 260px; padding: 10px 12px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 4px 4px 0 #1a1c2c; pointer-events: none">
+      <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #b13e53">{{tip.head}}</div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 14px; margin: 3px 0">{{tip.fn}}</div>
+      <div style="font-size: 13px; line-height: 1.45; color: #333c57">{{tip.text}}</div>
+    </div>
+  </sc-if>
+
+  <div style="position: absolute; left: 0; top: 0; width: 1280px"><dc-import name="TopBar" active="thread" view="3d" hint-size="1280px,56px"></dc-import></div>
+
+  <div class="notch" style="position: absolute; left: 24px; top: 80px; padding: 10px 14px; background: #29366f; border: 2px solid #566c86; display: flex; flex-direction: column; gap: 2px; max-width: 360px">
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #ffcd75">Step {{curN}} of 5 · {{curFile}}</span>
+    <span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 18px">{{curFn}}</span>
+    <span style="font-size: 13px; line-height: 1.45; color: #c9d6e0">{{curText}}</span>
+  </div>
+
+  <div style="position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px; background: #29366f; border: 2px solid #566c86">
+    <button onClick="{{prev}}" aria-label="Previous step" style="width: 44px; height: 44px; background: #1a1c2c; color: #f4f4f4; border: 2px solid #566c86; font-size: 18px; cursor: pointer">‹</button>
+    <ol aria-label="Steps" style="margin: 0; padding: 0 6px; list-style: none; display: flex; align-items: center; gap: 0">
+      <sc-for list="{{knots}}" as="k" hint-placeholder-count="5">
+        <li style="display: flex; align-items: center"><span style="width: {{k.segW}}px; height: 4px; background: {{k.segBg}}"></span><button onClick="{{k.pick}}" aria-label="{{k.aria}}" style="width: 26px; height: 26px; border-radius: 50%; padding: 0; background: {{k.bg}}; border: 3px solid #1a1c2c; color: #1a1c2c; font: 700 12px 'Space Grotesk', sans-serif; cursor: pointer">{{k.n}}</button></li>
+      </sc-for>
+    </ol>
+    <button onClick="{{next}}" aria-label="Next step" style="width: 44px; height: 44px; background: #ef7d57; color: #1a1c2c; border: 2px solid #1a1c2c; font-size: 18px; cursor: pointer">›</button>
+    <span aria-hidden="true" style="width: 2px; height: 32px; background: #566c86; margin: 0 4px"></span>
+    <button onClick="{{toggleFocus}}" aria-pressed="{{focus}}" title="Focus the thread (F)" style="min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 8px; background: {{focusBg}}; color: {{focusInk}}; border: 2px solid #1a1c2c; font: 700 14px 'Space Grotesk', sans-serif; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Focus</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+const PTS = [[638, 466], [646, 456], [653, 446], [660, 435], [667, 424], [674, 414], [682, 404], [689, 396], [696, 389], [703, 385], [711, 383], [721, 383], [731, 384], [741, 387], [750, 391], [758, 395], [765, 398], [768, 400], [768, 401], [764, 400], [754, 398], [741, 394], [725, 389], [706, 385], [687, 381], [668, 379], [650, 379], [634, 381], [618, 388], [601, 400], [583, 414], [566, 430], [549, 446], [533, 460], [519, 472], [508, 478], [500, 478], [495, 468], [494, 448], [496, 421], [501, 390], [507, 358], [515, 326], [523, 299], [530, 277], [537, 265], [541, 263], [545, 264], [549, 267], [554, 271], [559, 276], [563, 281], [567, 284], [571, 286], [574, 286], [575, 283], [577, 278], [578, 272], [579, 266], [579, 259], [580, 254], [580, 249], [581, 246], [581, 245], [583, 248], [585, 256], [587, 268], [589, 282], [591, 297], [592, 311], [593, 323], [592, 332], [589, 337], [585, 335], [579, 330], [571, 321], [563, 311], [554, 299], [545, 288], [536, 279], [527, 273], [520, 270], [511, 273], [502, 281], [495, 293], [487, 308], [480, 325], [473, 343], [465, 361], [458, 378], [450, 393]];
+const KI = [18, 36, 54, 72, 90];
+const STEPS = [
+  ['serializer.py', 'Serializer.loads()', 'Takes the token and hands it to a signer to check.'],
+  ['timed.py', 'TimedSerializer.loads()', 'Same as loads(), but also checks the token has not expired.'],
+  ['signer.py', 'Signer.unsign()', 'Splits the signature off the value and asks for it to be verified.'],
+  ['signer.py', 'Signer.verify_signature()', 'Recomputes the signature with the secret key and compares.'],
+  ['encoding.py', 'want_bytes()', 'Turns a str into bytes so the comparison works on both.'],
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { cur: 2, hover: null, line: false, focus: false }; }
+  componentDidMount() {
+    this.onKey = (e) => {
+      if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+      if (e.key === 'f' || e.key === 'F') this.setState({ focus: !this.state.focus });
+      if (e.key === 'ArrowRight') this.setState({ cur: Math.min(4, this.state.cur + 1) });
+      if (e.key === 'ArrowLeft') this.setState({ cur: Math.max(0, this.state.cur - 1) });
+    };
+    globalThis.addEventListener && addEventListener('keydown', this.onKey);
+  }
+  componentWillUnmount() { globalThis.removeEventListener && removeEventListener('keydown', this.onKey); }
+  renderVals() {
+    const { cur, hover, line, focus } = this.state;
+    const pts = (a) => a.map((p) => p.join(',')).join(' ');
+    const cut = KI[cur];
+    const lit = line || focus;
+    const knots = STEPS.map(([file, fn], i) => {
+      const [x, y] = PTS[KI[i]], isCur = i === cur, done = i < cur;
+      return {
+        n: i + 1, x, y, s: isCur ? 40 : 28, fs: isCur ? 17 : 13,
+        bg: isCur ? '#ffcd75' : done ? '#ef7d57' : '#f4f4f4',
+        cls: isCur ? 'pulse' : '', cur: isCur ? 'step' : 'false',
+        aria: `Step ${i + 1}: ${fn} in ${file}${isCur ? ' (current)' : ''}`,
+        segW: i === 0 ? 0 : 22, segBg: i <= cur ? '#ef7d57' : '#566c86',
+        pick: () => this.setState({ cur: i }),
+        enter: () => this.setState({ hover: i }), leave: () => this.setState({ hover: null }),
+      };
+    });
+    let tip = false;
+    if (hover !== null) {
+      const [x, y] = PTS[KI[hover]], [file, fn, text] = STEPS[hover];
+      tip = { x: x > 900 ? x - 290 : x + 30, y: y - 40, head: `Step ${hover + 1} · ${file}`, fn, text: text + (hover === cur ? '' : ' Click to go here.') };
+    }
+    const [file, fn, text] = STEPS[cur];
+    return {
+      knots, tip, focus: focus ? 'true' : 'false',
+      allPts: pts(PTS), walkPts: pts(PTS.slice(0, cut + 1)), restPts: pts(PTS.slice(cut)),
+      dimOp: focus ? 0.6 : 0,
+      lineOp: focus ? 1 : line ? 0.95 : 0,
+      restOp: focus ? 0.8 : line ? 0.6 : 0,
+      walkW: lit ? 7 : 5, walkInk: lit ? 15 : 12, restInk: 9, flowW: lit ? 4 : 3,
+      curN: cur + 1, curFile: file, curFn: fn, curText: text,
+      focusBg: focus ? '#ffcd75' : '#1a1c2c', focusInk: focus ? '#1a1c2c' : '#f4f4f4',
+      lineEnter: () => this.setState({ line: true }), lineLeave: () => this.setState({ line: false }),
+      prev: () => this.setState({ cur: Math.max(0, cur - 1) }), next: () => this.setState({ cur: Math.min(4, cur + 1) }),
+      toggleFocus: () => this.setState({ focus: !focus }),
+    };
+  }
+}
+</script>
+</body>
+</html>

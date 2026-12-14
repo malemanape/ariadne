@@ -13,11 +13,14 @@ describe('Start', () => {
 })
 
 describe('Indexing', () => {
-  it('marks steps done, now and waiting, with the file count', () => {
+  it('marks steps done, now and waiting in plain words with real counts, and shows a tip', () => {
     render(<Indexing repo="https://github.com/o/r" progress={{ stage: 'embedding', done: 20, total: 80, files: 12 }} />)
-    const steps = screen.getAllByRole('listitem').map((li) => li.textContent?.split(' ·')[0])
-    expect(steps).toEqual(['DoneFetch', 'DoneParse', 'NowEmbed', 'WaitingLink'])
-    expect(screen.getByText('12 files · 20 of 80 pieces indexed')).toBeTruthy()
+    const steps = screen.getAllByRole('listitem').map((li) => li.textContent)
+    expect(steps).toEqual([
+      'Done: Fetch12 files from GitHub', 'Done: Parse12 files parsed', 'Now: Embed20 of 80 pieces indexed',
+      'Waiting: LinkImports, calls and inheritance', 'Waiting: ReadyYour city opens here',
+    ])
+    expect(screen.getByText(/Taller keeps are bigger files/)).toBeTruthy()
   })
 })
 

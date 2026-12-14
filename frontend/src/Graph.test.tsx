@@ -20,13 +20,22 @@ describe('Graph 2D / 3D', () => {
     const props = { repoId: 'r', level: 'file' as const, onLevel: () => {}, selectedId: null, onSelect: () => {}, thread: THREAD, step: 1 }
     const { rerender } = render(<Graph {...props} />)
     await screen.findByText('a.py')
-    const badges = () => [...document.querySelectorAll('.react-flow__node span.rounded-full')].map((b) => b.textContent)
-    expect(badges()).toEqual(['1'])
+    const current = async () => (await screen.findByRole('button', { current: 'step' })).textContent
+    expect(await current()).toBe('1')
     rerender(<Graph {...props} as="3D" />)
     expect(screen.getByText('3D at step 1')).toBeTruthy()
     rerender(<Graph {...props} />)
     await screen.findByText('a.py')
-    expect(badges()).toEqual(['1'])
+    expect(await current()).toBe('1')
+  })
+
+  it('draws a knot per step, walked and not yet walked, and a click on one goes to that step', async () => {
+    const onStep = vi.fn()
+    render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={THREAD} step={1} onStep={onStep} />)
+    const knots = await screen.findAllByRole('button', { name: /^Step \d/ })
+    expect(knots.map((k) => k.getAttribute('aria-label'))).toEqual(['Step 1: a.py (current)', 'Step 2: b.py'])
+    knots[1].click()
+    expect(onStep).toHaveBeenCalledWith(2)
   })
 })
 
@@ -37,5 +46,12 @@ describe('Graph 2D cards', () => {
     expect(await screen.findByText('a.py')).toBeTruthy()
     expect(screen.queryByText('pkg/deep/a.py')).toBeNull()
     expect(screen.getByText('pkg/deep')).toBeTruthy()  // its folder's group
+  })
+
+  it('names a card in plain words from its summary, with the file name under it', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ nodes: [{ ...NODES[0], summary: 'Signs values and checks signatures. Uses HMAC.' }], edges: [] }) } as Response)
+    render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={[]} />)
+    expect(await screen.findByText('Signs values and checks signatures')).toBeTruthy()
+    expect(screen.getByText('a.py')).toBeTruthy()
   })
 })

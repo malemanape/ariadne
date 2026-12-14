@@ -4,6 +4,11 @@ import Answer from './Answer'
 import BlastRadius from './BlastRadius'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
 import HotspotList from './HotspotList'
+import JumpTo, { type Hit } from './JumpTo'
+import NextSteps from './NextSteps'
+import Intro from './Intro'
+import StartHere from './StartHere'
+import type { RepoMap } from './three/scene'
 import NodePanel from './NodePanel'
 import StepList from './StepList'
 import { fileName } from './steps'
@@ -13,7 +18,7 @@ import { Indexing, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = ThreadStep & { start_line: number; end_line?: number }
-type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; error?: string }
+type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; error?: string }
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
 const MODES: [Mode, string, string][] = [
@@ -22,6 +27,15 @@ const MODES: [Mode, string, string][] = [
   ['blast', 'Blast radius', 'bg-impact'],
 ]
 const NO_STEPS: Source[] = []
+
+// The 3 files most other files import (from the parsed import edges): a good place to start a blast radius.
+function mostImported(map: RepoMap | null) {
+  const by = new Map<string, Set<string>>()
+  for (const e of map?.imports ?? []) by.set(e.target_id, (by.get(e.target_id) ?? new Set()).add(e.source_id))
+  const count = (id: string) => by.get(id)?.size ?? 0
+  return (map?.files ?? []).filter((f) => count(f.id)).sort((a, b) => count(b.id) - count(a.id) || a.path.localeCompare(b.path)).slice(0, 3)
+    .map((f) => ({ id: f.id, path: f.path, note: `Imported by ${count(f.id)} ${count(f.id) === 1 ? 'file' : 'files'}` }))
+}
 
 export default function App() {
   const [url, setUrl] = useState('')
@@ -55,11 +69,57 @@ export default function App() {
   const [tourError, setTourError] = useState('')
   const graphThread = tour ? tour.stops : thread
   const graphStep = tour ? tour.step : step
+  const [focus, setFocus] = useState(false)  // dim everything but the thread (F)
+  // The side column folds to a 48 px rail; it remembers your choice and opens by itself when there is something new.
+  const [panel, setPanel] = useState(() => localStorage.getItem('ariadne.panel') !== 'closed')
+  const togglePanel = useCallback((open: boolean) => {
+    setPanel(open)
+    localStorage.setItem('ariadne.panel', open ? 'open' : 'closed')
+  }, [])
+  useEffect(() => { if (selected || turns.length) setPanel(true) }, [selected, turns.length])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ']' || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      togglePanel(!panel)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [panel, togglePanel])
 
   const [progress, setProgress] = useState<Progress | null>(null)
 
   const busy = repo?.status === 'pending' || repo?.status === 'indexing'
   const repoId = repo?.id
+  const isReady = repo?.status === 'ready'
+
+  // The repo's files, classes and functions, once per repo: the city, Jump to and the empty states share it.
+  const [map, setMap] = useState<{ repo: string; map: RepoMap } | null>(null)
+  useEffect(() => {
+    if (!repoId || !isReady) return
+    api<RepoMap>(`/repos/${repoId}/map`).then((m) => setMap({ repo: repoId, map: m }), () => {})
+  }, [repoId, isReady])
+  const repoMap = map && map.repo === repoId ? map.map : null
+  // Jump to: Ctrl K / Cmd K or the Search button.
+  const [jumping, setJumping] = useState(false)
+  const [jump, setJump] = useState<{ id: string; n: number } | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && isReady) {
+        e.preventDefault()
+        setJumping(true)
+      }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [isReady])
+  const goJump = (hit: Pick<Hit, 'id'>) => {
+    setJumping(false)
+    setSelected(hit.id)
+    setJump((j) => ({ id: hit.id, n: (j?.n ?? 0) + 1 }))
+  }
+  const [lit, setLit] = useState<number | null>(null)  // the answer whose files are lit ("Based on N pieces of code")
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+  const [intro, setIntro] = useState(() => localStorage.getItem('ariadne.intro') !== 'seen')  // first visit only
 
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
@@ -92,6 +152,7 @@ export default function App() {
     setTour(null)
     setTourError('')
     setProgress(null)
+    setLit(null)
     try {
       setRepo(await api<Repo>('/repos', { url: target }))
     } catch (err) {
@@ -221,6 +282,11 @@ export default function App() {
                 <Answer text={t.answer} steps={path.length} onStep={(s) => goTo(i, s)} />
               </details>
             )}
+            {t.answer && (
+              <NextSteps read={t.read} steps={path} current={((shown === i ? step : undefined) ?? path.length) - 1} map={repoMap}
+                lit={lit === i} onLight={() => setLit(lit === i ? null : i)} onBlast={startBlast} onOpen={setSelected}
+                onInside={(p) => { const f = repoMap?.files.find((x) => x.path === p); if (f) goJump(f); else openFile(p) }} />
+            )}
             {path.length === 0 && t.sources && t.sources.length > 0 && (
               <div className="text-sm">
                 <p className="label text-light">Read for this answer</p>
@@ -255,7 +321,13 @@ export default function App() {
           </div>
         )}
         {ready && (
-          <div role="group" aria-label="View" className="flex border-2 border-stone md:ml-auto">
+          <button className="btn flex min-h-11 items-center gap-2 normal-case md:ml-auto" onClick={() => setJumping(true)} aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
+            <span aria-hidden>⌕</span> Search files and functions
+            <kbd className="border border-stone px-1 font-mono text-[11px] text-light">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
+          </button>
+        )}
+        {ready && (
+          <div role="group" aria-label="View" className="flex border-2 border-stone">
             {(['2D', '3D', 'List'] as const).map((name) => (
               <button key={name} aria-pressed={view === name} onClick={() => setView(name)}
                 className={`label min-h-11 px-3 ${view === name ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}>
@@ -264,9 +336,11 @@ export default function App() {
             ))}
           </div>
         )}
+        {ready && <button className="btn min-h-11 min-w-11" aria-label="How Ariadne works" title="How Ariadne works" aria-pressed={intro} onClick={() => setIntro(!intro)}>?</button>}
         {(repo || repoError) && <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={reset}>New repo</button>}
       </header>
 
+      {jumping && ready && <JumpTo map={repoMap} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
       {(repoError || repo?.status === 'failed') && (
         <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
@@ -275,16 +349,41 @@ export default function App() {
 
       {ready && (
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <section aria-label="Code graph" className="flex h-[70dvh] min-w-0 flex-col md:h-auto md:flex-1">
+          <section aria-label="Code graph" className="relative flex h-[70dvh] min-w-0 flex-col md:h-auto md:flex-1">
+            {intro && <Intro onClose={() => setIntro(false)} />}
             <div className="min-h-0 flex-1">
               <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
                 selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                 thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
-                impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null} />
+                impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
+                map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
+                focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
             </div>
-            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} />}
+            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} />}
           </section>
-          <aside aria-label={selected ? 'Code' : 'Ask and answers'} className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2">
+          {!panel && (
+            <nav aria-label="Side panel" className="flex shrink-0 items-center gap-1.5 border-stone bg-navy p-0.5 max-md:border-t-2 md:w-12 md:flex-col md:border-l-2 md:py-1.5">
+              <button className="btn grid size-11 place-items-center bg-bg p-0" aria-label="Open the side panel" title="Open the side panel ( ] )" onClick={() => togglePanel(true)}>
+                <span aria-hidden className="md:hidden">⌃</span><span aria-hidden className="max-md:hidden">‹</span>
+              </button>
+              {([
+                ['Ask', '?', () => { setSelected(null); setMode('thread'); setTimeout(() => document.getElementById('q')?.focus()) }],
+                ['Steps', '≡', () => setSelected(null)],
+                ...(selected ? [['Code', '</>', () => {}] as const] : []),
+              ] as const).map(([name, icon, go]) => (
+                <button key={name} className="relative grid size-11 place-items-center font-mono text-soft hover:bg-slate" title={name} aria-label={name === 'Steps' && thread.length ? `Steps, ${step ?? thread.length} of ${thread.length}` : name}
+                  onClick={() => { go(); togglePanel(true) }}>
+                  <span aria-hidden>{icon}</span>
+                  {name === 'Steps' && thread.length > 0 && (
+                    <span aria-hidden className="absolute -top-0.5 -right-0.5 bg-thread px-1 font-display text-[11px] font-bold text-bg">{step ?? thread.length}/{thread.length}</span>
+                  )}
+                </button>
+              ))}
+            </nav>
+          )}
+          <aside aria-label={selected ? 'Code' : 'Ask and answers'} hidden={!panel}
+            className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out]">
+            <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
             {selected ? (
               <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
@@ -292,10 +391,16 @@ export default function App() {
               <>
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
                   {mode === 'thread' && answers}
+                  {mode === 'hotspots' && heat && (
+                    <StartHere text="Pick a file to read its code. These changed most often, a good place to start:" onPick={(f) => openFile(f.path)}
+                      items={Object.entries(heat.files).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 3)
+                        .map(([path, n]) => ({ id: path, path, note: `Changed in ${n} of the latest ${heat.commits} commits` }))} />
+                  )}
                   {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} />}
                   {mode === 'blast' && (blastRoot
                     ? <BlastRadius key={blastRoot} repoId={repo.id} rootId={blastRoot} onSelect={setSelected} onShow={setImpact} />
-                    : <p className="text-sm text-soft">Pick a file or function in the view to see what may be affected if it changes.</p>)}
+                    : <StartHere text="Pick a file or function to see what may break if it changes. These are the most imported, a good place to start:"
+                        items={mostImported(repoMap)} onPick={(f) => startBlast(f.id)} />)}
                 </div>
                 {mode === 'thread' && (
                   <form onSubmit={ask} className="flex gap-2 border-t-2 border-stone p-4">

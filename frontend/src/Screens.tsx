@@ -1,4 +1,4 @@
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Stage, StageKind } from './three/stage'
 import { useReducedMotion } from './useReducedMotion'
 
@@ -9,7 +9,7 @@ export type Progress = { stage: string; done?: number; total?: number; files?: n
 
 // The live scene (three/stage.ts) over its still render, which shows until three.js loads, or where WebGL is missing.
 // `built`: how much of the city stands, 0 to 1 (indexing only).
-function Scene({ image, built = 0, children }: { image: StageKind; built?: number; children: ReactNode }) {
+function Scene({ image, built = 0, bare = false, children }: { image: StageKind; built?: number; bare?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const share = useRef(built)
@@ -34,7 +34,12 @@ function Scene({ image, built = 0, children }: { image: StageKind; built?: numbe
       style={{ backgroundImage: `url(/screens/${image}.png)` }}
     >
       <div ref={box} aria-hidden className="absolute inset-0" />
-      <div className="panel relative w-full max-w-md space-y-4 p-5">{children}</div>
+      {bare ? (
+        // No card: the steps sit down the left over a dark gradient that fades into the scene.
+        <div className="absolute inset-y-0 left-0 w-full max-w-lg bg-linear-to-r from-bg via-bg/85 to-transparent">
+          <div className="max-w-sm space-y-5 p-8 pt-12">{children}</div>
+        </div>
+      ) : <div className="panel relative w-full max-w-md space-y-4 p-5">{children}</div>}
     </section>
   )
 }
@@ -71,49 +76,60 @@ export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: strin
   )
 }
 
-const STEPS = [
-  ['fetching', 'Fetch', 'Download the code and text files from GitHub'],
-  ['parsing', 'Parse', 'Read every file into classes and functions'],
-  ['embedding', 'Embed', 'Index the code so questions can find it'],
-  ['linking', 'Link', 'Connect imports, calls and routes'],
-] as const
+// Each phase in plain words: [stage, name, while waiting, while it runs, once done]. Only real numbers.
+type Line = string | ((p: Progress) => string)
+const STEPS: [string, string, Line, Line, Line][] = [
+  ['fetching', 'Fetch', 'Download the files from GitHub', 'Reading the file list from GitHub', (p) => `${p.files} files from GitHub`],
+  ['parsing', 'Parse', 'Read every file into classes and functions', 'Reading every file into classes and functions', (p) => `${p.files} files parsed`],
+  ['embedding', 'Embed', 'Turn the code into searchable pieces', (p) => (p.total ? `${p.done ?? 0} of ${p.total} pieces indexed` : 'Turning the code into searchable pieces'), 'Ready for questions'],
+  ['linking', 'Link', 'Imports, calls and inheritance', 'Connecting imports and calls', 'Imports and calls connected'],
+  ['ready', 'Ready', 'Your city opens here', 'The city is built. Opening it…', 'The city is built. Opening it…'],
+]
+// Fixed tips about using the app, one every few seconds.
+const TIPS = [
+  'Taller keeps are bigger files. Each floor is a class.',
+  'Press Ctrl K to jump to any file or function.',
+  'After you ask, follow the red thread: each knot is one function in the answer.',
+  'Blast radius shows what may break if a file changes.',
+]
+const TIP_MS = 6000
 
 // How much of the city stands at each step; embedding is the long one, so it counts its pieces.
 function builtShare(p: Progress | null) {
   if (p?.stage === 'embedding') return 0.2 + 0.7 * (p.total ? (p.done ?? 0) / p.total : 0)
-  return p?.stage === 'parsing' ? 0.1 : p?.stage === 'linking' ? 1 : 0
+  return p?.stage === 'parsing' ? 0.1 : p?.stage === 'linking' || p?.stage === 'ready' ? 1 : 0
 }
 
+// A vertical stepper down the left over a dark gradient, no card: a dot per phase on a line that fills as it goes.
 export function Indexing({ repo, progress }: { repo: string; progress: Progress | null }) {
   const current = STEPS.findIndex(([stage]) => stage === progress?.stage)  // -1 while pending: nothing started yet
-  const embedding = progress?.stage === 'embedding' && progress.total
+  const [tip, setTip] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setTip((i) => (i + 1) % TIPS.length), TIP_MS)
+    return () => clearInterval(t)
+  }, [])
+  const say = (l: Line) => (typeof l === 'string' ? l : l(progress ?? { stage: '' }))
   return (
-    <Scene image="indexing" built={builtShare(progress)}>
+    <Scene image="indexing" built={builtShare(progress)} bare>
       <h2 className="text-2xl">Building the city</h2>
       <p className="font-mono text-sm break-all text-soft">{repo}</p>
-      <ol aria-label="Indexing steps" className="space-y-2">
-        {STEPS.map(([stage, name, what], i) => {
+      <ol aria-label="Indexing steps">
+        {STEPS.map(([stage, name, waiting, now, done], i) => {
           const state = i < current ? 'Done' : i === current ? 'Now' : 'Waiting'
           return (
-            <li key={stage} aria-current={state === 'Now' ? 'step' : undefined} className="flex items-baseline gap-3">
-              <span className={`label w-16 shrink-0 ${state === 'Now' ? 'bg-thread px-1 text-bg' : state === 'Done' ? 'text-lime' : 'text-light'}`}>{state}</span>
+            <li key={stage} aria-current={state === 'Now' ? 'step' : undefined} className="relative flex gap-4 pb-5 last:pb-0">
+              {i < STEPS.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${i < current ? 'bg-thread' : 'bg-stone'}`} />}
+              <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${state === 'Done' ? 'border-thread bg-thread' : state === 'Now' ? 'knot-pulse border-impact bg-impact' : 'border-stone bg-bg'}`} />
               <span className={state === 'Waiting' ? 'text-light' : 'text-ink'}>
-                <strong className="font-display">{name}</strong> · {what}
+                <span className="sr-only">{state}: </span>
+                <strong className="font-display">{name}</strong>
+                <span className="block text-sm text-soft">{say(state === 'Done' ? done : state === 'Now' ? now : waiting)}</span>
               </span>
             </li>
           )
         })}
       </ol>
-      {progress?.files !== undefined && (
-        <div className="space-y-1">
-          <p className="label text-soft">
-            {progress.files} files{embedding ? ` · ${progress.done} of ${progress.total} pieces indexed` : ''}
-          </p>
-          <progress className="h-2 w-full accent-thread" value={embedding ? progress.done : current >= 3 ? 1 : undefined} max={embedding ? progress.total : 1}>
-            {progress.files} files
-          </progress>
-        </div>
-      )}
+      <p className="border-t-2 border-slate pt-3 text-sm text-soft" aria-live="polite"><span className="label mr-2 text-impact">Tip</span>{TIPS[tip]}</p>
     </Scene>
   )
 }

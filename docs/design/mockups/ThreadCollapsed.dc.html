@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D thread with the side panel collapsed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#ffcd75}a:hover{color:#f4f4f4}
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+  <dc-import name="TopBar" active="thread" view="3d" hint-size="1280px,56px"></dc-import>
+  <img src="/_blob/068e27413d9470b2cda3d4e4e67d11fd" alt="The src/itsdangerous island up close with Ariadne and the red thread, filling the whole width now that the side panel is collapsed" style="position: absolute; left: 0; top: 56px; width: 1232px; height: 744px; object-fit: cover; image-rendering: pixelated">
+
+  <div style="position: absolute; left: 700px; top: 196px; display: flex; align-items: center">
+    <span style="width: 22px; height: 2px; background: #1a1c2c"></span>
+    <div style="padding: 8px 12px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #ef7d57; display: flex; flex-direction: column; gap: 2px">
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; color: #b13e53; letter-spacing: 1px; text-transform: uppercase">Step 4 · floor 5</span>
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px">Signer.unsign()</span>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 16px; right: 64px; bottom: 16px; display: flex; align-items: center; gap: 14px; padding: 8px 10px; background: #29366f; border: 2px solid #ef7d57; box-shadow: 4px 4px 0 #1a1c2c">
+    <button aria-label="Previous step" style="width: 44px; height: 44px; display: grid; place-items: center; background: #1a1c2c; color: #f4f4f4; border: 2px solid #566c86; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button aria-label="Pause" style="min-width: 88px; height: 44px; background: #ef7d57; color: #1a1c2c; border: 2px solid #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 14px; cursor: pointer">Pause</button>
+    <button aria-label="Next step" style="width: 44px; height: 44px; display: grid; place-items: center; background: #1a1c2c; color: #f4f4f4; border: 2px solid #566c86; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px; white-space: nowrap">Step 4 of 5 · Signer.unsign() in signer.py</span>
+    <span style="display: flex; gap: 8px; margin-left: auto" aria-label="4 of 5 knots tied">
+      <span style="width: 14px; height: 14px; background: #ef7d57; border: 2px solid #1a1c2c"></span>
+      <span style="width: 14px; height: 14px; background: #ef7d57; border: 2px solid #1a1c2c"></span>
+      <span style="width: 14px; height: 14px; background: #ef7d57; border: 2px solid #1a1c2c"></span>
+      <span style="width: 14px; height: 14px; background: #ffcd75; border: 2px solid #1a1c2c; box-shadow: 0 0 0 3px #5d275d"></span>
+      <span style="width: 14px; height: 14px; border: 2px solid #94b0c2"></span>
+    </span>
+  </div>
+
+  <nav aria-label="Side panel" style="position: absolute; top: 56px; right: 0; bottom: 0; width: 48px; box-sizing: border-box; padding: 6px 2px; background: #29366f; border-left: 2px solid #566c86; display: flex; flex-direction: column; align-items: center; gap: 6px">
+    <a href="Graph2DCalm.dc.html" aria-label="Open the side panel" title="Open the side panel ( ] )" style="width: 44px; height: 44px; box-sizing: border-box; display: grid; place-items: center; background: #1a1c2c; color: #f4f4f4; border: 2px solid #566c86"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+    <span title="Ask" style="width: 44px; height: 44px; display: grid; place-items: center; color: #c9d6e0"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></span>
+    <span title="The thread: step 4 of 5" style="position: relative; width: 44px; height: 44px; display: grid; place-items: center; color: #ef7d57"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="5" cy="18" r="2"/><path d="M10 6h10M10 12h10M10 18h10"/></svg><span style="position: absolute; right: -2px; bottom: 2px; padding: 0 3px; background: #ef7d57; color: #1a1c2c; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 15px">4/5</span></span>
+    <span title="Code" style="width: 44px; height: 44px; display: grid; place-items: center; color: #c9d6e0"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></span>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

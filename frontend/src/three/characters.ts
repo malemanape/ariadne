@@ -133,25 +133,50 @@ export function daedalus() {
   beard.rotation.x = Math.PI
   g.add(beard)
   for (const side of [-1, 1]) g.add(box(0.05, 0.06, 0.04, mat(C.bg), side * 0.09, 1.98, 0.24))
-  // The wings he made: a feathered outline (three scallops along the trailing edge), cream over sand.
-  const wingShape = new THREE.Shape()
-  wingShape.moveTo(0, 0)
-  wingShape.quadraticCurveTo(0.55, 0.15, 0.85, 0.75)
-  wingShape.quadraticCurveTo(0.7, 0.55, 0.62, 0.42)
-  wingShape.quadraticCurveTo(0.6, 0.25, 0.42, 0.22)
-  wingShape.quadraticCurveTo(0.4, 0.05, 0.2, 0.05)
-  wingShape.quadraticCurveTo(0.12, -0.08, 0, 0)
-  const wings: THREE.Mesh[] = []
-  for (const side of [-1, 1]) {
-    for (const [col, s, dz] of [[C.cream, 1, 0], [C.sand, 0.72, 0.05]] as const) {
-      const wing = mesh(new THREE.ShapeGeometry(wingShape, 8), new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }),
-        side * 0.12, 1.5, -0.24 - dz)
-      wing.scale.set(side * s * 1.7, s * 1.7, s * 1.7)
-      wing.rotation.y = side * -0.5
-      g.add(wing)
-      wings.push(wing)
-    }
+  // The wings he made: a curved wooden spar with a gold tip, 12 long primary feathers hanging from it (ink and cream,
+  // longest at the tip), sand coverts over their roots; strapped across his chest, angled back and slightly out.
+  const feather = (len: number, w: number) => {
+    const sh = new THREE.Shape()
+    sh.moveTo(-w * 0.35, 0)
+    sh.quadraticCurveTo(w, -len * 0.35, 0.02, -len)
+    sh.quadraticCurveTo(-w, -len * 0.45, -w * 0.35, 0)
+    return new THREE.ShapeGeometry(sh, 6)
   }
+  const fmat = (c: string) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide })
+  const wings: THREE.Group[] = []  // left, then right: the indexing stage flaps them
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Group()
+    const arc = (t: number) => new THREE.Vector3(side * (0.12 + 1.2 * t), 0.18 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 0.42 * t, 0)
+    const spar = new THREE.CatmullRomCurve3([0, 0.25, 0.5, 0.75, 1].map(arc))
+    wing.add(mesh(new THREE.TubeGeometry(spar, 24, 0.045, 6), mat(C.brown)))
+    const tip = arc(1)
+    wing.add(mesh(new THREE.SphereGeometry(0.06, 8, 6), mat(C.impact), tip.x, tip.y, tip.z))
+    const n = 12
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.6) / n, p = arc(t)
+      const prim = mesh(feather(0.6 + 0.65 * t, 0.24), fmat(i % 2 ? C.ink : C.cream), p.x, p.y, p.z - 0.01)
+      prim.rotation.z = side * (0.15 + 0.55 * t)
+      wing.add(prim)
+      const cov = mesh(feather(0.38 + 0.12 * t, 0.22), fmat(C.sand), p.x, p.y + 0.02, p.z + 0.02)
+      cov.rotation.z = side * (0.1 + 0.4 * t)
+      wing.add(cov)
+    }
+    wing.position.set(0, 1.66, -0.24)
+    wing.rotation.y = side * 0.35
+    wing.rotation.x = -0.12
+    g.add(wing)
+    wings.push(wing)
+    const strap = box(0.07, 0.62, 0.05, mat(C.brown), side * 0.1, 1.5, 0.19)  // leather straps over the chest
+    strap.rotation.z = side * 0.55
+    g.add(strap)
+  }
+  // A hammer on his belt: the builder's tool.
+  const hammer = new THREE.Group()
+  hammer.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 6), mat(C.brown)))
+  hammer.add(box(0.2, 0.09, 0.09, mat(C.light), 0, 0.21, 0))
+  hammer.position.set(0.36, 0.95, 0.12)
+  hammer.rotation.z = 0.25
+  g.add(hammer)
   return { group: g, wings }
 }
 
