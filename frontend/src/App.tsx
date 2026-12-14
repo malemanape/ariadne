@@ -6,6 +6,7 @@ import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadSt
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
 import NextSteps from './NextSteps'
+import Intro from './Intro'
 import type { RepoMap } from './three/scene'
 import NodePanel from './NodePanel'
 import StepList from './StepList'
@@ -108,6 +109,7 @@ export default function App() {
   }
   const [lit, setLit] = useState<number | null>(null)  // the answer whose files are lit ("Based on N pieces of code")
   const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+  const [intro, setIntro] = useState(() => localStorage.getItem('ariadne.intro') !== 'seen')  // first visit only
 
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
@@ -324,6 +326,7 @@ export default function App() {
             ))}
           </div>
         )}
+        {ready && <button className="btn min-h-11 min-w-11" aria-label="How Ariadne works" title="How Ariadne works" aria-pressed={intro} onClick={() => setIntro(!intro)}>?</button>}
         {(repo || repoError) && <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={reset}>New repo</button>}
       </header>
 
@@ -336,7 +339,8 @@ export default function App() {
 
       {ready && (
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <section aria-label="Code graph" className="flex h-[70dvh] min-w-0 flex-col md:h-auto md:flex-1">
+          <section aria-label="Code graph" className="relative flex h-[70dvh] min-w-0 flex-col md:h-auto md:flex-1">
+            {intro && <Intro onClose={() => setIntro(false)} />}
             <div className="min-h-0 flex-1">
               <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
                 selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
