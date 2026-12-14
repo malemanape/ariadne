@@ -10,7 +10,7 @@ import Knot from './Knot'
 import type { Section } from './three/builders'
 import { marks, routesOn, stops } from './three/marks'
 import { C, methodColor } from './three/palette'
-import { keyOf, roomOf } from './three/room'
+import { keyOf, MAX_FLOORS, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
 
 const floorName = (s: Section) => (s.class ? `class ${s.class.name}` : 'Functions')
@@ -23,15 +23,18 @@ type Hotspots = { files: Record<string, number> }
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false }: {
+export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map: given, jump }: {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
   heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
   onStep?: (step: number) => void  // a click on a knot
   focus?: boolean  // dim everything but the thread
+  map?: RepoMap | null  // the parent's copy of /map; fetched here when not given
+  jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const [map, setMap] = useState<RepoMap | null>(null)
+  const [fetched, setMap] = useState<RepoMap | null>(null)
+  const map = given ?? fetched
   const [error, setError] = useState('')
   const [city, setCity] = useState<City | null>(null)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
@@ -42,9 +45,10 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   const pick = useRef({ onSelect, stepIn })
   useEffect(() => { pick.current = { onSelect, stepIn } })
 
+  const has = !!given
   useEffect(() => {
-    api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
-  }, [repoId])
+    if (!has) api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
+  }, [repoId, has])
 
   useEffect(() => {
     if (!map || !box.current) return
@@ -124,6 +128,16 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   useEffect(() => { if (map) see(stops(map, thread).flatMap((s) => (s ? [s.file] : []))) }, [map, thread, see])
   const exploredFolders = useMemo(() => new Set([...seen.folders, ...seen.files.flatMap((f) => islandOf.get(f) ?? [])]), [seen, islandOf])
   const exploredFiles = map ? seen.files.filter((id) => islandOf.has(id)).length : 0
+  // Jump to: step inside its building (one without floors: fly to its island); a class or function opens its floor.
+  useEffect(() => {
+    if (!city || !map || !jump) return
+    const file = map.files.find((f) => f.id === fileOf.get(jump.id))
+    if (!file) return
+    if (!['keep', 'library', 'skill'].includes(buildingOf(file.path))) return city.flyTo(islandOf.get(file.id) ?? null)
+    city.enter(file.id)
+    const floor = file.sections.findIndex((s) => s.class?.id === jump.id || s.functions.some((fn) => fn.id === jump.id))
+    if (jump.id !== file.id && floor >= 0) city.focus(Math.min(floor, MAX_FLOORS - 1))
+  }, [city, map, jump, fileOf, islandOf])
   useEffect(() => { city?.setFog(new Set(islands.map((i) => i.path).filter((p) => !exploredFolders.has(p)))) }, [city, islands, exploredFolders])
   return (
     <div className="flex h-full w-full flex-col bg-bg">

@@ -4,6 +4,7 @@ import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import { H, landmarks, languageDot, layoutGraph, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
 import Graph3D from './Graph3D'
+import type { RepoMap } from './three/scene'
 import ListView from './ListView'
 import HoverCard from './HoverCard'
 import Knot from './Knot'
@@ -85,7 +86,7 @@ const EDGE_TYPES = { thread: ThreadEdge }
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
@@ -95,6 +96,8 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   heat?: Hotspots | null  // commits per file to show
   onStep?: (step: number) => void  // a click on a knot
   focus?: boolean  // dim everything but the thread
+  map?: RepoMap | null  // the city's map, when the parent already has it
+  jump?: { id: string; n: number } | null  // Jump to: go to this file, class or function
 }) {
   const [line, setLine] = useState(false)  // the pointer is on the thread: it thickens
   const [graph, setGraph] = useState<Arranged | null>(null)
@@ -297,7 +300,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       </div>
     )
   }
-  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} />
+  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} />
   if (error || !view || view.nodes.length === 0) {
     return (
       <div>

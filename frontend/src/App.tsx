@@ -4,6 +4,8 @@ import Answer from './Answer'
 import BlastRadius from './BlastRadius'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
 import HotspotList from './HotspotList'
+import JumpTo, { type Hit } from './JumpTo'
+import type { RepoMap } from './three/scene'
 import NodePanel from './NodePanel'
 import StepList from './StepList'
 import { fileName } from './steps'
@@ -76,6 +78,34 @@ export default function App() {
 
   const busy = repo?.status === 'pending' || repo?.status === 'indexing'
   const repoId = repo?.id
+  const isReady = repo?.status === 'ready'
+
+  // The repo's files, classes and functions, once per repo: the city, Jump to and the empty states share it.
+  const [map, setMap] = useState<{ repo: string; map: RepoMap } | null>(null)
+  useEffect(() => {
+    if (!repoId || !isReady) return
+    api<RepoMap>(`/repos/${repoId}/map`).then((m) => setMap({ repo: repoId, map: m }), () => {})
+  }, [repoId, isReady])
+  const repoMap = map && map.repo === repoId ? map.map : null
+  // Jump to: Ctrl K / Cmd K or the Search button.
+  const [jumping, setJumping] = useState(false)
+  const [jump, setJump] = useState<{ id: string; n: number } | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && isReady) {
+        e.preventDefault()
+        setJumping(true)
+      }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [isReady])
+  const goJump = (hit: Hit) => {
+    setJumping(false)
+    setSelected(hit.id)
+    setJump((j) => ({ id: hit.id, n: (j?.n ?? 0) + 1 }))
+  }
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
@@ -271,7 +301,13 @@ export default function App() {
           </div>
         )}
         {ready && (
-          <div role="group" aria-label="View" className="flex border-2 border-stone md:ml-auto">
+          <button className="btn flex min-h-11 items-center gap-2 normal-case md:ml-auto" onClick={() => setJumping(true)} aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
+            <span aria-hidden>⌕</span> Search files and functions
+            <kbd className="border border-stone px-1 font-mono text-[11px] text-light">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
+          </button>
+        )}
+        {ready && (
+          <div role="group" aria-label="View" className="flex border-2 border-stone">
             {(['2D', '3D', 'List'] as const).map((name) => (
               <button key={name} aria-pressed={view === name} onClick={() => setView(name)}
                 className={`label min-h-11 px-3 ${view === name ? 'bg-ink text-bg' : 'bg-slate text-ink hover:bg-stone'}`}>
@@ -283,6 +319,7 @@ export default function App() {
         {(repo || repoError) && <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={reset}>New repo</button>}
       </header>
 
+      {jumping && ready && <JumpTo map={repoMap} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
       {(repoError || repo?.status === 'failed') && (
         <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
@@ -297,6 +334,7 @@ export default function App() {
                 selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                 thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
                 impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
+                map={repoMap} jump={jump}
                 focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
             </div>
             {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} />}
