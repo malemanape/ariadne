@@ -13,7 +13,10 @@ vi.mock('./three/stage', () => ({ createStage: () => ({ setBuilt: () => {}, disp
 vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
   ok: true,
   json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null }
-    : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } } : {},
+    : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } }
+    : url.endsWith('/impact') ? { affected: [] }
+    : url.endsWith('/nodes/a') ? { id: 'a', kind: 'file', name: 'pkg/a.py', path: 'pkg/a.py' }
+    : url.endsWith('/map') ? { files: [{ id: 'a', path: 'pkg/a.py', lines: 1, sections: [] }, { id: 'b', path: 'pkg/b.py', lines: 1, sections: [] }], imports: [{ source_id: 'b', target_id: 'a' }], calls: [] } : {},
 })))
 
 it('switches modes with the top-bar tabs, each with its own side panel', async () => {
@@ -27,10 +30,13 @@ it('switches modes with the top-bar tabs, each with its own side panel', async (
   fireEvent.click(tab('Hotspots'))
   await screen.findByText('view: hotspots, 0 steps, heat on, blast off')
   expect(screen.getByText('Where work happens')).toBeTruthy()
+  expect(screen.getByText('Changed in 4 of the latest 30 commits')).toBeTruthy()  // the busiest files as a way in
   expect(screen.queryByLabelText('Question')).toBeNull()
 
   fireEvent.click(tab('Blast radius'))
-  expect(screen.getByText(/Pick a file or function in the view/)).toBeTruthy()
+  expect(screen.getByText(/Pick a file or function to see what may break/)).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: /^a\.py\s*Imported by 1 file$/ }))  // the most imported file
+  await screen.findByText('view: blast, 0 steps, heat off, blast off')
   expect(screen.queryByRole('group', { name: 'Pixel size' })).toBeNull()
 })
 

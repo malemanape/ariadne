@@ -7,6 +7,7 @@ import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
 import NextSteps from './NextSteps'
 import Intro from './Intro'
+import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import NodePanel from './NodePanel'
 import StepList from './StepList'
@@ -26,6 +27,15 @@ const MODES: [Mode, string, string][] = [
   ['blast', 'Blast radius', 'bg-impact'],
 ]
 const NO_STEPS: Source[] = []
+
+// The 3 files most other files import (from the parsed import edges): a good place to start a blast radius.
+function mostImported(map: RepoMap | null) {
+  const by = new Map<string, Set<string>>()
+  for (const e of map?.imports ?? []) by.set(e.target_id, (by.get(e.target_id) ?? new Set()).add(e.source_id))
+  const count = (id: string) => by.get(id)?.size ?? 0
+  return (map?.files ?? []).filter((f) => count(f.id)).sort((a, b) => count(b.id) - count(a.id) || a.path.localeCompare(b.path)).slice(0, 3)
+    .map((f) => ({ id: f.id, path: f.path, note: `Imported by ${count(f.id)} ${count(f.id) === 1 ? 'file' : 'files'}` }))
+}
 
 export default function App() {
   const [url, setUrl] = useState('')
@@ -381,10 +391,16 @@ export default function App() {
               <>
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
                   {mode === 'thread' && answers}
+                  {mode === 'hotspots' && heat && (
+                    <StartHere text="Pick a file to read its code. These changed most often, a good place to start:" onPick={(f) => openFile(f.path)}
+                      items={Object.entries(heat.files).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 3)
+                        .map(([path, n]) => ({ id: path, path, note: `Changed in ${n} of the latest ${heat.commits} commits` }))} />
+                  )}
                   {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} />}
                   {mode === 'blast' && (blastRoot
                     ? <BlastRadius key={blastRoot} repoId={repo.id} rootId={blastRoot} onSelect={setSelected} onShow={setImpact} />
-                    : <p className="text-sm text-soft">Pick a file or function in the view to see what may be affected if it changes.</p>)}
+                    : <StartHere text="Pick a file or function to see what may break if it changes. These are the most imported, a good place to start:"
+                        items={mostImported(repoMap)} onPick={(f) => startBlast(f.id)} />)}
                 </div>
                 {mode === 'thread' && (
                   <form onSubmit={ask} className="flex gap-2 border-t-2 border-stone p-4">
