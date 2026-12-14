@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clouds clearing</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+
+</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<div style="position: absolute; left: 32px; top: 28px; max-width: 520px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; color: #ffcd75">Clouds clearing</div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.15">Open an unexplored folder and its mist clears.</h1>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #c9d6e0">About 900 ms in total: a quick push outwards, then a slow fade. Then the details pop in. With reduced motion, the mist just fades.</p></div>
+<button onClick="{{play}}" aria-label="Play the clouds clearing" style="position: absolute; left: 32px; top: 196px; width: 760px; height: 585px; padding: 0; border: 2px solid #566c86; background: #1a1c2c; cursor: pointer">
+<img src="/_blob/{{big}}" alt="{{cap}}" style="width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; display: block">
+<span style="position: absolute; left: 12px; bottom: 12px; padding: 6px 10px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; font: 700 13px 'Space Grotesk', sans-serif">{{hint}}</span></button>
+<ol style="position: absolute; left: 820px; top: 196px; width: 430px; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{frames}}" as="f" hint-placeholder-count="4">
+<li style="display: flex; gap: 12px; align-items: center; padding: 6px; background: {{f.bg}}; border: 2px solid {{f.border}}">
+<img src="/_blob/{{f.id}}" alt="" style="width: 170px; height: 131px; object-fit: cover; image-rendering: pixelated; flex: none">
+<span style="display: flex; flex-direction: column; gap: 4px"><span style="font: 700 12px 'Space Grotesk', sans-serif; letter-spacing: 1.2px; text-transform: uppercase; color: #ffcd75">{{f.t}}</span><span style="font-size: 13px; line-height: 1.45; color: #e6edf3">{{f.cap}}</span></span></li>
+</sc-for></ol>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { i: 0 }; }
+  componentWillUnmount() { clearInterval(this.t); }
+  renderVals() {
+    const FR = ["0234e463580fa97ad8b3dd4e5dfe2a33", "0b698660ccb2446c3373bf485b5744cf", "96ea2d2c3b278519951a51c4c1f49798", "da60fe693360042bb95aa4430fc97089"], CAP = ["Not explored: soft mist over the island", "Click: the mist pushes outwards, sparks ride its edge", "It thins and lifts as it spreads", "Clear: banners rise, birds lift off, labels fade in"], T = ['0 ms', '300 ms', '600 ms', '900 ms'];
+    const i = this.state.i;
+    return {
+      big: FR[i], cap: CAP[i], hint: i === 3 ? 'Click to play again' : i === 0 ? 'Click the island' : 'Clearing…',
+      frames: FR.map((id, k) => ({ id, cap: CAP[k], t: T[k], bg: k === i ? '#29366f' : 'transparent', border: k === i ? '#ffcd75' : '#333c57' })),
+      play: () => {
+        clearInterval(this.t);
+        if (globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { this.setState({ i: 3 }); return; }
+        this.setState({ i: 1 }); let k = 1;
+        this.t = setInterval(() => { k += 1; if (k > 3) { clearInterval(this.t); return; } this.setState({ i: k }); }, 320);
+      },
+    };
+  }
+}
+</script>
+</body>
+</html>

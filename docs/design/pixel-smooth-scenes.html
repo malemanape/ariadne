@@ -8,6 +8,10 @@
     ?scene=archipelago | leaf | routes             islands and bridges, one folder up close, routes as gates
     &fog=1  (archipelago)                         unvisited islands under mist
     &hl=1   (leaf)                                the current thread standing out: thick, outlined, arcs between buildings, knots on top
+    ?scene=stack                                  one island with every building type, language pennants
+    ?scene=districts                              a big folder split into districts
+    &paths=1 (archipelago)                        stepping stones from an island with no imports to its parent
+    &fogt=0..1 (archipelago&fog=1)                the docs island's mist clearing, 0 = closed, 1 = gone
     ?scene=keep-inside | library-inside            interiors: stairs = inheritance, strings = calls, chests = code
     ?scene=start | indexing | problem              the first screens' scenes
     ?who=ariadne | lantern | minotaur | daedalus | critters  (&rot=0|45|90)   character sheets
@@ -676,19 +680,251 @@ if (SCENE === 'archipelago') {
     bridge([-7.4, 1.8], [-5.4, -9.0], 'rope'), bridge([10.2, 2.0], [8.8, 7.6], 'rope'))
   scene.add(bird(-6, 9, -16), bird(-4.5, 9.5, -17, 0.8), bird(14, 10, 4, 0.9))
   controls.target.set(1, -1, -1.5)
+  if (Q.get('paths')) {  // an island with no imports still has a way home: floating stepping stones to its parent folder
+    const A = new THREE.Vector3(-15 + 1.6, 0, -9 + 0.9), B = new THREE.Vector3(-3.6, 0, -2.0)
+    const n = 11
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, p = A.clone().lerp(B, t)
+      const st = mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.22, 7), mat(i % 2 ? C.light : C.mid), p.x, -0.12 + Math.sin(t * Math.PI) * 0.5 + (i % 2) * 0.08, p.z)
+      st.rotation.y = i; scene.add(st)
+    }
+    mark('walkway', (A.x + B.x) / 2, 1.2, (A.z + B.z) / 2)
+  }
   if (Q.get('fog')) {  // islands you haven't visited yet sit in mist
     const mist = new THREE.MeshLambertMaterial({ color: C.cream, emissive: C.dusk, transparent: true, opacity: 0.62, depthWrite: false })
+    const T = Number(Q.get('fogt') ?? 0)  // the docs island's mist clearing: 0 = closed, 1 = gone
     for (const [x, z, r] of [[-10, 5, 4.2], [-4, -12, 3.4], [7, 11, 3.8], [-15, -9, 1.8]]) {
-      const R = rng(Math.round(x * 13 + z * 7))
+      const R = rng(Math.round(x * 13 + z * 7)), opening = x === -10
+      const e = opening ? 1 - Math.pow(1 - T, 2) : 0  // ease out: a quick push, then a slow fade
+      const m0 = opening ? mist.clone() : mist
+      if (opening) m0.opacity = 0.62 * Math.pow(1 - T, 1.4)
+      if (opening && T >= 1) continue
       for (let k = 0; k < 9; k++) {
-        const a = R() * Math.PI * 2, d = r * (0.2 + R() * 0.8)
-        const m = new THREE.Mesh(new THREE.SphereGeometry(r * (0.35 + R() * 0.3), 12, 8), mist)
-        m.position.set(x + Math.sin(a) * d, 0.6 + R() * 2.2, z + Math.cos(a) * d)
-        m.scale.y = 0.55
+        const a = R() * Math.PI * 2, d = r * (0.2 + R() * 0.8) * (1 + 1.5 * e) + e * 1.5
+        const m = new THREE.Mesh(new THREE.SphereGeometry(r * (0.35 + R() * 0.3) * (1 + 0.5 * e), 12, 8), m0)
+        m.position.set(x + Math.sin(a) * d, 0.6 + R() * 2.2 + e * 1.4, z + Math.cos(a) * d)
+        m.scale.y = 0.55 * (1 - 0.35 * e)
         scene.add(m)
       }
+      if (opening && T > 0.25 && T < 0.95) for (let k = 0; k < 14; k++) {  // a ring of sparks rides the edge of the push
+        const a = (k / 14) * Math.PI * 2, d = r * (0.5 + e * 0.9)
+        scene.add(mesh(new THREE.SphereGeometry(0.12, 6, 4), mat(C.impact, C.impact), x + Math.sin(a) * d, 1.2 + (k % 3) * 0.35, z + Math.cos(a) * d))
+      }
+      if (opening && T >= 1) {}
+    }
+    if (T >= 1) {  // details come in: a banner on each library, birds lift off
+      for (const [bx, bz] of [[-10, 5], [-12.2, 6.8], [-8, 7.4]]) { const p = pennant(C.impact, 1.4); p.position.set(bx, 2.0, bz); p.rotation.y = FRONT; scene.add(p) }
+      scene.add(bird(-11, 4.5, 3, 0.8), bird(-9.4, 5.2, 2.4, 0.7), bird(-10.4, 5.8, 4.2, 0.6))
+    }
+    mark('docs-centre', -10, 1, 5)
+  }
+}
+
+// ---- Buildings by what a file does; a pennant in the language's colour says which language ------------------------
+const LANG = { python: C.blue, java: C.sunset, kotlin: C.dusk, ts: C.sky, js: C.impact, go: C.glow, rust: C.terra, c: C.stone,
+  cpp: C.navy, csharp: C.plum, swift: C.thread, ruby: C.wine, php: C.mid, bash: C.lime, sql: C.teal, html: C.thread, css: C.sky }
+function pennant(color, h = 1.3) {
+  const g = new THREE.Group()
+  g.add(mesh(new THREE.CylinderGeometry(0.045, 0.045, h, 6), mat(C.brown), 0, h / 2, 0))
+  const tri = new THREE.Shape(); tri.moveTo(0, 0); tri.lineTo(0.85, -0.22); tri.lineTo(0, -0.44); tri.lineTo(0, 0)
+  const f = mesh(new THREE.ShapeGeometry(tri), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }), 0.03, h - 0.02, 0)
+  g.add(f); g.add(mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(C.impact), 0, h + 0.05, 0))
+  return g
+}
+function gable(w, d, h, color) {  // a pitched roof, ridge along x
+  const tri = new THREE.Shape(); tri.moveTo(-w / 2, 0); tri.lineTo(w / 2, 0); tri.lineTo(0, h); tri.lineTo(-w / 2, 0)
+  const geo = new THREE.ExtrudeGeometry(tri, { depth: d, bevelEnabled: false }); geo.translate(0, 0, -d / 2)
+  return mesh(geo, mat(color))
+}
+// Functions only: a long, low guild hall with one market stall per function along its front.
+function guildhall({ stalls = 4, w = 3.4 } = {}) {
+  const g = new THREE.Group(), d = 1.3, h = 1.0
+  g.add(box(w + 0.3, 0.25, d + 0.9, C.light, 0, 0.12, 0.3))
+  g.add(box(w, h, d, C.sand, 0, 0.25 + h / 2, 0))
+  for (let i = 0; i < 5; i++) g.add(box(0.12, h, 0.12, C.brown, -w / 2 + (i * w) / 4, 0.25 + h / 2, d / 2 + 0.02))  // timber frame
+  g.add(box(w + 0.1, 0.1, 0.1, C.brown, 0, 0.25 + h, d / 2 + 0.03))
+  const roof = gable(w + 0.5, d + 0.4, 0.75, C.terra); roof.position.y = 0.25 + h; g.add(roof)
+  const cols = [C.thread, C.cream, C.teal, C.cream]
+  for (let i = 0; i < stalls; i++) {  // stalls: a counter and a striped awning
+    const x = -w / 2 + (w / stalls) * (i + 0.5)
+    g.add(box(w / stalls - 0.25, 0.45, 0.35, C.brown, x, 0.47, d / 2 + 0.45))
+    for (let k = 0; k < 3; k++) { const a = box((w / stalls - 0.2) / 3, 0.06, 0.6, cols[(i + k) % 2 ? 1 : (i % 2 ? 2 : 0)], x - (w / stalls - 0.2) / 3 + k * (w / stalls - 0.2) / 3, 1.05, d / 2 + 0.4); a.rotation.x = 0.35; g.add(a) }
+    g.add(box(0.12, 0.12, 0.12, [C.impact, C.lime, C.sky, C.thread][i % 4], x - 0.15, 0.76, d / 2 + 0.45))
+  }
+  g.userData.height = 0.25 + h + 0.75
+  return g
+}
+// Contracts and types: a flat-roofed drawing office, blueprints on the walls, a skylight.
+function blueprintOffice() {
+  const g = new THREE.Group(), w = 1.9, d = 1.7, h = 1.7
+  g.add(box(w + 0.3, 0.25, d + 0.3, C.light, 0, 0.12, 0))
+  g.add(box(w, h, d, C.light, 0, 0.25 + h / 2, 0))
+  g.add(box(w + 0.15, 0.2, d + 0.15, C.mid, 0, 0.25 + h + 0.1, 0))  // parapet
+  g.add(box(0.8, 0.3, 0.7, C.glow, 0, 0.25 + h + 0.3, 0, C.sky))  // skylight
+  for (const [x, y] of [[-0.48, 1.25], [0.48, 1.25]]) {  // blueprints: blue sheets with white lines
+    g.add(box(0.7, 0.8, 0.05, C.blue, x, y, d / 2 + 0.03))
+    for (let k = 0; k < 3; k++) g.add(box(0.5, 0.04, 0.06, C.cream, x, y - 0.25 + k * 0.22, d / 2 + 0.05))
+    g.add(box(0.04, 0.6, 0.06, C.cream, x - 0.12, y, d / 2 + 0.05))
+  }
+  g.add(box(0.55, 0.75, 0.06, C.brown, 0, 0.62, d / 2 + 0.03))
+  const roll = mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 8), mat(C.cream), 0.6, 0.25 + h + 0.3, 0.4); roll.rotation.z = Math.PI / 2; g.add(roll)
+  g.userData.height = 0.25 + h + 0.45
+  return g
+}
+// Data and queries: a vault half sunk in the ground, a round iron door, steps down, crates of records.
+function vault() {
+  const g = new THREE.Group()
+  const dome = mesh(new THREE.SphereGeometry(1.35, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(C.stone), 0, 0, 0); dome.scale.y = 0.75; g.add(dome)
+  for (let k = 0; k < 3; k++) { const band = mesh(new THREE.TorusGeometry(1.35 - k * 0.05, 0.05, 6, 32, Math.PI), mat(C.slate), 0, 0, 0); band.rotation.y = (k - 1) * 0.6; band.scale.y = 0.75; g.add(band) }
+  const frame = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.3, 24), mat(C.slate), 0, 0.5, 1.05); frame.rotation.x = Math.PI / 2; g.add(frame)
+  const door = mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.2, 24), mat(C.impact), 0, 0.5, 1.15); door.rotation.x = Math.PI / 2; g.add(door)
+  const hub = mesh(new THREE.TorusGeometry(0.22, 0.05, 6, 16), mat(C.brown), 0, 0.5, 1.27); g.add(hub)
+  for (let k = 0; k < 3; k++) { const sp = box(0.05, 0.5, 0.05, C.brown, 0, 0.5, 1.27); sp.rotation.z = (k * Math.PI) / 3; g.add(sp) }
+  for (let k = 0; k < 3; k++) g.add(box(0.9 - k * 0.1, 0.12, 0.3, C.light, 0, 0.06 - k * 0.0, 1.45 + k * 0.28 + 0.1))
+  g.add(crate().translateX(-1.4).translateZ(0.7)); const c2 = crate(); c2.position.set(-1.1, 0, 1.25); c2.scale.setScalar(0.7); g.add(c2)
+  g.userData.height = 1.1
+  return g
+}
+// Scripts and automation: a windmill. It turns, step after step.
+function windmill() {
+  const g = new THREE.Group()
+  g.add(box(1.6, 0.25, 1.6, C.light, 0, 0.12, 0))
+  g.add(mesh(new THREE.CylinderGeometry(0.55, 0.85, 2.6, 8), mat(C.cream), 0, 0.25 + 1.3, 0))
+  g.add(mesh(new THREE.ConeGeometry(0.75, 0.9, 8), mat(C.brown), 0, 0.25 + 2.6 + 0.45, 0))
+  g.add(box(0.4, 0.65, 0.1, C.brown, 0, 0.58, 0.8))
+  g.add(box(0.28, 0.32, 0.1, C.bg, 0, 1.9, 0.66))
+  const hub = new THREE.Group(); hub.position.set(0, 2.45, 0.78)
+  hub.add(mesh(new THREE.SphereGeometry(0.14, 8, 6), mat(C.brown)))
+  for (let k = 0; k < 4; k++) {
+    const arm = new THREE.Group(); arm.rotation.z = (k * Math.PI) / 2 + 0.35
+    arm.add(box(0.07, 1.5, 0.05, C.brown, 0, 0.8, 0))
+    arm.add(box(0.42, 1.15, 0.03, k % 2 ? C.cream : C.sand, 0.24, 0.95, 0.02))
+    hub.add(arm)
+  }
+  g.add(hub)
+  g.userData.height = 0.25 + 2.6 + 0.9
+  return g
+}
+// Pages: a theatre. A columned front, red curtains in the arch, a pediment.
+function theatre() {
+  const g = new THREE.Group(), w = 2.4, d = 1.8, h = 1.9
+  g.add(box(w + 0.4, 0.3, d + 0.6, C.light, 0, 0.15, 0.1))
+  g.add(box(w, h, d, C.dusk, 0, 0.3 + h / 2, 0))
+  g.add(box(w + 0.1, 0.25, d + 0.1, C.cream, 0, 0.3 + h, 0))
+  const ped = gable(w + 0.3, 0.4, 0.7, C.cream); ped.position.set(0, 0.42 + h, d / 2 - 0.1); g.add(ped)
+  g.add(mesh(new THREE.CircleGeometry(0.2, 12), mat(C.impact, C.sunset), 0, 0.42 + h + 0.25, d / 2 + 0.11))
+  const stage = arch(1.2, 1.0, C.bg); stage.position.set(0, 0.35, d / 2 + 0.01); g.add(stage)
+  for (const s of [-1, 1]) {
+    g.add(box(0.42, 1.25, 0.1, C.wine, s * 0.38, 0.95, d / 2 + 0.12))
+    g.add(mesh(new THREE.CylinderGeometry(0.11, 0.11, h, 10), mat(C.cream), s * (w / 2 - 0.15), 0.3 + h / 2, d / 2 + 0.2))
+    g.add(mesh(new THREE.CylinderGeometry(0.11, 0.11, h, 10), mat(C.cream), s * (w / 2 - 0.55), 0.3 + h / 2, d / 2 + 0.2))
+  }
+  g.add(box(1.25, 0.12, 0.14, C.wine, 0, 1.6, d / 2 + 0.14))
+  for (const s of [-1, 1]) { g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.4, 6), mat(C.brown), s * (w / 2 + 0.25), 0.3 + 0.7, d / 2 + 0.3)); g.add(box(0.05, 0.6, 0.35, C.thread, s * (w / 2 + 0.25), 1.6, d / 2 + 0.48)) }
+  g.userData.height = 0.42 + h + 0.7
+  return g
+}
+// Styles: a dye works. Vats of colour under an open shed, cloth drying on a line.
+function dyeworks() {
+  const g = new THREE.Group(), w = 2.4, d = 1.4
+  g.add(box(w + 0.3, 0.2, d + 0.9, C.light, 0, 0.1, 0.2))
+  for (const [x, z] of [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2]]) g.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.5, 6), mat(C.brown), x, 0.2 + 0.75, z))
+  const roof = box(w + 0.4, 0.12, d * 0.55, C.teal, 0, 1.75, -d * 0.3); roof.rotation.x = -0.12; g.add(roof)
+  ;[C.thread, C.sky, C.lime].forEach((c, i) => {
+    const x = -0.8 + i * 0.8
+    g.add(mesh(new THREE.CylinderGeometry(0.33, 0.3, 0.55, 14), mat(C.brown), x, 0.47, 0.1))
+    g.add(mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 14), mat(c, c), x, 0.74, 0.1))
+  })
+  for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 6), mat(C.brown), s * 1.2, 0.2 + 0.65, d / 2 + 0.55))
+  g.add(box(2.4, 0.03, 0.03, C.cream, 0, 1.4, d / 2 + 0.55))
+  ;[C.wine, C.impact, C.blue, C.plum].forEach((c, i) => { const cl = mesh(new THREE.PlaneGeometry(0.42, 0.55), new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }), -0.8 + i * 0.53, 1.1, d / 2 + 0.55); g.add(cl) })
+  g.userData.height = 1.8
+  return g
+}
+// Tests: a training yard. A fence, practice dummies (one per test), a target.
+function trainingYard({ dummies = 3 } = {}) {
+  const g = new THREE.Group(), w = 2.6, d = 1.8
+  g.add(box(w, 0.08, d, C.sand, 0, 0.04, 0))
+  const rail = (x0, z0, x1, z1) => { const len = Math.hypot(x1 - x0, z1 - z0), r = box(len, 0.07, 0.07, C.brown, (x0 + x1) / 2, 0.45, (z0 + z1) / 2); r.rotation.y = -Math.atan2(z1 - z0, x1 - x0); g.add(r); const r2 = r.clone(); r2.position.y = 0.25; g.add(r2) }
+  const cs = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]]
+  for (const [x, z] of cs) g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6), mat(C.brown), x, 0.3, z))
+  rail(...cs[0], ...cs[1]); rail(...cs[1], ...cs[2]); rail(...cs[3], ...cs[0]); rail(cs[2][0], cs[2][1], 0.35, d / 2); rail(-0.35, d / 2, cs[3][0], cs[3][1])
+  for (let i = 0; i < dummies; i++) {
+    const x = -0.8 + i * 0.8, z = -0.15
+    g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6), mat(C.brown), x, 0.3, z))
+    g.add(mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.55, 10), mat(i === 1 ? C.lime : C.sand), x, 0.8, z))
+    g.add(box(0.7, 0.08, 0.08, C.brown, x, 0.95, z))
+    g.add(mesh(new THREE.SphereGeometry(0.15, 10, 8), mat(C.sand), x, 1.2, z))
+  }
+  const tgt = new THREE.Group(); tgt.position.set(0.9, 0, 0.55)
+  tgt.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 6), mat(C.brown), 0, 0.4, 0))
+  ;[[0.32, C.cream], [0.22, C.wine], [0.11, C.cream]].forEach(([r, c], k) => { const m = mesh(new THREE.CylinderGeometry(r, r, 0.05, 16), mat(c), 0, 0.85, 0.03 + k * 0.02); m.rotation.x = Math.PI / 2; tgt.add(m) })
+  g.add(tgt)
+  g.userData.height = 1.4
+  return g
+}
+
+if (SCENE === 'stack') {  // one island with every kind of building; a pennant in the language colour on each code building
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  scene.add(islandRich(0, 0, 10.6, 131, { falls: 1, vines: 10, trees: 2 }))
+  const at = (u, v) => [u * Math.cos(FRONT) + v * Math.sin(FRONT), -u * Math.sin(FRONT) + v * Math.cos(FRONT)]
+  const put = (b, u, v, label, lang) => {
+    const [x, z] = at(u, v); b.position.set(x, 0, z); b.rotation.y = FRONT; b.scale.setScalar(1.3); scene.add(b)
+    const top = (b.userData.height ?? 2) * 1.3
+    if (lang && b.userData.flag) b.userData.flag.material = new THREE.MeshBasicMaterial({ color: LANG[lang], side: THREE.DoubleSide })
+    else if (lang) { const p = pennant(LANG[lang], 1.6); p.position.set(x, top - 0.15, z); p.rotation.y = FRONT; scene.add(p) }
+    mark(label, x, top + (lang ? 2.1 : 0.7) + (b.userData.flag ? 1.8 : 0), z)
+  }
+  put(keep({ floors: 2, r: 0.85, floorH: 1.0, lit: [1] }), -7.0, -4.2, 'Keep · classes|signer.py', 'python')
+  put(windmill(), -2.4, -5.0, 'Windmill · scripts|deploy.sh', 'bash')
+  put(theatre(), 2.4, -4.8, 'Theatre · pages|index.html', 'html')
+  put(library({ w: 2.2, d: 1.5 }), 7.0, -4.0, 'Library · docs|README.md')
+  put(guildhall({ stalls: 4, w: 3.2 }), -6.6, 0.9, 'Guild hall · functions|utils.go', 'go')
+  put(blueprintOffice(), -1.9, 0.5, 'Drawing office · types|types.d.ts', 'ts')
+  put(dyeworks(), 2.6, 0.9, 'Dye works · styles|app.css', 'css')
+  put(workshop(), 7.0, 0.6, 'Workshop · config|pyproject.toml')
+  put(vault(), -4.8, 5.4, 'Vault · data|schema.sql', 'sql')
+  put(trainingYard(), 0.8, 5.6, 'Training yard · tests|test_signer.py', 'python')
+  put(crate(), 5.6, 5.0, 'Crate · binary|logo.png')
+  scene.add(bird(-5, 10, -12), bird(-3.6, 10.5, -13, 0.8))
+  controls.target.set(0, 1.6, 0)
+}
+
+if (SCENE === 'districts') {  // a big folder (backend/app, ~40 files): districts by subfolder, streets, one raised terrace
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  scene.add(islandRich(0, 0, 12.5, 163, { falls: 1, vines: 12, trees: 2 }))
+  const at = (u, v) => [u * Math.cos(FRONT) + v * Math.sin(FRONT), -u * Math.sin(FRONT) + v * Math.cos(FRONT)]
+  const put = (b, u, v, s = 0.75, y = 0) => { const [x, z] = at(u, v); b.position.set(x, y, z); b.rotation.y = FRONT; b.scale.setScalar(s); scene.add(b); return b }
+  // streets: a cross of sand roads from the centre plaza
+  for (const [w, d] of [[24, 1.2], [1.2, 24]]) { const st = box(w, 0.06, d, C.sand, 0, 0.03, 0); st.rotation.y = FRONT; scene.add(st) }
+  const front = put(keep({ floors: 3, r: 1.0, floorH: 1.0, lit: [2] }), 0, 0, 0.85); spire(front, front.userData.height)
+  mark('main.py', ...(() => { const [x, z] = at(0, 0); return [x, 7.2, z] })())
+  const district = (name, cu, cv, kind, n, terrace = 0) => {
+    const [x, z] = at(cu, cv)
+    if (terrace) {  // a raised terrace with steps down to the street
+      scene.add(mesh(new THREE.CylinderGeometry(4.2, 4.4, terrace, 28), mat(C.stone), x, terrace / 2, z))
+      scene.add(mesh(new THREE.CylinderGeometry(4.0, 4.0, 0.1, 28), mat(C.mid), x, terrace + 0.02, z))
+      for (let k = 0; k < 4; k++) { const [sx, sz] = at(cu + 3.9 + k * 0.45, cv); const st = box(0.45, terrace - k * 0.28, 1.6, C.light, sx, (terrace - k * 0.28) / 2, sz); st.rotation.y = FRONT; scene.add(st) }
+    }
+    const tint = { keep: C.navy, yard: C.sand, vault: C.slate, hall: C.terra }[kind] ?? C.navy
+    scene.add(mesh(new THREE.CylinderGeometry(3.9, 3.9, 0.06, 36), mat(tint), x, terrace + 0.03, z))
+    const curb = mesh(new THREE.TorusGeometry(3.95, 0.13, 6, 40), mat(C.light), x, terrace + 0.08, z); curb.rotation.x = Math.PI / 2; scene.add(curb)
+    const plaque = box(1.8, 0.5, 0.12, C.navy, 0, 0, 0); const [px, pz] = at(cu + 2.6, cv + 3.3); plaque.position.set(px, terrace + 0.9, pz); plaque.rotation.y = FRONT; scene.add(plaque)
+    mark(name, px, terrace + 1.6, pz)
+    const R = rng(cu * 31 + cv * 7 + 3)
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.39996, d = 0.9 * Math.sqrt(i + 0.6)
+      const u = cu + Math.sin(a) * d, v = cv + Math.cos(a) * d
+      const b = kind === 'keep' ? keep({ floors: 1 + Math.floor(R() * 3), r: 0.6, floorH: 0.9, lit: R() > 0.6 ? [0] : [] })
+        : kind === 'yard' ? trainingYard({ dummies: 2 + Math.floor(R() * 2) }) : kind === 'vault' ? vault() : guildhall({ stalls: 3, w: 2.4 })
+      put(b, u, v, kind === 'keep' ? 0.62 : 0.72, terrace)
     }
   }
+  district('api/  ·  12 files', -5.6, -4.6, 'keep', 9)
+  district('models/  ·  8 files', 5.6, -4.6, 'keep', 7)
+  district('tests/  ·  6 files', -5.6, 5.0, 'yard', 4)
+  district('migrations/  ·  5 files', 5.6, 5.0, 'vault', 4)
+  controls.target.set(0, 0.8, 0)
 }
 
 if (SCENE === 'leaf') {  // one folder up close: the plaza you liked, on its island, with bridge stubs and neighbours behind
@@ -972,7 +1208,7 @@ const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
 // ---- Pixel size, resize, animation -----------------------------------------------------------------
 let pixel = 2
-const VIEW = WHO ? (WHO === 'minotaur' ? 4.4 : WHO === 'daedalus' ? 4.0 : 3.2) : SCENE === 'archipelago' ? 24 : SCENE === 'leaf' || SCENE === 'start' || SCENE === 'indexing' || SCENE === 'routes' ? 26 : SCENE === 'problem' ? 20 : SCENE ? 13 : 20  // world units visible top to bottom
+const VIEW = WHO ? (WHO === 'minotaur' ? 4.4 : WHO === 'daedalus' ? 4.0 : 3.2) : SCENE === 'archipelago' ? 24 : SCENE === 'stack' ? 18.5 : SCENE === 'districts' ? 23 : SCENE === 'leaf' || SCENE === 'start' || SCENE === 'indexing' || SCENE === 'routes' ? 26 : SCENE === 'problem' ? 20 : SCENE ? 13 : 20  // world units visible top to bottom
 function resize() {
   const w = stage.clientWidth
   const h = stage.clientHeight
