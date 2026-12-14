@@ -2,12 +2,13 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { around, FRONT, box, bridge as buildBridge, gate as buildGate, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section } from './builders'
+import { around, FRONT, box, bridge as buildBridge, gate as buildGate, own, sagAt, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
+  blueprintOffice, dyeworks, guildhall, hallWidth, pennant, theatre, trainingYard, vault, windmill } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { fade, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { createLabels, type Label } from './labels'
-import { buildingOf, connections, GATE, gateAngles, layout, route, seedOf, squareKeeps, type Building, type Category, type Spot } from './layout'
+import { buildingFor, buildingOf, canEnter, connections, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, type Building, type Category, type Spot } from './layout'
 import type { Stop } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C, methodColor } from './palette'
@@ -22,7 +23,6 @@ export type Route = { id: string; name: string; path: string; handler: string | 
 export type RepoMap = { files: MapFile[]; routes: Route[]; code: string[]; documented: string[]; decorated: string[]; overloads: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
 type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string; reach: number }  // reach: from its middle to its doorstep
 
-const HAS_FLOORS = new Set<Building>(['keep', 'library', 'skill'])
 const LOD_SEEN = 130  // world units top to bottom beyond which islands drop their buildings
 const GUIDE_PX = 76, GUIDE_H = 2.3  // Ariadne is at least this tall on screen, whatever the zoom; her height in units
 const FADE_S = 0.4  // walls, then the camera: never both at once
@@ -89,7 +89,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const placed = new Map<string, Placed>()
   const entries = entryIds(map.files)
   const fileById = new Map(map.files.map((f) => [f.id, f]))
-  const widths = new Map(map.files.map((f) => [f.id, buildingOf(f.path) === 'keep' ? keepRadius(f.sections) : KEEP_R]))
+  const kinds = new Map(map.files.map((f) => [f.id, buildingFor(f)]))
+  const functionsIn = (f: MapFile) => f.sections.reduce((n, s) => n + s.functions.length, 0)
+  const widthOf = (f: MapFile) => ({ keep: () => keepRadius(f.sections), hall: () => hallWidth(functionsIn(f)) / 2 + 0.25 } as Partial<Record<Building, () => number>>)[kinds.get(f.id)!]?.() ?? KEEP_R
+  const widths = new Map(map.files.map((f) => [f.id, widthOf(f)]))
   const islands = layout(map.files.map((f) => ({ id: f.id, path: f.path, r: widths.get(f.id)! + 0.7 })))
   const lod: THREE.Object3D[] = []
   const islandAt = new Map(islands.map((i) => [i.path, i]))
@@ -105,13 +108,22 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const square = squareKeeps([...isl.files, ...isl.districts.flatMap((d) => d.files)].map((f) => f.path))
     const put = (spot: Spot, x: number, z: number) => {
       const file = fileById.get(spot.id)!
-      const kind = buildingOf(file.path)
+      const kind = kinds.get(file.id)!
       const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length))
       const entry = spot.id === isl.frontDoor || entries.has(file.id)
       const keep = kind === 'keep' ? buildKeep({ floors, entry, square, r: widths.get(file.id) })
         : kind === 'library' || kind === 'skill' ? buildLibrary({ floors, banner: kind === 'skill' ? C.lime : null })
-        : { workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind]()
+        : kind === 'hall' ? guildhall(functionsIn(file)) : kind === 'yard' ? trainingYard(functionsIn(file))
+        : { office: blueprintOffice, vault, windmill, theatre, dyeworks, workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind]()
       if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
+      // The language: a keep's own flag takes its colour; any other building flies a pennant on its roof.
+      const lang = pennantOf(file.path)
+      if (lang && kind === 'keep' && keep.flag) keep.flag.material = new THREE.MeshBasicMaterial({ color: lang.color, side: THREE.DoubleSide })
+      else if (lang && !isDocs(kind)) {
+        const p = pennant(lang.color)
+        p.group.position.set(entry ? -0.6 : 0, keep.height - 0.15, 0)
+        keep.group.add(p.group)
+      }
       keep.group.userData.kind = kind
       keep.group.position.set(x, 0, z)
       keep.group.userData.fileId = file.id
@@ -357,7 +369,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     el.style.cursor = p || gate ? 'pointer' : ''
     if (gate) return opts.onHover(`${gate.name} · goes to ${handlerOf(gate)}`, e.clientX, e.clientY)
     const land = island !== undefined && island !== here.island ? `Fly to ${islandAt.get(island)!.name}` : null
-    opts.onHover(p ? `${p.file.path} · ${p.file.sections.length} floor${p.file.sections.length === 1 ? '' : 's'}` : land, e.clientX, e.clientY)
+    opts.onHover(p ? `${p.file.path} · ${buildingLabel(p.file)}` : land, e.clientX, e.clientY)
   }
   let down: [number, number] | null = null
   const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY] }
@@ -545,12 +557,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // Step inside: the camera holds still while the walls fade, then moves in at the same angle.
   function enter(id: string) {
     const p = placed.get(id)
-    if (!p || !HAS_FLOORS.has(p.kind)) return  // workshops, houses, crates and docks stay shut
+    if (!p || !canEnter(p.kind)) return  // workshops, houses, crates and docks stay shut
     settle()
     if (inside?.id === id) return
     if (inside) { leaveRoom(() => {}); settle() }
     solid()
-    const docs = p.kind !== 'keep'
+    const docs = isDocs(p.kind)
     const room = (docs ? libraryInterior : keepInterior)(p.file.sections, roomOf(p.file, map, docs))
     // Open towards the camera, wherever it is: a round keep turns, a hall mirrors.
     const eye = angle(), az = Math.atan2(eye.x, eye.z)
@@ -631,7 +643,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   let thick = false  // the pointer is on the thread
   // On the side of the building that faces the camera, at the floor of the class that holds the step.
   function knotSpot(s: NonNullable<Stop>, toward: THREE.Vector3) {
-    const p = placed.get(s.file)!, floors = HAS_FLOORS.has(p.kind) ? Math.min(MAX_FLOORS, Math.max(1, p.file.sections.length)) : 1
+    const p = placed.get(s.file)!, floors = canEnter(p.kind) ? Math.min(MAX_FLOORS, Math.max(1, p.file.sections.length)) : 1
     const y = s.floor === null ? p.keep.height * 0.6 : (p.keep.height * 0.85 * (s.floor + 0.5)) / floors
     return new THREE.Vector3(p.x + toward.x * p.reach * 0.85, Math.max(0.5, y), p.z + toward.z * p.reach * 0.85)
   }
@@ -930,6 +942,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
         driftSky(scene.background as THREE.CanvasTexture<HTMLCanvasElement>, mood, t * 2)
       }
       for (const p of placed.values()) if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
+      for (const p of placed.values()) if (p.keep.spin) p.keep.spin.rotation.z = t * 0.5  // windmill sails
     }
     if (walk) {
       const u = Math.min(1, (t - walk.start) / walk.time)

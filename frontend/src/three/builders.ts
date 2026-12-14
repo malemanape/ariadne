@@ -41,6 +41,7 @@ export type Keep = {
   windows: THREE.MeshLambertMaterial[]  // one per floor, lit when the thread reaches that floor or the file is hot
   flag?: THREE.Mesh
   height: number
+  spin?: THREE.Object3D  // a part that turns (a windmill's sails)
 }
 
 // A code file as a keep: a round tower, one floor per class (a band marks each), arched windows, a door,
@@ -335,6 +336,215 @@ export function dock(): Keep {
   g.add(boat)
   g.rotation.y = FRONT
   return { group: g, windows: [], height: 0.6 }
+}
+
+// ---- Buildings by what a file does (design pass 3); a pennant in the language's colour says which language ----
+// Ported from `guildhall`, `blueprintOffice`, `vault`, `windmill`, `theatre`, `dyeworks`, `trainingYard` and
+// `pennant` in pixel-smooth-scenes.html. Each faces the camera, as the workshop does.
+
+// A pole with a triangular flag. Unlit, so the language's colour reads exactly under any mood.
+export function pennant(color: string, h = 1.3) {
+  const g = new THREE.Group()
+  g.add(mesh(new THREE.CylinderGeometry(0.045, 0.045, h, 6), mat(C.brown), 0, h / 2, 0))
+  const tri = new THREE.Shape()
+  tri.moveTo(0, 0)
+  tri.lineTo(0.85, -0.22)
+  tri.lineTo(0, -0.44)
+  tri.lineTo(0, 0)
+  const flag = mesh(new THREE.ShapeGeometry(tri), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }), 0.03, h - 0.02, 0)
+  g.add(flag, mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(C.impact), 0, h + 0.05, 0))
+  return { group: g, flag }
+}
+
+// A pitched roof, its ridge along x.
+function gable(w: number, d: number, h: number, color: string) {
+  const tri = new THREE.Shape()
+  tri.moveTo(-w / 2, 0)
+  tri.lineTo(w / 2, 0)
+  tri.lineTo(0, h)
+  tri.lineTo(-w / 2, 0)
+  const geo = new THREE.ExtrudeGeometry(tri, { depth: d, bevelEnabled: false })
+  geo.translate(0, 0, -d / 2)
+  return mesh(geo, mat(color))
+}
+
+const facing = (g: THREE.Group, windows: THREE.MeshLambertMaterial[], height: number, more: Partial<Keep> = {}): Keep => {
+  g.rotation.y = FRONT
+  return { group: g, windows, height, ...more }
+}
+
+// Functions only: a long, low guild hall with one market stall per function along its front (2 to 5).
+export const hallWidth = (functions: number) => Math.min(5, Math.max(2, functions)) * 0.85
+export function guildhall(functions: number): Keep {
+  const g = new THREE.Group(), stalls = Math.min(5, Math.max(2, functions)), w = hallWidth(functions), d = 1.3, h = 1.0
+  g.add(box(w + 0.3, 0.25, d + 0.9, mat(C.light), 0, 0.12, 0.3), box(w, h, d, mat(C.sand), 0, 0.25 + h / 2, 0))
+  for (let i = 0; i < 5; i++) g.add(box(0.12, h, 0.12, mat(C.brown), -w / 2 + (i * w) / 4, 0.25 + h / 2, d / 2 + 0.02))  // timber frame
+  g.add(box(w + 0.1, 0.1, 0.1, mat(C.brown), 0, 0.25 + h, d / 2 + 0.03))
+  const roof = gable(w + 0.5, d + 0.4, 0.75, C.terra)
+  roof.position.y = 0.25 + h
+  g.add(roof)
+  const glass = own(C.bg)
+  g.add(box(0.5, 0.3, 0.05, glass, 0, 0.25 + h * 0.62, -d / 2 - 0.03))  // a back window, lit like a keep's
+  const cols = [C.thread, C.cream, C.teal]
+  const step = w / stalls
+  for (let i = 0; i < stalls; i++) {  // a counter and a striped awning per stall
+    const x = -w / 2 + step * (i + 0.5), slat = (step - 0.2) / 3
+    g.add(box(step - 0.25, 0.45, 0.35, mat(C.brown), x, 0.47, d / 2 + 0.45))
+    for (let k = 0; k < 3; k++) {
+      const a = box(slat, 0.06, 0.6, mat(cols[(i + k) % 2 ? 1 : i % 2 ? 2 : 0]), x - slat + k * slat, 1.05, d / 2 + 0.4)
+      a.rotation.x = 0.35
+      g.add(a)
+    }
+    g.add(box(0.12, 0.12, 0.12, mat([C.impact, C.lime, C.sky, C.thread][i % 4]), x - 0.15, 0.76, d / 2 + 0.45))
+  }
+  return facing(g, [glass], 0.25 + h + 0.75)
+}
+
+// Types: a flat-roofed drawing office, blueprints on the walls, a skylight.
+export function blueprintOffice(): Keep {
+  const g = new THREE.Group(), w = 1.9, d = 1.7, h = 1.7
+  g.add(box(w + 0.3, 0.25, d + 0.3, mat(C.light), 0, 0.12, 0), box(w, h, d, mat(C.light), 0, 0.25 + h / 2, 0))
+  g.add(box(w + 0.15, 0.2, d + 0.15, mat(C.mid), 0, 0.25 + h + 0.1, 0))  // parapet
+  g.add(box(0.8, 0.3, 0.7, mat(C.glow, C.sky), 0, 0.25 + h + 0.3, 0))  // skylight
+  for (const x of [-0.48, 0.48]) {  // blueprints: blue sheets with cream lines
+    const y = 1.25
+    g.add(box(0.7, 0.8, 0.05, mat(C.blue), x, y, d / 2 + 0.03))
+    for (let k = 0; k < 3; k++) g.add(box(0.5, 0.04, 0.06, mat(C.cream), x, y - 0.25 + k * 0.22, d / 2 + 0.05))
+    g.add(box(0.04, 0.6, 0.06, mat(C.cream), x - 0.12, y, d / 2 + 0.05))
+  }
+  g.add(box(0.55, 0.75, 0.06, mat(C.brown), 0, 0.62, d / 2 + 0.03))
+  const roll = mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 8), mat(C.cream), 0.6, 0.25 + h + 0.3, 0.4)
+  roll.rotation.z = Math.PI / 2
+  g.add(roll)
+  return facing(g, [], 0.25 + h + 0.45)
+}
+
+// Data: a vault half sunk in the ground, a round iron door, steps down, crates of records.
+export function vault(): Keep {
+  const g = new THREE.Group()
+  const dome = mesh(new THREE.SphereGeometry(1.35, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(C.stone))
+  dome.scale.y = 0.75
+  g.add(dome)
+  for (let k = 0; k < 3; k++) {
+    const band = mesh(new THREE.TorusGeometry(1.35 - k * 0.05, 0.05, 6, 32, Math.PI), mat(C.slate))
+    band.rotation.y = (k - 1) * 0.6
+    band.scale.y = 0.75
+    g.add(band)
+  }
+  const frame = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.3, 24), mat(C.slate), 0, 0.5, 1.05)
+  const door = mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.2, 24), mat(C.impact), 0, 0.5, 1.15)
+  frame.rotation.x = door.rotation.x = Math.PI / 2
+  g.add(frame, door, mesh(new THREE.TorusGeometry(0.22, 0.05, 6, 16), mat(C.brown), 0, 0.5, 1.27))
+  for (let k = 0; k < 3; k++) {
+    const spoke = box(0.05, 0.5, 0.05, mat(C.brown), 0, 0.5, 1.27)
+    spoke.rotation.z = (k * Math.PI) / 3
+    g.add(spoke)
+  }
+  for (let k = 0; k < 3; k++) g.add(box(0.9 - k * 0.1, 0.12, 0.3, mat(C.light), 0, 0.06, 1.55 + k * 0.28))
+  const c1 = crate().group, c2 = crate().group
+  c1.position.set(-1.4, 0, 0.7)
+  c2.position.set(-1.1, 0, 1.25)
+  c2.scale.setScalar(0.7)
+  g.add(c1, c2)
+  return facing(g, [], 1.1)
+}
+
+// Scripts: a windmill. Its sails (`spin`) turn slowly, step after step.
+export function windmill(): Keep {
+  const g = new THREE.Group()
+  g.add(box(1.6, 0.25, 1.6, mat(C.light), 0, 0.12, 0))
+  g.add(mesh(new THREE.CylinderGeometry(0.55, 0.85, 2.6, 8), mat(C.cream), 0, 0.25 + 1.3, 0))
+  g.add(mesh(new THREE.ConeGeometry(0.75, 0.9, 8), mat(C.brown), 0, 0.25 + 2.6 + 0.45, 0))
+  g.add(box(0.4, 0.65, 0.1, mat(C.brown), 0, 0.58, 0.8))
+  const glass = own(C.bg)
+  g.add(box(0.28, 0.32, 0.1, glass, 0, 1.9, 0.66))
+  const hub = new THREE.Group()
+  hub.position.set(0, 2.45, 0.78)
+  hub.add(mesh(new THREE.SphereGeometry(0.14, 8, 6), mat(C.brown)))
+  for (let k = 0; k < 4; k++) {
+    const arm = new THREE.Group()
+    arm.rotation.z = (k * Math.PI) / 2 + 0.35
+    arm.add(box(0.07, 1.5, 0.05, mat(C.brown), 0, 0.8, 0), box(0.42, 1.15, 0.03, mat(k % 2 ? C.cream : C.sand), 0.24, 0.95, 0.02))
+    hub.add(arm)
+  }
+  g.add(hub)
+  return facing(g, [glass], 0.25 + 2.6 + 0.9, { spin: hub })
+}
+
+// Pages: a theatre. A columned front, red curtains in the arch, a pediment.
+export function theatre(): Keep {
+  const g = new THREE.Group(), w = 2.4, d = 1.8, h = 1.9
+  g.add(box(w + 0.4, 0.3, d + 0.6, mat(C.light), 0, 0.15, 0.1), box(w, h, d, mat(C.dusk), 0, 0.3 + h / 2, 0))
+  g.add(box(w + 0.1, 0.25, d + 0.1, mat(C.cream), 0, 0.3 + h, 0))
+  const ped = gable(w + 0.3, 0.4, 0.7, C.cream)
+  ped.position.set(0, 0.42 + h, d / 2 - 0.1)
+  g.add(ped, mesh(new THREE.CircleGeometry(0.2, 12), mat(C.impact, C.sunset), 0, 0.42 + h + 0.25, d / 2 + 0.11))
+  const glass = own(C.bg)
+  const stage = arch(1.2, 1.0, glass)
+  stage.position.set(0, 0.35, d / 2 + 0.01)
+  g.add(stage)
+  for (const s of [-1, 1]) {
+    g.add(box(0.42, 1.25, 0.1, mat(C.wine), s * 0.38, 0.95, d / 2 + 0.12))
+    for (const inset of [0.15, 0.55]) g.add(mesh(new THREE.CylinderGeometry(0.11, 0.11, h, 10), mat(C.cream), s * (w / 2 - inset), 0.3 + h / 2, d / 2 + 0.2))
+    g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.4, 6), mat(C.brown), s * (w / 2 + 0.25), 1.0, d / 2 + 0.3), box(0.05, 0.6, 0.35, mat(C.thread), s * (w / 2 + 0.25), 1.6, d / 2 + 0.48))
+  }
+  g.add(box(1.25, 0.12, 0.14, mat(C.wine), 0, 1.6, d / 2 + 0.14))
+  return facing(g, [glass], 0.42 + h + 0.7)
+}
+
+// Styles: a dye works. Vats of colour under an open shed, cloth drying on a line.
+export function dyeworks(): Keep {
+  const g = new THREE.Group(), w = 2.4, d = 1.4
+  g.add(box(w + 0.3, 0.2, d + 0.9, mat(C.light), 0, 0.1, 0.2))
+  for (const [x, z] of [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2]]) g.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.5, 6), mat(C.brown), x, 0.95, z))
+  const roof = box(w + 0.4, 0.12, d * 0.55, mat(C.teal), 0, 1.75, -d * 0.3)
+  roof.rotation.x = -0.12
+  g.add(roof)
+  ;[C.thread, C.sky, C.lime].forEach((c, i) => {
+    const x = -0.8 + i * 0.8
+    g.add(mesh(new THREE.CylinderGeometry(0.33, 0.3, 0.55, 14), mat(C.brown), x, 0.47, 0.1), mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 14), mat(c, c), x, 0.74, 0.1))
+  })
+  for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 6), mat(C.brown), s * 1.2, 0.85, d / 2 + 0.55))
+  g.add(box(2.4, 0.03, 0.03, mat(C.cream), 0, 1.4, d / 2 + 0.55))
+  const cloth = new THREE.PlaneGeometry(0.42, 0.55)
+  ;[C.wine, C.impact, C.blue, C.plum].forEach((c, i) => g.add(mesh(cloth, new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }), -0.8 + i * 0.53, 1.1, d / 2 + 0.55)))
+  return facing(g, [], 1.8)
+}
+
+// Tests: a training yard. A fence, practice dummies (one per test, up to 3), a target.
+export function trainingYard(tests: number): Keep {
+  const g = new THREE.Group(), w = 2.6, d = 1.8, dummies = Math.min(3, Math.max(1, tests))
+  g.add(box(w, 0.08, d, mat(C.sand), 0, 0.04, 0))
+  const rail = (x0: number, z0: number, x1: number, z1: number) => {
+    for (const y of [0.45, 0.25]) {
+      const r = box(Math.hypot(x1 - x0, z1 - z0), 0.07, 0.07, mat(C.brown), (x0 + x1) / 2, y, (z0 + z1) / 2)
+      r.rotation.y = -Math.atan2(z1 - z0, x1 - x0)
+      g.add(r)
+    }
+  }
+  const cs = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]]
+  for (const [x, z] of cs) g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6), mat(C.brown), x, 0.3, z))
+  rail(cs[0][0], cs[0][1], cs[1][0], cs[1][1])
+  rail(cs[1][0], cs[1][1], cs[2][0], cs[2][1])
+  rail(cs[3][0], cs[3][1], cs[0][0], cs[0][1])
+  rail(cs[2][0], cs[2][1], 0.35, d / 2)
+  rail(-0.35, d / 2, cs[3][0], cs[3][1])
+  for (let i = 0; i < dummies; i++) {
+    const x = -0.8 + i * 0.8, z = -0.15
+    g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6), mat(C.brown), x, 0.3, z))
+    g.add(mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.55, 10), mat(i === 1 ? C.lime : C.sand), x, 0.8, z))
+    g.add(box(0.7, 0.08, 0.08, mat(C.brown), x, 0.95, z), mesh(new THREE.SphereGeometry(0.15, 10, 8), mat(C.sand), x, 1.2, z))
+  }
+  const target = new THREE.Group()
+  target.position.set(0.9, 0, 0.55)
+  target.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 6), mat(C.brown), 0, 0.4, 0))
+  ;([[0.32, C.cream], [0.22, C.wine], [0.11, C.cream]] as const).forEach(([r, c], k) => {
+    const m = mesh(new THREE.CylinderGeometry(r, r, 0.05, 16), mat(c), 0, 0.85, 0.03 + k * 0.02)
+    m.rotation.x = Math.PI / 2
+    target.add(m)
+  })
+  g.add(target)
+  return facing(g, [], 1.4)
 }
 
 // A front door that isn't a keep (a README library, say) still gets the gold spire.

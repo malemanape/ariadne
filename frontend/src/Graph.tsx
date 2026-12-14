@@ -8,7 +8,7 @@ import type { RepoMap } from './three/scene'
 import ListView from './ListView'
 import HoverCard from './HoverCard'
 import Knot from './Knot'
-import { buildingOf } from './three/layout'
+import { buildingFor, buildingLabel } from './three/layout'
 import { fileName } from './steps'
 import { useReducedMotion } from './useReducedMotion'
 
@@ -75,6 +75,13 @@ const plainName = (summary?: string | null) => summary?.split(/[.:;]\s|—|\n/)[
 // A tiny pixel icon per building type (the same types as the 3D city), 5×5 pixels.
 const ICONS: Record<string, string[]> = {
   keep: ['1.1.1', '11111', '11111', '11.11', '11.11'],
+  hall: ['.....', '..1..', '11111', '1.1.1', '11111'],
+  office: ['11111', '1.1.1', '11111', '1.1.1', '11111'],
+  vault: ['.....', '.111.', '11.11', '1...1', '11111'],
+  windmill: ['1...1', '.1.1.', '..1..', '.111.', '.111.'],
+  theatre: ['..1..', '11111', '1.1.1', '1.1.1', '11111'],
+  dyeworks: ['11111', '1...1', '.....', '1.1.1', '11111'],
+  yard: ['.1.1.', '11111', '.1.1.', '11111', '.1.1.'],
   library: ['11111', '1...1', '11111', '1...1', '11111'],
   skill: ['..1..', '.111.', '11111', '.111.', '..1..'],
   workshop: ['..1..', '.111.', '11111', '1.1.1', '11111'],
@@ -147,6 +154,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const marked = useMemo(() => (graph ? { names: shortNames(graph.nodes), landmarks: landmarks(graph.nodes, graph.edges) } : null), [graph])
   const close = zoom >= READABLE  // every card is near enough to read
 
+  const filesAt = useMemo(() => new Map(map?.files.map((f) => [f.path, f])), [map])
   const view = useMemo(() => {
     if (!graph || !marked) return null
     // A blast radius takes over the graph while shown; otherwise the thread (if any) does.
@@ -173,6 +181,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       const color = steps.length ? (steps[0] - 1 <= cur ? THREAD : WINE) : hop !== undefined ? IMPACT : null
       if (badge || steps.length) tagged.push({ n, badge: badge ?? steps.join('·'), color })
       const [dotColor, language] = languageDot(n.path)
+      const file = n.kind === 'file' || n.kind === 'skill' ? filesAt.get(n.path) ?? { path: n.path } : null  // its category comes from /map
       const shade = changes ? heatColor(changes[n.path], busiest) : undefined
       // A plain name from the summary when there is one, the file name under it.
       const plain = n.kind === 'file' && plainName(n.summary)
@@ -187,7 +196,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         data: {
           label: (
             <span className="flex h-full items-center gap-2">
-              <PixelIcon kind={n.kind === 'file' || n.kind === 'skill' ? buildingOf(n.path) : 'desk'} size={Math.max(10, dot * 1.6)} color={dotColor} title={language} />
+              <PixelIcon kind={file ? buildingFor(file) : 'desk'} size={Math.max(10, dot * 1.6)} color={dotColor} title={file ? buildingLabel(file) : language} />
               {close && badge && <span className="shrink-0 rounded-full px-1.5 font-semibold text-bg" style={{ background: color ?? undefined }}>{badge}</span>}
               <span className={close ? 'min-w-0 leading-tight' : 'sr-only'}>
                 <span className="block truncate">{!close && badge && `${badge} `}{plain || label}</span>
@@ -247,7 +256,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     // What to bring into view: the whole blast radius, or the thread / tour step being played.
     const goTo = blast ? [...blast.keys()] : step !== undefined && path[cur] ? [path[cur]!] : []
     return { nodes, edges, focus: goTo, tagged, knots, cur }
-  }, [graph, marked, thread, step, impact, heat, selectedId, hover, reduced, zoom, close, focus, line, lit])
+  }, [graph, marked, thread, step, impact, heat, selectedId, hover, reduced, zoom, close, focus, line, lit, filesAt])
 
   // Zoomed out: names over the cards, at a fixed size on screen. What's shown right now first, then the landmarks,
   // then the folders; ones that would cover another move aside.

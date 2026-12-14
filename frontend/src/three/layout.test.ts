@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildingOf, connections, gateAngles, layout, route, SLOT, squareKeeps } from './layout'
+import { buildingFor, buildingLabel, buildingOf, connections, gateAngles, layout, pennantOf, route, SLOT, squareKeeps, type Category } from './layout'
+import { C } from './palette'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
 const byPath = (paths: string[]) => new Map(layout(refs(paths)).map((i) => [i.path, i]))
@@ -86,6 +87,24 @@ describe('buildings', () => {
     const cases: [string, string][] = [['app/main.py', 'keep'], ['docs/intro.md', 'library'], ['README', 'library'], ['skills/pdf/SKILL.md', 'skill'],
       ['pyproject.toml', 'workshop'], ['.github/ci.yml', 'workshop'], ['LICENSE', 'house'], ['img/logo.png', 'crate'], ['vendor/lib/', 'dock']]
     expect(cases.map(([p]) => [p, buildingOf(p)])).toEqual(cases)
+  })
+
+  it('follow the category from /map, and the file name when there is none', () => {
+    const cases: [{ path: string; category?: Category }, string][] = [
+      [{ path: 'cmd/util.go', category: 'functions' }, 'hall'], [{ path: 'src/types.d.ts', category: 'types' }, 'office'],
+      [{ path: 'db/schema.sql', category: 'data' }, 'vault'], [{ path: 'deploy.sh', category: 'scripts' }, 'windmill'],
+      [{ path: 'index.html', category: 'pages' }, 'theatre'], [{ path: 'app.css', category: 'styles' }, 'dyeworks'],
+      [{ path: 'tests/test_a.py', category: 'tests' }, 'yard'], [{ path: 'a.py', category: 'classes' }, 'keep'],
+      [{ path: 'skills/x/SKILL.md', category: 'docs' }, 'skill'], [{ path: 'a.md', category: 'docs' }, 'library'],
+      [{ path: 'logo.png', category: 'other' }, 'crate'], [{ path: 'a.py' }, 'keep'],
+    ]
+    expect(cases.map(([f]) => [f, buildingFor(f)])).toEqual(cases)
+  })
+
+  it('say what a building is, what it holds and its language', () => {
+    expect(buildingLabel({ path: 'cmd/util.go', category: 'functions' })).toBe('Guild hall · functions only · Go')
+    expect(buildingLabel({ path: 'docs/a.md', category: 'docs' })).toBe('Library · docs')
+    expect([pennantOf('src/App.tsx')?.color, pennantOf('Makefile')?.language, pennantOf('a.md')]).toEqual([C.sky, 'Bash', null])
   })
 
   it('make an island square when most of its code is Java-style', () => {

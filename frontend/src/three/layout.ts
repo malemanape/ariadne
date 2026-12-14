@@ -2,6 +2,7 @@
 // Folders are islands; subfolders are islands up to 2 levels deep, deeper ones walled districts on their island;
 // single-child folder chains collapse into one island; each island's front-door file stands at its centre.
 // Positions are deterministic, so a repo always looks the same.
+import { C } from './palette'
 
 export type FileRef = { id: string; path: string; r?: number }  // r: its building's footprint, where it needs more than a SLOT
 export type Spot = { id: string; path: string; x: number; z: number }  // x, z relative to the island centre
@@ -183,8 +184,61 @@ export function connections(islands: Island[], imports: { source_id: string; tar
   return { roads, bridges: [...pairs.values()], home }
 }
 
-export type Building = 'keep' | 'library' | 'skill' | 'workshop' | 'house' | 'crate' | 'dock'
+export type Building = 'keep' | 'hall' | 'office' | 'vault' | 'windmill' | 'theatre' | 'dyeworks' | 'yard' | 'library' | 'skill' | 'workshop' | 'house' | 'crate' | 'dock'
 export type Category = 'tests' | 'types' | 'data' | 'scripts' | 'pages' | 'styles' | 'config' | 'docs' | 'classes' | 'functions' | 'other'
+
+// What each building is called and what it holds, and its main colour (the Key's swatch), in the Key's order.
+export const BUILDINGS: Record<Building, { name: string; job: string; color: string }> = {
+  keep: { name: 'Keep', job: 'classes', color: C.mid },
+  hall: { name: 'Guild hall', job: 'functions only', color: C.sand },
+  office: { name: 'Drawing office', job: 'types', color: C.blue },
+  vault: { name: 'Vault', job: 'data', color: C.stone },
+  windmill: { name: 'Windmill', job: 'scripts', color: C.cream },
+  theatre: { name: 'Theatre', job: 'pages', color: C.dusk },
+  dyeworks: { name: 'Dye works', job: 'styles', color: C.teal },
+  yard: { name: 'Training yard', job: 'tests', color: C.lime },
+  workshop: { name: 'Workshop', job: 'config', color: C.terra },
+  library: { name: 'Library', job: 'docs', color: C.sand },
+  skill: { name: 'Library with a banner', job: 'a skill', color: C.lime },
+  house: { name: 'House', job: 'other text', color: C.light },
+  crate: { name: 'Crate', job: 'binary', color: C.brown },
+  dock: { name: 'Ferry dock', job: 'a submodule', color: C.wine },
+}
+const BY_CATEGORY: Record<Exclude<Category, 'docs' | 'other'>, Building> = {
+  tests: 'yard', types: 'office', data: 'vault', scripts: 'windmill', pages: 'theatre', styles: 'dyeworks', config: 'workshop', classes: 'keep', functions: 'hall',
+}
+// Buildings with no floors to walk: they stay shut.
+const SHUT = new Set<Building>(['workshop', 'house', 'crate', 'dock'])
+export const canEnter = (b: Building) => !SHUT.has(b)
+export const isDocs = (b: Building) => b === 'library' || b === 'skill'
+
+// A file's building from the category /map gives it; from its name alone when there is none (older maps).
+export function buildingFor(file: { path: string; category?: Category }): Building {
+  const c = file.category
+  if (!c) return buildingOf(file.path)
+  if (c === 'docs') return basename(file.path) === 'SKILL.md' ? 'skill' : 'library'
+  if (c === 'other') return buildingOf(file.path) === 'keep' ? 'house' : buildingOf(file.path)
+  return BY_CATEGORY[c]
+}
+
+// The pennant on a building's roof: its language, in the design's colours (Sweetie 16).
+const PENNANTS: [RegExp, string, string][] = [
+  [/\.(py|ipynb)$/i, C.blue, 'Python'], [/\.java$/i, C.sunset, 'Java'], [/\.kts?$/i, C.dusk, 'Kotlin'],
+  [/\.[cm]?tsx?$/i, C.sky, 'TypeScript'], [/\.[cm]?jsx?$/i, C.impact, 'JavaScript'], [/\.go$/i, C.glow, 'Go'],
+  [/\.rs$/i, C.terra, 'Rust'], [/\.[ch]$/i, C.stone, 'C'], [/\.(cc|cpp|hpp)$/i, C.navy, 'C++'], [/\.cs$/i, C.plum, 'C#'],
+  [/\.swift$/i, C.thread, 'Swift'], [/\.rb$/i, C.wine, 'Ruby'], [/\.php$/i, C.mid, 'PHP'], [/(\.(sh|bash)|(^|\/)(Makefile|Dockerfile))$/, C.lime, 'Bash'],
+  [/\.sql$/i, C.teal, 'SQL'], [/\.html$/i, C.thread, 'HTML'], [/\.s?css$/i, C.sky, 'CSS'],
+]
+export function pennantOf(path: string): { color: string; language: string } | null {
+  const p = PENNANTS.find(([re]) => re.test(path))
+  return p ? { color: p[1], language: p[2] } : null
+}
+
+// "Guild hall · functions only · Go": what the hover card says about a file.
+export function buildingLabel(file: { path: string; category?: Category }) {
+  const b = BUILDINGS[buildingFor(file)], lang = pennantOf(file.path)?.language
+  return [b.name, b.job, lang].filter(Boolean).join(' · ')
+}
 
 const CODE = new Set(['py', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go', 'java', 'kt', 'kts', 'rs', 'c', 'h', 'cpp', 'cc', 'hpp', 'cs',
   'rb', 'php', 'swift', 'scala', 'lua', 'sh', 'bash', 'html', 'vue', 'svelte', 'ipynb'])
@@ -194,6 +248,7 @@ const BINARY = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp'
   'ttf', 'otf', 'mp3', 'mp4', 'wav', 'webm', 'mov', 'db', 'sqlite'])  // as backend/app/languages.py
 const SQUARE = new Set(['java', 'kt', 'kts', 'scala', 'cs'])  // Java-style islands get square keeps
 
+const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 const extOf = (path: string) => {
   const name = path.slice(path.lastIndexOf('/') + 1), dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
