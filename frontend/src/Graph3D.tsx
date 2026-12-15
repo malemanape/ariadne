@@ -162,9 +162,8 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     const file = map.files.find((f) => f.id === fileOf.get(jump.id))
     if (!file) return
     if (!canEnter(buildingFor(file))) return city.flyTo(islandOf.get(file.id) ?? null)
-    city.enter(file.id)
     const floor = file.sections.findIndex((s) => s.class?.id === jump.id || s.functions.some((fn) => fn.id === jump.id))
-    if (jump.id !== file.id && floor >= 0) city.focus(Math.min(floor, MAX_FLOORS - 1))
+    city.enter(file.id, jump.id !== file.id && floor >= 0 ? Math.min(floor, MAX_FLOORS - 1) : undefined)
   }, [city, map, jump, fileOf, islandOf])
   useEffect(() => { city?.setFog(new Set(islands.map((i) => i.path).filter((p) => !exploredFolders.has(p)))) }, [city, islands, exploredFolders])
   return (

@@ -69,7 +69,7 @@ it('keeps the key folded away, shows every call on request, and follows the step
   const thread = [{ node_id: 'f', file_path: 'app/a.py', kind: 'function', name: 'f' }, { node_id: 'g', file_path: 'app/a.py', kind: 'function', name: '_g' }]
   render(<Graph3D repoId="r" thread={thread} step={2} heat={null} selectedId="g" onSelect={() => {}} />)
   await screen.findByLabelText('Fly to an island')
-  expect(city.follow).toHaveBeenLastCalledWith({ file: 'a', node: 'g', small: 'Step 2 of 2', name: '_g()' }, expect.any(String), true)
+  await waitFor(() => expect(city.follow).toHaveBeenLastCalledWith({ file: 'a', node: 'g', small: 'Step 2 of 2', name: '_g()' }, expect.any(String), true))
   act(() => opts.onPlace!({ island: 'app', file: 'a', floor: 0 }))
   expect(screen.queryByRole('list', { name: 'Key' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Key' }))

@@ -81,16 +81,69 @@ it('hides the greenery with less scenery, and keeps every building', () => {
   expect(shown()).toEqual(before)
 })
 
+// The files whose buildings you can see, and the names shown over them.
+const standing = () => {
+  const ids: string[] = []
+  seen.scene.traverseVisible((o) => { if (o.userData.fileId) ids.push(o.userData.fileId) })
+  return ids.sort()
+}
+const SRC = PATHS.filter((p) => p.startsWith('src/'))
+
+it('opens a folder as a plate with only its files, goes through a gate to the next, and back out', () => {
+  const { box, city } = build()
+  frames(1)
+  expect(standing()).toEqual([...PATHS].sort())
+  city.flyTo('src')
+  frames()
+  expect(standing()).toEqual(SRC)
+  const names = () => [...box.querySelectorAll('div, button')].filter((e) => !e.children.length && e.textContent).map((e) => e.textContent)
+  expect(names()).toEqual(expect.arrayContaining(['a.py', 'e.py', '→ lib']))
+  stops(box).find((b) => b.textContent === '→ lib')!.click()
+  frames(10)
+  expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
+  city.back()
+  frames()
+  expect(standing()).toEqual([...PATHS].sort())
+  expect(names()).not.toContain('x.py')
+  expect(seen.camera.zoom).toBeCloseTo(1)
+})
+
+it('opens the plate first when a file is opened from afar, and keeps up with commands given on the way', () => {
+  const { city, places } = build()
+  city.enter('src/a.py', 1)
+  expect(places.at(-1)).toEqual({ island: 'src', file: 'src/a.py', floor: null })
+  frames(10)
+  expect(places.at(-1)).toEqual({ island: 'src', file: 'src/a.py', floor: 1 })
+  city.back()  // from the floor to the building, then to its folder
+  city.back()
+  city.flyTo('lib')  // before any of that has played
+  city.flyTo('src')
+  frames(12)
+  expect(places.at(-1)).toEqual({ island: 'src', file: null, floor: null })
+  expect(standing()).toEqual(SRC)
+  city.enter('lib/x.py')
+  city.flyTo(null)
+  frames(12)
+  expect(standing()).toEqual([...PATHS].sort())
+})
+
+it('cuts to the plate with reduced motion', () => {
+  const { city } = build(undefined, true)
+  city.flyTo('src')
+  frames(2)
+  expect(standing()).toEqual(SRC)
+})
+
 it('goes through islands, then buildings, with Tab, and comes back to where it was', () => {
   const { box, places, city, onPick } = build()
   const labels = stops(box).map((b) => b.getAttribute('aria-label'))
   expect(labels).toHaveLength(3)
-  expect(labels).toEqual(expect.arrayContaining(['Fly to src: 5 files', 'Fly to lib: 4 files']))
+  expect(labels).toEqual(expect.arrayContaining(['Open src: 5 files', 'Open lib: 4 files']))
   const src = stops(box).find((b) => b.textContent === 'src')!
   src.focus()
   src.click()
   expect(places.at(-1)).toEqual({ island: 'src', file: null, floor: null })
-  expect(stops(box)).toHaveLength(5)
+  expect(stops(box).map((b) => b.textContent)).toEqual(expect.arrayContaining(['a.py', 'e.py', '→ /', '→ lib']))  // its buildings, then its gates
   expect(stops(box)).toContain(document.activeElement)  // the focus came along
   ;(document.activeElement as HTMLElement).click()
   expect(onPick).toHaveBeenCalledTimes(1)

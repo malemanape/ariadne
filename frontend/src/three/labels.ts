@@ -2,7 +2,7 @@
 // A label follows a point in the scene; where two would cover each other, the more important one stays.
 import * as THREE from 'three'
 
-export type LabelKind = 'island' | 'district' | 'sign' | 'gate' | 'floor' | 'desk' | 'plaque'
+export type LabelKind = 'island' | 'district' | 'file' | 'sign' | 'gate' | 'floor' | 'desk' | 'plaque'
 export type Label = {
   el: HTMLElement
   at: THREE.Vector3
@@ -16,22 +16,28 @@ export type Label = {
 const LOOK: Record<LabelKind, string> = {
   island: 'border-2 border-ink bg-navy text-ink text-[15px]',
   district: 'border border-light bg-navy text-ink',
-  sign: 'border border-bg bg-sand text-bg',
+  file: 'border border-stone bg-bg text-ink',
+  sign: 'pointer-events-auto border border-bg bg-sand text-bg hover:bg-cream',
   gate: 'border-2 border-l-8 bg-bg text-ink',
   floor: 'pointer-events-auto border-2 border-bg bg-ink text-bg hover:bg-cream aria-pressed:bg-thread',
   desk: 'pointer-events-auto border border-light bg-bg text-ink hover:border-ink',
   plaque: 'bg-ink text-bg text-base',
 }
-const RANK: Record<LabelKind, number> = { plaque: 0, floor: 1, desk: 2, island: 3, gate: 4, sign: 5, district: 6 }
+const RANK: Record<LabelKind, number> = { plaque: 0, floor: 1, desk: 2, island: 3, sign: 4, file: 5, gate: 6, district: 7 }
 
-export type Rect = { x: number; y: number; w: number; h: number }
-// Which boxes stay, given the important ones first: each that clears every one kept before it.
+export type Rect = { x: number; y: number; w: number; h: number; nudge?: boolean }  // nudge: rather than hide, it moves a little up or down
+// Where each box goes, given the important ones first: its own place if that clears every one kept before it, one a
+// little above or below if it may, or else nowhere (null).
 export function declutter(boxes: Rect[], gap = 4) {
   const kept: Rect[] = []
   return boxes.map((b) => {
-    const clear = kept.every((k) => b.x + b.w + gap <= k.x || k.x + k.w + gap <= b.x || b.y + b.h + gap <= k.y || k.y + k.h + gap <= b.y)
-    if (clear) kept.push(b)
-    return clear
+    const step = b.h + gap, tries = b.nudge ? [0, -step, step, -step * 2, step * 2] : [0]
+    const clear = (y: number) => kept.every((k) => b.x + b.w + gap <= k.x || k.x + k.w + gap <= b.x || y + b.h + gap <= k.y || k.y + k.h + gap <= y)
+    const dy = tries.find((d) => clear(b.y + d))
+    if (dy === undefined) return null
+    const at = { ...b, y: b.y + dy }
+    kept.push(at)
+    return at
   })
 }
 
@@ -86,11 +92,12 @@ export function createLabels(container: HTMLElement) {
       if (sx < 0 || sx > w || sy < 0 || sy > h) continue  // its place is off screen
       const x = l.side === 'left' ? sx - l.w : sx - l.w / 2, y = l.side === 'left' ? sy - l.h / 2 : sy - l.h
       // Keep the whole name on screen.
-      on.push({ l, box: { x: Math.round(Math.min(Math.max(4, x), w - l.w - 4)), y: Math.round(Math.min(Math.max(4, y), h - l.h - 4)), w: l.w, h: l.h } })
+      on.push({ l, box: { x: Math.round(Math.min(Math.max(4, x), w - l.w - 4)), y: Math.round(Math.min(Math.max(4, y), h - l.h - 4)), w: l.w, h: l.h, nudge: l.rank === RANK.file } })
     }
-    const keep = declutter(on.map((o) => o.box))
-    on.forEach(({ l, box }, i) => {
-      if (!keep[i]) return
+    const kept = declutter(on.map((o) => o.box))
+    on.forEach(({ l }, i) => {
+      const box = kept[i]
+      if (!box) return
       l.el.style.transform = `translate(${box.x}px, ${box.y}px)${size === 1 ? '' : ` scale(${size})`}`
       l.el.style.visibility = 'visible'
     })

@@ -4,17 +4,19 @@ import * as THREE from 'three'
 import type { Move } from '../moves'
 import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
   blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, DISTRICT_H, mist as buildMist, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
+import { board } from './board'
 import { createEye } from './camera'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { island as buildIsland } from './island'
 import { createLabels, type Label } from './labels'
-import { buildingFor, buildingOf, canEnter, connections, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Spot } from './layout'
+import { buildingFor, buildingOf, canEnter, connections, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Island, type Spot } from './layout'
 import type { Stop } from './marks'
 import { GLOW, LIGHTS, PANE, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPixelRenderer } from './pixel'
+import { edgeAt, plan as layPlate, type Plan } from './plate'
 import { MAX_FLOORS, roomOf } from './room'
 import { createSky, seaDepth } from './sky'
 import { createTargets } from './targets'
@@ -26,6 +28,19 @@ type Edge = { source_id: string; target_id: string }
 export type Route = { id: string; name: string; path: string; handler: string | null }  // name: "GET /items/{id}"
 export type RepoMap = { files: MapFile[]; routes: Route[]; code: string[]; documented: string[]; decorated: string[]; overloads: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
 type Placed = { file: MapFile; keep: Keep; kind: Building; x: number; z: number; island: string; reach: number }  // reach: from its middle to its doorstep
+// An open folder: its buildings on a city plate, where its island was.
+type Open = {
+  path: string; group: THREE.Group; plan: Plan
+  placed: Map<string, Placed>
+  things: THREE.Object3D[]  // what can stand in front of a building
+  roads: THREE.Group  // between the files a thread or a blast joins
+  requests: Request[]
+  names: Label[]
+  props: THREE.Object3D
+  rise: Fade  // the plate, coming up or going down
+  islands: Fade  // the archipelago, out of sight until you leave
+}
+type Request = { m: THREE.Mesh; from: THREE.Vector3; gate: THREE.Vector3; to: THREE.Vector3; phase: number }  // a light on its way in through a route's gate
 
 const LOD_SEEN = 130  // world units top to bottom beyond which islands drop their buildings
 const GUIDE_PX = 76, GUIDE_H = 2.3  // Ariadne is at least this tall on screen, whatever the zoom; her height in units
@@ -34,6 +49,7 @@ const DIM = { above: 0.06, below: 0.12 }  // the other floors, while one is in f
 const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
 
 const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
 
 function entryIds(files: MapFile[]) {
   const named = files.filter((f) => ENTRY_NAMES.has(basename(f.path)))
@@ -79,9 +95,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // ---- Layout: folders are islands (layout.ts), files are keeps on them ------------------------------
   const world = new THREE.Group()
   scene.add(world)
-  const landscape = new THREE.Group()  // signposts: one group, so stepping inside hides them all
-  world.add(landscape)
-  const placed = new Map<string, Placed>()
+  const placed = new Map<string, Placed>()  // every file's building on its island
+  let open: Open | null = null  // the city plate you're on
+  // Where a file's building stands now: on the open plate (nowhere, if it is another folder's), or on its island.
+  const standing = (id: string | null | undefined) => (open ? open.placed : placed).get(id ?? '')
   const entries = entryIds(map.files)
   const fileById = new Map(map.files.map((f) => [f.id, f]))
   const kinds = new Map(map.files.map((f) => [f.id, buildingFor(f)]))
@@ -101,6 +118,31 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const islandLabels = new Map<string, Label>()
   const banners = new Map<string, THREE.Object3D[]>()  // per island: flags and pennants, which rise once its mist clears
   const names = new Map<string, Label[]>()  // per island: its own and its districts' names, which fade in then
+  const squares = new Set(islands.filter((i) => squareKeeps(filesOn(i).map((f) => f.path))).map((i) => i.path))
+  const isEntry = (id: string, isl: Island) => id === isl.frontDoor || entries.has(id)
+  // A file's building, standing at x, y, z from its island's middle, and what flies from its roof.
+  function building(id: string, isl: Island, x: number, y: number, z: number): { p: Placed; pennants: THREE.Object3D[] } {
+    const file = fileById.get(id)!, kind = kinds.get(id)!, entry = isEntry(id, isl), pennants: THREE.Object3D[] = []
+    const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length))
+    const keep = kind === 'keep' ? buildKeep({ floors, entry, square: squares.has(isl.path), r: widths.get(id) })
+      : kind === 'library' || kind === 'skill' ? buildLibrary({ floors, banner: kind === 'skill' ? C.lime : null })
+      : kind === 'hall' ? guildhall(functionsIn(file)) : kind === 'yard' ? trainingYard(functionsIn(file))
+      : { office: blueprintOffice, vault, windmill, theatre, dyeworks, workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind](seedOf(file.path))
+    if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
+    // The language: a keep's own flag takes its colour; any other building flies a pennant on its roof.
+    const lang = pennantOf(file.path)
+    if (lang && kind === 'keep' && keep.flag) keep.flag.material = new THREE.MeshBasicMaterial({ color: lang.color, side: THREE.DoubleSide })
+    else if (lang && !isDocs(kind)) {
+      const p = pennant(lang.color)
+      p.group.position.set(entry ? -0.6 : 0, keep.height - 0.15, 0)
+      keep.group.add(p.group)
+      pennants.push(p.group)
+    }
+    if (keep.flag) pennants.push(keep.flag)
+    keep.group.userData = { kind, fileId: id }
+    keep.group.position.set(x, y, z)
+    return { p: { file, keep, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: widths.get(id)! + 0.65 }, pennants }
+  }
   for (const isl of islands) {
     const land = buildIsland(isl.r, seedOf(isl.path), seaDepth(span))
     land.group.userData.island = isl.path
@@ -111,33 +153,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const flags: THREE.Object3D[] = [], texts: Label[] = []
     banners.set(isl.path, flags)
     names.set(isl.path, texts)
-    const square = squareKeeps([...isl.files, ...isl.districts.flatMap((d) => d.files)].map((f) => f.path))
     const put = (spot: Spot, x: number, z: number, y = 0) => {
-      const file = fileById.get(spot.id)!
-      const kind = kinds.get(file.id)!
-      const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length))
-      const entry = spot.id === isl.frontDoor || entries.has(file.id)
-      const keep = kind === 'keep' ? buildKeep({ floors, entry, square, r: widths.get(file.id) })
-        : kind === 'library' || kind === 'skill' ? buildLibrary({ floors, banner: kind === 'skill' ? C.lime : null })
-        : kind === 'hall' ? guildhall(functionsIn(file)) : kind === 'yard' ? trainingYard(functionsIn(file))
-        : { office: blueprintOffice, vault, windmill, theatre, dyeworks, workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind](seedOf(file.path))
-      if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
-      // The language: a keep's own flag takes its colour; any other building flies a pennant on its roof.
-      const lang = pennantOf(file.path)
-      if (lang && kind === 'keep' && keep.flag) keep.flag.material = new THREE.MeshBasicMaterial({ color: lang.color, side: THREE.DoubleSide })
-      else if (lang && !isDocs(kind)) {
-        const p = pennant(lang.color)
-        p.group.position.set(entry ? -0.6 : 0, keep.height - 0.15, 0)
-        keep.group.add(p.group)
-        flags.push(p.group)
-      }
-      if (keep.flag) flags.push(keep.flag)
-      keep.group.userData.kind = kind
-      keep.group.position.set(x, y, z)
-      keep.group.userData.fileId = file.id
-      land.decor.add(keep.group)
-      placed.set(file.id, { file, keep, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: widths.get(file.id)! + 0.65 })
-      top = Math.max(top, keep.height)
+      const { p, pennants } = building(spot.id, isl, x, y, z)
+      flags.push(...pennants)
+      land.decor.add(p.keep.group)
+      placed.set(spot.id, p)
+      top = Math.max(top, p.keep.height)
     }
     for (const s of isl.files) put(s, s.x, s.z)
     // A skill's island is a walled compound.
@@ -152,9 +173,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       land.group.add(patch.group)
       for (const s of d.files) put(s, d.x + s.x, d.z + s.z, DISTRICT_H)
       const name = `${d.name}${d.folder ? '/' : ''} · ${d.files.length} ${d.files.length === 1 ? 'file' : 'files'}`
-      texts.push(labels.add('district', name, { at: patch.plate.clone().add(patch.group.position), parent: land.group, show: () => !inside && (far || here.island === isl.path) }))
+      texts.push(labels.add('district', name, { at: patch.plate.clone().add(patch.group.position), parent: land.group, show: () => !open }))
     })
-    islandLabels.set(isl.path, labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !inside }))
+    islandLabels.set(isl.path, labels.add('island', isl.name, { at: new THREE.Vector3(0, top + 1.2, 0), parent: land.group, show: () => !open }))
     texts.push(islandLabels.get(isl.path)!)
     lod.push(land.decor)
   }
@@ -195,15 +216,24 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     return { ...w, ...built }
   })
   const ways: { a: string; b: string; path: THREE.Vector3[] }[] = [...bridges, ...walks]
-  // Signposts at an island's bridges, naming where each leads; they stand only while you're over that island.
-  const signs = new Map(islands.map((i) => [i.path, new THREE.Group()]))
-  for (const br of bridges) for (const [from, to, end] of [[br.a, br.b, br.ends[0]], [br.b, br.a, br.ends[1]]] as const) {
-    labels.add('sign', `→ ${islandAt.get(to)!.name}`, { at: new THREE.Vector3(end[0], 1.2, end[1]), parent: landscape, show: () => !inside && here.island === from })
-    signs.get(from)!.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 6), mat(C.brown), end[0], 0.6, end[1]))
-  }
   // ---- Routes: gates on the rim, each with a sand road to its handler's keep; requests come in from outside ----
   const fileAt = new Map(map.files.map((f) => [f.path, f.id]))
-  const requests: { m: THREE.Mesh; from: THREE.Vector3; gate: THREE.Vector3; to: THREE.Vector3; phase: number }[] = []
+  // A route's gate at x, z facing `turn`, on an island or a plate whose middle is `parent`'s; `p` holds its handler.
+  function routeGate(parent: THREE.Object3D, isl: Island, r: Route, p: Placed, { x, z, turn }: { x: number; z: number; turn: number }, size: number, phase: number): Request {
+    const g = buildGate(methodColor(r.name))
+    g.position.set(x, 0, z)
+    g.rotation.y = turn
+    g.scale.setScalar(size)
+    g.userData.route = r
+    const to = door(p).sub(new THREE.Vector3(isl.x, 0, isl.z)), len = Math.hypot(to.x - x, to.z - z)
+    const road = box(0.45, 0.12, len, mat(C.sand), (x + to.x) / 2, 0.065, (z + to.z) / 2)
+    road.rotation.y = Math.atan2(to.x - x, to.z - z)
+    const m = mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact))
+    m.visible = false
+    parent.add(g, road, m)
+    return { m, from: new THREE.Vector3(x + Math.sin(turn) * 5, 2.5, z + Math.cos(turn) * 5), gate: new THREE.Vector3(x, 0.6, z), to: to.setY(0.3), phase }
+  }
+  const requests: Request[] = []
   const byIsland = new Map<string, { route: Route; p: Placed }[]>()
   for (const r of map.routes) {
     const p = placed.get(fileAt.get(r.path) ?? '')
@@ -214,38 +244,22 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const angles = gateAngles(list.map(({ p }) => (p.x === isl.x && p.z === isl.z ? FRONT : Math.atan2(p.x - isl.x, p.z - isl.z))), rim)
     const size = Math.min(1, (Math.PI * 2 * rim) / (list.length * GATE))  // a full rim gets smaller gates
     list.forEach(({ route: r, p }, i) => {
-      const [x, z] = around(rim, angles[i]), g = buildGate(methodColor(r.name))
-      g.position.set(x, 0, z)
-      g.rotation.y = angles[i]
-      g.scale.setScalar(size)
-      g.userData.route = r
-      const to = door(p).sub(new THREE.Vector3(isl.x, 0, isl.z)), len = Math.hypot(to.x - x, to.z - z)
-      const road = box(0.45, 0.12, len, mat(C.sand), (x + to.x) / 2, 0.065, (z + to.z) / 2)
-      road.rotation.y = Math.atan2(to.x - x, to.z - z)
-      const [ox, oz] = around(rim + 5, angles[i])
-      const m = mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact))
-      m.visible = false
-      requests.push({ m, from: new THREE.Vector3(ox, 2.5, oz), gate: new THREE.Vector3(x, 0.6, z), to: to.setY(0.3), phase: i * 1.7 })
-      decor.add(g, road, m)
-      labels.add('gate', r.name, { at: new THREE.Vector3(isl.x + x, 2.9 * size, isl.z + z), parent: landscape, color: methodColor(r.name), show: () => !inside && here.island === path })
+      const [x, z] = around(rim, angles[i])
+      requests.push(routeGate(decor, isl, r, p, { x, z, turn: angles[i] }, size, i * 1.7))
     })
   }
   // A light flies in from outside the city, through the gate and up the road to the handler.
   const moveRequests = (t: number) => {
-    for (const r of requests) {
+    for (const r of open?.requests ?? requests) {
       const u = ((t + r.phase) % 6) / 3
       r.m.visible = u < 1
       if (u < 0.5) r.m.position.lerpVectors(r.from, r.gate, u * 2)
       else if (u < 1) r.m.position.lerpVectors(r.gate, r.to, u * 2 - 1)
     }
   }
-  for (const s of signs.values()) {
-    s.visible = false
-    landscape.add(s)
-  }
   type Built = (typeof bridges)[number]
-  // The way from one keep's door to another's: straight across a plaza, or over the bridges and stepping stones
-  // between their islands (through the air only where nothing joins them).
+  // The way from one keep's door to another's: straight across a plaza or a plate, or over the bridges and stepping
+  // stones between their islands (through the air only where nothing joins them).
   const floorPath = (a: Placed, b: Placed, y: number) => {
     const from = door(a, y), to = door(b, y)
     const legs = route(a.island, b.island, ways)
@@ -307,8 +321,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: reach * 0.05, far: reach * 5 })
     sun.shadow.camera.updateProjectionMatrix()
   }
-  const wholeSun = () => aimSun(new THREE.Vector3(), Math.max(14, span * 0.75))
-  wholeSun()
+  const lightUp = () => {
+    if (open) aimSun(open.group.position.clone().setY(0).add(world.position), open.plan.half * 1.6)
+    else aimSun(new THREE.Vector3(), Math.max(14, span * 0.75))
+  }
+  lightUp()
 
   // ---- Size: draw small, scale up crisp -----------------------------------------------------------
   const tallView = Math.max(8, span * 0.45)  // half the view's height, at zoom 1
@@ -336,12 +353,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
   const fnNames = new Map(map.files.flatMap((f) => f.sections.flatMap((s) => s.functions.map((fn) => [fn.id, fn.name]))))
   const handlerOf = (r: Route) => `${r.handler && fnNames.has(r.handler) ? `${fnNames.get(r.handler)}() in ` : ''}${basename(r.path)}`
-  // The building or gate under the pointer, or else its island. Zoomed far out the buildings are hidden: islands only.
+  // On a plate: the building or gate under the pointer (a gate leads to a route's handler, or to another folder).
+  // Out over the archipelago: the island.
   function pickAt(e: PointerEvent): { keep?: Placed; gate?: Route; island?: string } {
-    let o: THREE.Object3D | null = inside ? null : hits(e, landGroups)[0]?.object ?? null
+    let o: THREE.Object3D | null = inside ? null : hits(e, open ? [open.group] : landGroups)[0]?.object ?? null
     for (; o; o = o.parent) {
-      if (!far && o.userData.fileId) return { keep: placed.get(o.userData.fileId as string) }
-      if (!far && o.userData.route) return { gate: o.userData.route as Route }
+      if (open && o.userData.fileId) return { keep: standing(o.userData.fileId as string) }
+      if (open && o.userData.route) return { gate: o.userData.route as Route }
       if (o.userData.island !== undefined) return { island: o.userData.island as string }
     }
     return {}
@@ -376,9 +394,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       drawThread()
     }
     const { keep: p, gate, island } = pickAt(e)
-    el.style.cursor = p || gate ? 'pointer' : ''
+    el.style.cursor = p || gate || island !== undefined ? 'pointer' : ''
     if (gate) return opts.onHover(`${gate.name} · goes to ${handlerOf(gate)}`, e.clientX, e.clientY)
-    const land = island !== undefined && island !== here.island ? `Fly to ${islandAt.get(island)!.name}` : null
+    const land = island !== undefined ? `Open ${islandAt.get(island)!.name} · ${count(filesOn(islandAt.get(island)!).length)}` : null
     opts.onHover(p ? `${p.file.path} · ${buildingLabel(p.file)}` : land, e.clientX, e.clientY)
   }
   let down: [number, number] | null = null
@@ -392,7 +410,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const { keep: p, gate, island } = pickAt(e)
     if (gate) opts.onPick(gate.id)
     else if (p) opts.onPick(p.file.id)
-    else if (island !== undefined && island !== here.island) flyTo(island)
+    else if (island !== undefined) flyTo(island)
   }
   const onLeave = () => { hoverDesk(null); opts.onHover(null, 0, 0) }
   el.addEventListener('pointermove', onMove)
@@ -400,13 +418,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   el.addEventListener('pointerup', onUp)
   el.addEventListener('pointerleave', onLeave)
 
-  // ---- Levels: the archipelago, one island, inside one building ------------------------------------
+  // ---- Levels: the archipelago, one folder's city plate, inside one building -----------------------
   let here: Place = { island: null, file: null, floor: null }
   function move(place: Place) {
     const from = here
     here = place
     setTargets(from)
-    for (const [path, s] of signs) s.visible = path === place.island
     opts.onPlace?.(place)
   }
   type Inside = Interior & {
@@ -424,26 +441,27 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
 
   // ---- Keyboard: Tab goes through the islands, or the buildings of the one you're over ---------------
   const targets = createTargets(container, world, (t) => {
-    if (!targets.inView(t, camera)) aim(world.localToWorld(t.at.clone()), camera.zoom, angle())
+    if (!arrive && !fading && !targets.inView(t, camera)) aim(world.localToWorld(t.at.clone()), camera.zoom, angle())
   })
-  const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
   function setTargets(from: Place) {
     if (here.file) return targets.set('Building', [])  // inside, the floors and desks are buttons already
     if (here.island === null) {
-      return targets.set('Islands', islands.map((i) => ({ id: i.path, name: i.name, label: `Fly to ${i.name}: ${count(filesOn(i).length)}`, at: new THREE.Vector3(i.x, 1, i.z), go: () => flyTo(i.path) })), from.island)
+      return targets.set('Islands', islands.map((i) => ({ id: i.path, name: i.name, label: `Open ${i.name}: ${count(filesOn(i).length)}`, at: new THREE.Vector3(i.x, 1, i.z), go: () => flyTo(i.path) })), from.island)
     }
-    const isl = islandAt.get(here.island)!
-    targets.set(`Buildings in ${isl.name}`, filesOn(isl).map((f) => placed.get(f.id)!).map((p) => ({
-      id: p.file.id, name: basename(p.file.path), label: `Open ${p.file.path}, ${buildingLabel(p.file)}`, at: new THREE.Vector3(p.x, p.keep.height / 2, p.z), go: () => opts.onPick(p.file.id),
-    })), from.file)
+    const isl = islandAt.get(here.island)!, { plan, gates } = planOf(isl.path), at = (x: number, y: number, z: number) => new THREE.Vector3(isl.x + x, y, isl.z + z)
+    targets.set(`Buildings in ${isl.name}`, [
+      ...plan.lots.map((l) => ({ l, file: fileById.get(l.id)!, p: placed.get(l.id)! })).map(({ l, file, p }) => ({
+        id: file.id, name: basename(file.path), label: `Open ${file.path}, ${buildingLabel(file)}`, at: at(l.x, p.keep.height / 2, l.z), go: () => opts.onPick(file.id),
+      })),
+      ...gates.flatMap((g) => (g.to === undefined ? [] : [{ id: g.to, name: `→ ${islandAt.get(g.to)!.name}`, label: `Go to ${islandAt.get(g.to)!.name}`, at: at(g.x, 1.2, g.z), go: () => flyTo(g.to!) }])),
+    ], from.file ?? from.island)
   }
-  setTargets(here)
 
   // The dock's buttons and the camera keys.
   function steer(m: Move) {
     if (m === 'home') flyTo(null)
     else if (m === 'back') back()
-    else if (!fading) eye.nudge(m, m.startsWith('turn') ? drawThread : undefined)
+    else if (!fading && !arrive) eye.nudge(m, m.startsWith('turn') ? drawThread : undefined)
   }
 
   // A fade, and what comes after it. The camera holds still until it's done.
@@ -463,7 +481,113 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     controls.enableDamping = !opts.reduced
     then()
   }
-  const settle = () => moveFade(1)
+  // A flight, and what comes after it. A drag on the way cuts it short: you are there.
+  let arrive: (() => void) | null = null
+  const land = () => {
+    const then = arrive
+    arrive = null
+    then?.()
+  }
+  function fly(target: THREE.Vector3, zoom: number, then: () => void) {
+    arrive = then
+    aim(target, zoom, MAP_VIEW, undefined, land)
+  }
+  controls.addEventListener('start', land)
+  // Whatever is still under way, done: every command starts from a settled place.
+  const settle = () => { while (fading || arrive) if (fading) moveFade(1); else land() }
+
+  // ---- Plates: an open folder's files on a clean square board --------------------------------------
+  type Gate = { to?: string; route?: Route; x: number; z: number; turn: number; size: number }  // to another folder, or to a route's handler
+  const plans = new Map<string, { plan: Plan; gates: Gate[] }>()
+  function planOf(path: string) {
+    const known = plans.get(path)
+    if (known) return known
+    const isl = islandAt.get(path)!, ids = filesOn(isl).map((f) => f.id)
+    const plan = layPlate(ids.map((id) => ({ id, path: fileById.get(id)!.path, r: widths.get(id)! + 0.7, h: placed.get(id)!.keep.height })), ids.find((id) => id === isl.frontDoor) ?? ids.find((id) => entries.has(id)) ?? null)
+    // A gate towards each folder a bridge or stepping stones lead to, and one per web route near its handler.
+    const next = [...new Set(ways.flatMap((w) => (w.a === path ? [w.b] : w.b === path ? [w.a] : [])))].sort()
+    const doors = [...next.map((to) => ({ to, x: islandAt.get(to)!.x - isl.x, z: islandAt.get(to)!.z - isl.z })),
+      ...(byIsland.get(path) ?? []).map(({ route, p }) => ({ route, ...plan.lots.find((l) => l.id === p.file.id)! }))]
+    const rim = plan.half - 0.7, size = Math.min(0.7, (Math.PI * 2 * rim) / (doors.length * GATE))  // small, so one at the front hides no building
+    const angles = gateAngles(doors.map((d) => (d.x || d.z ? Math.atan2(d.x, d.z) : FRONT)), rim)
+    const gates = doors.map((d, i): Gate => ({ ...('to' in d ? { to: d.to } : { route: d.route }), ...edgeAt(angles[i], rim), size }))
+    plans.set(path, { plan, gates })
+    return plans.get(path)!
+  }
+  // Where the camera sees the whole plate.
+  function frameOf(path: string) {
+    const isl = islandAt.get(path)!, { half } = planOf(path).plan, aspect = (container.clientWidth || 1) / (container.clientHeight || 1)
+    return { at: new THREE.Vector3(isl.x, 1.5, isl.z).add(world.position), zoom: tallView / Math.max(half * 0.74 + 2.5, (half * 1.45) / aspect) }
+  }
+  function buildPlate(path: string): Open {
+    const isl = islandAt.get(path)!, { plan, gates } = planOf(path), { group, props } = board(plan, seedOf(path))
+    const on = new Map<string, Placed>(), names: Label[] = [], roads = new THREE.Group()
+    const show = () => open?.group === group && !inside && !fading
+    group.position.set(isl.x, 0, isl.z)
+    group.add(roads)
+    for (const l of plan.lots) {
+      const { p } = building(l.id, isl, l.x, 0, l.z)
+      group.add(p.keep.group)
+      on.set(l.id, p)
+      const top = new THREE.Box3().setFromObject(p.keep.group).max.y + 0.15
+      names.push(labels.add('file', basename(p.file.path), { at: new THREE.Vector3(l.x, top, l.z), parent: group, show }))
+    }
+    const requests = gates.flatMap((g, i) => {
+      const at = new THREE.Vector3(g.x, 3 * g.size, g.z)
+      if (g.route) {
+        names.push(labels.add('gate', g.route.name, { at, parent: group, color: methodColor(g.route.name), show }))
+        return [routeGate(group, isl, g.route, on.get(fileAt.get(g.route.path)!)!, g, g.size, i * 1.7)]
+      }
+      const way = buildGate(C.sand)
+      way.position.set(g.x, 0, g.z)
+      way.rotation.y = g.turn
+      way.scale.setScalar(g.size)
+      way.userData.island = g.to
+      group.add(way)
+      names.push(labels.add('sign', `→ ${islandAt.get(g.to!)!.name}`, { at, parent: group, show, onClick: () => flyTo(g.to!) }))
+      names[names.length - 1].el.tabIndex = -1  // Tab reaches the gate itself (setTargets)
+      return []
+    })
+    const things = [...group.children.filter((o) => o.userData.fileId || o.userData.route || o.userData.island !== undefined), ...props.children]
+    return { path, group, plan, placed: on, things, roads, requests, names, props, rise: fade([]), islands: fade([...lands.values(), ...bridges, ...walks].map((x) => x.group)) }
+  }
+  // The island fades while the plate comes up in its place.
+  function raise(path: string, then: () => void) {
+    const { at, zoom } = frameOf(path)
+    fly(at, zoom, () => {
+      open = buildPlate(path)
+      world.add(open.group)
+      lightUp()
+      dress()
+      repaint()
+      open.rise = fade([open.group])
+      open.rise.set(0)
+      fadeThen([[open.islands, 0], [open.rise, 1]], then)
+    })
+  }
+  // And back: the plate sinks, the islands return.
+  function lower(then: () => void) {
+    if (!open) return then()
+    const gone = open
+    gone.rise = fade([gone.group])
+    fadeThen([[gone.rise, 0], [gone.islands, 1]], () => {
+      open = null
+      labels.remove(gone.names)
+      gone.group.removeFromParent()
+      gone.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+      lightUp()
+      repaint()
+      then()
+    })
+  }
+  // To a folder's plate, or (null) out to the archipelago: out of the room, off the old plate, over, and up.
+  function travel(to: string | null, then: () => void) {
+    leaveRoom(() => {
+      solid()
+      if ((open?.path ?? null) === to) then()
+      else lower(() => (to === null ? then() : raise(to, then)))
+    })
+  }
 
   // What stands between the camera and a building (and its doorstep): anything nearer that overlaps it on screen.
   function inFront(p: Placed) {
@@ -480,13 +604,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const v = new THREE.Vector3(side, 0, 0).applyQuaternion(camera.quaternion).add(step).setY(y).project(camera)
       own.flat.expandByPoint(new THREE.Vector2(v.x, v.y))
     }
-    const around = [
-      ...lands.get(p.island)!.decor.children.filter((o) => o !== p.keep.group && o !== lands.get(p.island)!.props),
-      ...lands.get(p.island)!.props.children,
-      ...[...lands].filter(([path]) => path !== p.island).map(([, l]) => l.group),
-      ...bridges.map((b) => b.group),
-    ]
-    return around.filter((o) => {
+    return (open?.things ?? []).filter((o) => {
+      if (o === p.keep.group) return false
       const it = shape(o)
       return it.top > 0.5 && it.depth < own.depth && it.flat.intersectsBox(own.flat)
     })
@@ -509,7 +628,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // Frame the whole building, or the floor in focus, from the angle you're at.
   function aimRoom() {
     if (!inside) return
-    const p = placed.get(inside.id)!, { floor, radius, floorH, height, base } = inside
+    const p = standing(inside.id)!, { floor, radius, floorH, height, base } = inside
     const aspect = (container.clientWidth || 1) / (container.clientHeight || 1)
     const y = base + (floor === null ? height / 2 : (floor + 0.4) * floorH), tall = floor === null ? height : floorH
     const half = Math.max(radius * 0.5 + tall * 0.45 + 0.15, (radius * 1.3) / aspect)
@@ -564,33 +683,38 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       room.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
       inside = null
       px.setEdge(1)
-      wholeSun()
+      lightUp()
       then()
     })
   }
-  // Glide to an island's plaza, or (null) out to the whole archipelago.
+  // Open a folder's plate, or (null) go out to the whole archipelago.
   function flyTo(path: string | null) {
-    const isl = path === null ? null : islandAt.get(path)
-    leaveRoom(() => {
-      solid()
-      if (isl) aim(new THREE.Vector3(isl.x, 1.5, isl.z).add(world.position), tallView / Math.max(5.5, isl.r * 1.15), MAP_VIEW)
-      else aim(home, 1, MAP_VIEW)
+    const to = path !== null && islandAt.has(path) ? path : null
+    settle()
+    move({ island: to, file: null, floor: null })
+    travel(to, () => {
+      const { at, zoom } = to === null ? { at: home, zoom: 1 } : frameOf(to)
+      aim(at, zoom, MAP_VIEW)
     })
-    move({ island: isl ? path : null, file: null, floor: null })
   }
-  // One level up: from a floor to the building, from the building to its island, from the island to all of them.
+  // One level up: from a floor to the building, from the building to its folder, from the folder to all of them.
   function back() {
+    settle()
     if (inside && !inside.leaving && inside.floor !== null && !inside.crowded && inside.floors.length > 1) focus(null)
     else flyTo(here.file ? here.island : null)
   }
-  // Step inside: the camera holds still while the walls fade, then moves in at the same angle.
-  function enter(id: string) {
+  // Open a file, at one of its floors or at all of them: its folder's plate first, then inside.
+  function enter(id: string, floor?: number) {
     const p = placed.get(id)
     if (!p || !canEnter(p.kind)) return  // workshops, houses, crates and docks stay shut
     settle()
-    if (inside?.id === id) return
-    if (inside) { leaveRoom(() => {}); settle() }
-    solid()
+    if (inside?.id === id) return floor === undefined ? undefined : focus(floor)
+    move({ island: p.island, file: id, floor: null })
+    travel(p.island, () => stepIn(id, floor))
+  }
+  // The camera holds still while the walls fade, then moves in at the same angle.
+  function stepIn(id: string, floor?: number) {
+    const p = standing(id)!
     const docs = isDocs(p.kind)
     const room = (docs ? libraryInterior : keepInterior)(p.file.sections, roomOf(p.file, map, docs))
     // Open towards the camera, wherever it is: a round keep turns, a hall mirrors.
@@ -601,13 +725,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if (sx * sz < 0) for (const f of room.floors) { f.sign.x *= -1; f.sign.z *= -1 }  // the other corner is on the left now
     } else room.group.rotation.y = az - FRONT
     room.group.position.set(p.x, 0, p.z)
-    const shell = fade([p.keep.group, guide.group, cast, landscape, ...inFront(p)])
+    const shell = fade([p.keep.group, guide.group, cast, ...inFront(p)])
     world.add(room.group)
     room.visit(visited)
     paint(room)
     const now: Inside = { ...room, id, floor: null, shell, dims: new Map(), signs: [], names: [], leaving: false }
     inside = now
-    now.floor = room.crowded || room.floors.length === 1 ? floorOf(visited) ?? 0 : null
+    now.floor = floor !== undefined && floor < room.floors.length ? floor : room.crowded || room.floors.length === 1 ? floorOf(visited) ?? 0 : null
     now.signs = room.floors.map((f, i) => labels.add('floor', f.name, {
       at: f.sign, parent: room.floors[0].group.parent!, side: 'left', onClick: () => focus(now.floor === i && room.floors.length > 1 ? null : i),
       show: () => inside === now && !now.leaving && !fading,
@@ -632,25 +756,26 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     stepAt = step
     const p = step && placed.get(step.file)
     if (!step || !p) return
-    plaque = labels.add('plaque', step.name, { at: new THREE.Vector3(), parent: world, small: step.small, color, show: () => (!inside || inside.id === step.file) })
+    plaque = labels.add('plaque', step.name, { at: new THREE.Vector3(), parent: world, small: step.small, color, show: () => !!standing(step.file) && (!inside || inside.id === step.file) })
     if (!camera) return
-    if (inside && !inside.leaving && inside.id === step.file) {
+    settle()
+    if (inside && inside.id === step.file) {
       const floor = floorOf(step.node)
       if (inside.floor !== null && floor !== undefined) focus(floor)
       return
     }
-    settle()
-    leaveRoom(() => {
-      solid()
-      ghosts = fade(inFront(p))
-      fadeThen([[ghosts, 0.15]], () => aim(new THREE.Vector3(p.x, p.keep.height * 0.45, p.z).add(world.position), tallView / Math.max(5, p.keep.height * 0.95), angle()))
-    })
     move({ island: p.island, file: null, floor: null })
+    travel(p.island, () => {
+      const there = standing(step.file)!
+      ghosts = fade(inFront(there))
+      fadeThen([[ghosts, 0.15]], () => aim(new THREE.Vector3(there.x, there.keep.height * 0.45, there.z).add(world.position), tallView / Math.max(5, there.keep.height * 0.95), angle()))
+    })
   }
   // Over the keep's roof; inside, over the desk itself (or the room, for a step on the whole file).
   function placePlaque() {
-    if (!plaque || !stepAt) return
-    const p = placed.get(stepAt.file)!, desk = inside?.desks.find((d) => d.userData.id === stepAt!.node)
+    const p = standing(stepAt?.file)
+    if (!plaque || !stepAt || !p) return
+    const desk = inside?.desks.find((d) => d.userData.id === stepAt!.node)
     plaque.parent = desk ?? world
     if (desk) plaque.at.set(0, 1.2, 0)
     else plaque.at.set(p.x, inside ? inside.base + inside.height : p.keep.height + 1.1, p.z)
@@ -672,7 +797,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   let thick = false  // the pointer is on the thread
   // On the side of the building that faces the camera, at the floor of the class that holds the step.
   function knotSpot(s: NonNullable<Stop>, toward: THREE.Vector3) {
-    const p = placed.get(s.file)!, floors = canEnter(p.kind) ? Math.min(MAX_FLOORS, Math.max(1, p.file.sections.length)) : 1
+    const p = standing(s.file)!, floors = canEnter(p.kind) ? Math.min(MAX_FLOORS, Math.max(1, p.file.sections.length)) : 1
     const y = s.floor === null ? p.keep.height * 0.6 : (p.keep.height * 0.85 * (s.floor + 0.5)) / floors
     return new THREE.Vector3(p.x + toward.x * p.reach * 0.85, Math.max(0.5, y), p.z + toward.z * p.reach * 0.85)
   }
@@ -682,24 +807,46 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     beads = []
     knotAt = knots.stops.map(() => null)
     const toward = angle().setY(0).normalize(), side = new THREE.Vector3(-toward.z, 0, toward.x)
-    const pts: THREE.Vector3[] = [], at: number[] = []  // the arc's control points; the one each knot sits on
-    knots.stops.forEach((s, i) => {
-      if (!s || !placed.has(s.file)) return
-      const p = knotSpot(s, toward)
-      p.addScaledVector(side, knotAt.filter((k) => k && k.distanceTo(p) < 0.6).length * 0.8)  // steps on one floor sit side by side
-      if (!pts.length) pts.push(door(placed.get(s.file)!, 0.05))  // it rises from step 1's doorstep
+    // Its runs: one over the whole archipelago; on a plate, one per visit to this folder, in and out by its edge.
+    type Run = { pts: THREE.Vector3[]; at: number[] }  // the arcs' control points, and the step each one leads to
+    const runs: Run[] = []
+    let run: Run | null = null, away: string | null = null  // away: the folder the thread is in meanwhile
+    const arcTo = ({ pts, at }: Run, p: THREE.Vector3, i: number) => {
       const prev = pts[pts.length - 1], mid = prev.clone().lerp(p, 0.5)
       mid.y = Math.max(prev.y, p.y) + 1.2 + prev.distanceTo(p) * 0.12  // a raised arc, higher for a longer way
       pts.push(mid, p)
+      at.push(i, i)
+    }
+    knots.stops.forEach((s, i) => {
+      const elsewhere = s && placed.get(s.file), here = s && standing(s.file)
+      if (!s || !elsewhere) return
+      if (!here) {
+        if (run) arcTo(run, wayOut(elsewhere.island), i)
+        run = null
+        away = elsewhere.island
+        return
+      }
+      const p = knotSpot(s, toward)
+      p.addScaledVector(side, knotAt.filter((k) => k && k.distanceTo(p) < 0.6).length * 0.8)  // steps on one floor sit side by side
+      if (!run) runs.push(run = { pts: [away === null ? door(here, 0.05) : wayOut(away)], at: [i] })  // it rises from step 1's doorstep
+      arcTo(run, p, i)
       knotAt[i] = p
-      at[i] = pts.length - 1
     })
-    if (pts.length < 3) return
+    for (const r of runs) drawRun(r.pts, r.at.findLastIndex((i) => i <= knots.current))
+    moveBeads(clock.getElapsedTime())
+  }
+  // Where the thread leaves the open plate for another folder: over that folder's gate.
+  function wayOut(to: string) {
+    const isl = islandAt.get(open!.path)!, other = islandAt.get(to)!, { plan, gates } = planOf(open!.path)
+    const { x, z } = gates.find((g) => g.to === to) ?? edgeAt(Math.atan2(other.x - isl.x, other.z - isl.z), plan.half)
+    return new THREE.Vector3(isl.x + x, 1.6, isl.z + z)
+  }
+  // One run of arcs through `pts`, walked as far as point `reached`.
+  function drawRun(pts: THREE.Vector3[], reached: number) {
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
-    const reached = at.slice(0, knots.current + 1).filter((v) => v !== undefined)
     const n = Math.max(60, Math.round(curve.getLength() * 6)), all = curve.getPoints(n)
-    const cut = Math.round(((reached[reached.length - 1] ?? 0) / (pts.length - 1)) * n)
-    const unit = ((camera.top - camera.bottom) / (container.clientHeight || 1)) * (thick ? 1.4 : 1)  // world units per CSS pixel at zoom 1
+    const cut = Math.round((Math.max(0, reached) / (pts.length - 1)) * n)
+    const unit = ((camera.top - camera.bottom) / (container.clientHeight || 1) / (open ? frameOf(open.path).zoom : 1)) * (thick ? 1.4 : 1)  // world units per CSS pixel, seen whole
     const tube = (points: THREE.Vector3[], r: number, m: THREE.Material, order: number) => {
       const c = new THREE.CatmullRomCurve3(points), t = new THREE.Mesh(new THREE.TubeGeometry(c, points.length * 2, r, 8), m)
       t.renderOrder = order
@@ -722,7 +869,6 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       }
     }
     tube(all, unit * 2, ghostMat, 63)
-    moveBeads(clock.getElapsedTime())
   }
   // One knot per step (null: not in the city) and the current one, 0-based; then the HTML knots to pin over them.
   function setKnots(stops: Stop[], current: number) {
@@ -769,19 +915,27 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const steps = ids.filter((id) => placed.has(id))
     const grew = steps.length === shown.length + 1 && shown.every((id, i) => steps[i] === id)
     for (const br of bridges) br.deck.emissive.set('#000000')  // a walk cut short may have left one glowing
-    const last = placed.get(steps[steps.length - 1] ?? '')
-    if (grew && shown.length && !opts.reduced) {
-      host = last!.keep.group
-      const pts = floorPath(placed.get(shown[shown.length - 1])!, last!, 0)
-      const far = lengthsOf(pts).reduce((a, b) => a + b, 0)
-      walk = { pts, start: clock.getElapsedTime(), time: Math.min(4, Math.max(1.1, far / 12)) }  // a long way takes longer, up to a point
-    } else if (last) {
-      walk = null
-      host?.scale.set(1, 1, 1)
-      host = null
-      guide.group.position.copy(door(last, 0))
-    }
+    const last = standing(steps[steps.length - 1]), before = standing(shown[shown.length - 1])
     shown = steps
+    if (!grew || !last || !before || opts.reduced) return stand()
+    host = last.keep.group
+    const pts = floorPath(before, last, 0)
+    const far = lengthsOf(pts).reduce((a, b) => a + b, 0)
+    walk = { pts, start: clock.getElapsedTime(), time: Math.min(4, Math.max(1.1, far / 12)) }  // a long way takes longer, up to a point
+  }
+  // Ariadne at the last step here, or else by the entry.
+  function stand() {
+    const p = standing(shown.findLast((id) => standing(id))) ?? standing(open?.plan.entry) ?? start
+    walk = null
+    host?.scale.set(1, 1, 1)
+    host = null
+    if (p) guide.group.position.copy(door(p, 0))
+  }
+  // The same thread and marks, on whichever buildings stand now.
+  function repaint() {
+    show(marked)
+    stand()
+    drawThread()
   }
 
   let mood: Mood = 'golden'
@@ -792,6 +946,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     flock.visible = critters && mood === 'golden'
     swarm.visible = critters && mood === 'night'
     for (const land of lands.values()) land.props.visible = scenery
+    if (open) open.props.visible = scenery
     sky.near.visible = scenery
   }
   const paint = (room: Interior) => {
@@ -813,6 +968,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     if (inside) paint(inside)
   }
   setMood('golden')
+  setTargets(here)
 
   // What glows in this mode: lit floors (file id -> floor indexes) in the mood's window colour, rings around keeps
   // (file id -> colour), and the roads between two `linked` files (bridges between their islands) in `pathColor`.
@@ -850,11 +1006,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     }
   }
   let hot: THREE.MeshLambertMaterial[] = []  // lit windows that breathe at night
-  function show({ floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map(), walk: ids = [], warmth = new Map() }: {
-    floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number>
-  }) {
+  type Marked = { floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number> }
+  let marked: Marked = {}
+  function show(marks: Marked) {
+    marked = marks
+    const { floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map(), walk: ids = [], warmth = new Map() } = marks
     guide.ball.scale.setScalar(left)
-    const o = placed.get(origin ?? '')
+    const o = standing(origin)
     bull.group.visible = !!o
     if (o) {
       bull.group.position.set(o.x + Math.sin(FRONT - 0.9) * (o.reach + 0.4), 0, o.z + Math.cos(FRONT - 0.9) * (o.reach + 0.4))
@@ -865,7 +1023,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     inside?.visit(at)
     const [glass, glow] = GLOW[mood]
     hot = []
-    for (const [id, p] of placed) {
+    for (const [id, p] of open?.placed ?? placed) {
       const lit = new Set(floors.get(id) ?? [])
       p.keep.windows.forEach((w, i) => {
         const on = p.keep.windows.length === 1 ? lit.size > 0 : lit.has(i)  // one window: lit if any floor is
@@ -881,7 +1039,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const w of waves) w.visible = false
     bull.axe.rotation.x = 0
     for (const [id, color] of rings) {
-      const p = placed.get(id)
+      const p = standing(id)
       if (!p) continue
       const ring = mesh(new THREE.TorusGeometry(p.reach + 0.1, 0.1, 6, 40), mat(color, color), p.x, 0.1, p.z)
       ring.rotation.x = Math.PI / 2
@@ -889,6 +1047,18 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       blast?.rings.push({ m: ring, hop: hops.get(id) ?? 1 })
     }
     for (const r of roads.values()) r.mat.color.set(linked.has(r.a) && linked.has(r.b) ? pathColor : C.light)
+    if (open) {  // a plate has streets: an import shows as a road of its own only where the thread or the blast uses it
+      for (const o of open.roads.children) (o as THREE.Mesh).geometry.dispose()
+      open.roads.clear()
+      for (const { a, b } of roads.values()) {
+        const pa = standing(a), pb = standing(b)
+        if (!pa || !pb || !linked.has(a) || !linked.has(b)) continue
+        const from = door(pa).sub(open.group.position), to = door(pb).sub(open.group.position)
+        const strip = box(0.4, 0.12, from.distanceTo(to), mat(pathColor), (from.x + to.x) / 2, 0.06, (from.z + to.z) / 2)
+        strip.rotation.y = Math.atan2(to.x - from.x, to.z - from.z)
+        open.roads.add(strip)
+      }
+    }
     // Across islands: the thread lights the bridges it crosses, a blast the ones it spreads over (and the islands
     // behind them, hop by hop), hotspots whole islands by their busiest file.
     for (const br of bridges) br.deck.color.copy(br.plain)
@@ -1010,14 +1180,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     return { x: controls.target.x - world.position.x, z: controls.target.z - world.position.z, w, h }
   }
 
-  let pulsing: THREE.Group | null = null
+  let pulsing: string | null = null
   function pulse(id: string | null) {
-    pulsing?.scale.set(1, 1, 1)
-    pulsing = id ? placed.get(id)?.keep.group ?? null : null
+    standing(pulsing)?.keep.group.scale.set(1, 1, 1)
+    pulsing = id
   }
 
   // ---- Loop ---------------------------------------------------------------------------------------
-  let far = false
   const clock = new THREE.Clock()
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
@@ -1027,13 +1196,15 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       moveBeads(t)
       moveBlast(t)
       moveRequests(t)
-      for (const land of lands.values()) if (land.decor.visible) land.move(t)
+      if (!open) for (const land of lands.values()) if (land.decor.visible) land.move(t)
       for (const br of bridges) if (br.kind === 'rope') br.group.position.set(Math.sin(t * 1.3 + br.ends[0][0]) * 0.06, 0, Math.cos(t * 1.1 + br.ends[0][1]) * 0.06)
       for (const w of hot) w.emissiveIntensity = 0.75 + 0.25 * Math.sin(t * 2)
       world.position.y = Math.sin(t * 0.4) * 0.12  // the archipelago drifts
       sky.drift(t)
-      for (const p of placed.values()) if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
-      for (const p of placed.values()) if (p.keep.spin) p.keep.spin.rotation.z = t * 0.5  // windmill sails
+      for (const p of (open?.placed ?? placed).values()) {
+        if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
+        if (p.keep.spin) p.keep.spin.rotation.z = t * 0.5  // windmill sails
+      }
     }
     if (walk) {
       const u = Math.min(1, (t - walk.start) / walk.time)
@@ -1053,15 +1224,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     }
     if (inside && !opts.reduced) inside.move(t)
     if (fading) moveFade((t - fading.start) / FADE_S)
-    if (pulsing && !opts.reduced) {
-      const k = 1 + 0.08 * Math.abs(Math.sin(t * 4))
-      pulsing.scale.set(k, 1, k)
-    }
+    if (open) open.group.position.y = (open.rise.opacity - 1) * 4
+    const k = opts.reduced ? 1 : 1 + 0.08 * Math.abs(Math.sin(t * 4))
+    standing(pulsing)?.keep.group.scale.set(k, 1, k)
     eye.tick()
     // Zoomed far out, islands become labelled shapes: buildings and decoration hide.
     const seen = (camera.top - camera.bottom) / camera.zoom
-    far = seen > LOD_SEEN
-    for (const decor of lod) decor.visible = !far || inside !== null
+    for (const decor of lod) decor.visible = seen <= LOD_SEEN
     guide.group.scale.setScalar(Math.min(3, Math.max(0.7, (GUIDE_PX * seen) / (container.clientHeight || 1) / GUIDE_H)))
     placePlaque()
     yarn.visible = !inside
