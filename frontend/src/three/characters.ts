@@ -180,8 +180,6 @@ export function daedalus() {
   return { group: g, wings }
 }
 
-export const firefly = (x: number, y: number, z: number) => mesh(new THREE.SphereGeometry(0.13, 6, 4), mat(C.lime, C.lime), x, y, z)
-
 export function bird(s = 1) {
   const g = new THREE.Group()
   const wings = [-1, 1].map((side) => {

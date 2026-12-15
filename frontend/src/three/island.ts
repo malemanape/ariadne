@@ -206,8 +206,10 @@ export function island(r: number, seed: number, fallTo = 24) {
     low.add(mesh(new THREE.DodecahedronGeometry(0.35), mat(C.light), rx, 0.2, rz))
   }
   props.add(bake(low))
+  const treesAt: [number, number][] = []
   for (let k = 0; k < trees; k++) {  // one by one: a tree in the way of the thread fades on its own
     const [tx, tz] = rim(R() * Math.PI * 2, 0.6)
+    treesAt.push([tx, tz])
     props.add(tree(tx, tz, 0.55 + R() * 0.4, seed + k * 977))
   }
   g.add(decor)
@@ -216,5 +218,5 @@ export function island(r: number, seed: number, fallTo = 24) {
     for (const s of streaks) s.m.position.y = s.len * (0.5 - ((s.at + (t * 2.4) / s.len) % 1)) * 0.9
   }
   move(0)
-  return { group: g, decor, props, detail, grass, fallsAt, move }
+  return { group: g, decor, props, detail, grass, fallsAt, treesAt, move }
 }

@@ -82,7 +82,7 @@ export default function Graph3D({ map: given, ...props }: Props) {
   }
 
   if (regions.length && !region) {
-    return <RegionMap regions={regions} of={of} thread={impact ? NO_THREAD : thread} step={step} mood={moodFor({ impact: !!impact, heat: !!props.heat })} presenting={!!props.presenting} onOpen={leaveFor} />
+    return <RegionMap regions={regions} of={of} thread={impact ? NO_THREAD : thread} step={step} mood={moodFor({ impact: !!impact, heat: !!props.heat })} presenting={!!props.presenting} plain={localStorage.getItem(PLAIN) === 'on'} onOpen={leaveFor} />
   }
   return <Archipelago key={at} {...props} map={part} error={error} jump={jump && jump.n > spent ? jump : null} region={region && { name: region.name, leave: () => leaveFor(null) }} />
 }

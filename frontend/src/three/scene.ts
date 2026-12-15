@@ -2,13 +2,14 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import type { Move } from '../moves'
-import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
+import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, walls, type Keep, type Section,
   blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, DISTRICT_H, mist as buildMist, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
 import { bake, instances, merged } from './bake'
 import { createBatch, type One } from './batch'
 import { board, walledBlock } from './board'
 import { createEye, FLY_S } from './camera'
-import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
+import { ariadne as buildAriadne, minotaur } from './characters'
+import { createCritters, skyBird } from './critters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { island as buildIsland } from './island'
@@ -339,34 +340,14 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const MAP_VIEW = new THREE.Vector3(48, 38.7, 48).multiplyScalar(Math.max(1, span / 40))  // camera offset from its target: outside even a big archipelago and its cloud sea
   controls.target.copy(home)
   camera.position.copy(home).add(MAP_VIEW)
-  // Critters: birds circling at golden hour, fireflies over the plazas at night. Decoration only.
-  const R = rng(islands.length)
-  const birds = Array.from({ length: 5 }, (_, i) => {
-    const b = bird(0.9 + R() * 0.5)
-    return { ...b, r: span * (0.2 + R() * 0.25), y: 8 + R() * 4, phase: i * 1.3, speed: 0.1 + R() * 0.08 }
-  })
-  const flies = islands.slice(0, 20).flatMap((isl) => Array.from({ length: 5 }, () => {
-    const a = R() * Math.PI * 2, d = isl.r * Math.sqrt(R()), y = 1 + R() * 2.5
-    return { dot: firefly(isl.x + Math.sin(a) * d, y, isl.z + Math.cos(a) * d), y, phase: R() * 6 }
-  }))
-  const flock = new THREE.Group(), swarm = new THREE.Group(), cast = new THREE.Group()
-  flock.add(...birds.map((b) => b.group))
-  swarm.add(...flies.map((f) => f.dot))
-  cast.add(bull.group, flock, swarm)  // one group, so stepping inside hides them without losing who was out
+  const critters = createCritters(), cast = new THREE.Group()
+  cast.add(bull.group, critters.near, critters.far)  // one group, so stepping inside hides them without losing who was out
   world.add(cast)
-  function moveCritters(t: number) {
-    if (flock.visible) for (const b of birds) {
-      const a = b.phase + t * b.speed
-      b.group.position.set(Math.sin(a) * b.r - world.position.x, b.y, Math.cos(a) * b.r - world.position.z)
-      b.group.rotation.y = a + Math.PI / 2
-      b.flap(t + b.phase)
-    }
-    if (swarm.visible) for (const f of flies) {
-      f.dot.position.y = f.y + Math.sin(t * 0.8 + f.phase) * 0.4
-      f.dot.visible = Math.sin(t * 1.7 + f.phase * 3) > -0.6  // they blink
-    }
-  }
-  moveCritters(0)
+  // The small ones live where you are: by the trees of the islands, or of the open plate.
+  const settleCritters = () => (open
+    ? critters.live([{ x: open.group.position.x, z: open.group.position.z, r: open.plan.half, trees: open.plan.trees }], open.group.position, open.plan.half * 2)
+    : critters.live(islands.map((i) => ({ x: i.x, z: i.z, r: i.r, trees: lands.get(i.path)!.treesAt })), new THREE.Vector3(-world.position.x, 0, -world.position.z), span))
+  settleCritters()
 
   // The sun stays low at the front left, far enough out to light (and shadow) the whole city.
   const aimSun = (at: THREE.Vector3, reach: number) => {
@@ -646,6 +627,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       open = buildPlate(key)
       world.add(open.group)
       lightUp()
+      settleCritters()
       dress()
       repaint()
       open.rise = fade([open.group])
@@ -664,6 +646,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       gone.group.removeFromParent()
       gone.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
       lightUp()
+      settleCritters()
       repaint()
       then()
     })
@@ -1076,10 +1059,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   let mood: Mood = 'golden'
   // What's there only for looks. "Less scenery" drops all of it, presenter mode just the critters.
   let scenery = true, presenting = false, slow = 0
+  const lively = () => !opts.reduced && scenery && !presenting && slow < SLOW.critters
   function dress() {
-    const critters = scenery && !presenting && slow < SLOW.critters
-    flock.visible = critters && mood === 'golden'
-    swarm.visible = critters && mood === 'night'
+    critters.show(lively() ? mood : null)
     for (const land of lands.values()) {
       land.props.visible = scenery
       land.detail.visible = slow < SLOW.undersides
@@ -1257,7 +1239,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const SPARKS = 14
   const clearings = new Map<string, { start: number; sparks: THREE.Group }>()
   const risings: { start: number; banners: THREE.Object3D; names: Label[] }[] = []
-  const lifting: { start: number; b: ReturnType<typeof bird>; x: number; z: number; a: number }[] = []
+  const lifting: { start: number; b: ReturnType<typeof skyBird>; x: number; z: number; a: number }[] = []
   function setFog(unexplored: Set<string>) {
     for (const isl of islands) {
       const on = unexplored.has(isl.path)
@@ -1298,8 +1280,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       banners.get(path)!.visible = true
       if (opts.reduced) continue
       risings.push({ start: t, banners: banners.get(path)!, names: names.get(path) ?? [] })
-      for (let k = 0; k < 3 && scenery && !presenting; k++) {
-        const b = bird(0.7 + k * 0.1)
+      for (let k = 0; k < 3 && lively(); k++) {
+        const b = skyBird(0.7 + k * 0.1)
         world.add(b.group)
         lifting.push({ start: t + k * 0.15, b, x: isl.x, z: isl.z, a: FRONT + k * 2.1 })
       }
@@ -1344,7 +1326,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     pace(t)
     moveClearings(t)  // with reduced motion too: then it is a short fade
     if (!opts.reduced) {
-      moveCritters(t)
+      critters.move(t, camera)
       moveBeads(t)
       moveBlast(t)
       moveRequests(t)

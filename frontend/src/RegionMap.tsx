@@ -11,10 +11,11 @@ import { useReducedMotion } from './useReducedMotion'
 const NONE = '\n'  // the select's value for no region; a region's path can be "" (the root's own files)
 
 // The level above the archipelago, for repos with more files than one can hold: pick a region to open it.
-export default function RegionMap({ regions, of, thread, step, mood, presenting, onOpen }: {
+export default function RegionMap({ regions, of, thread, step, mood, presenting, plain = false, onOpen }: {
   regions: Region[]
   of: (path: string) => string | undefined  // the region a file is in
   thread: ThreadStep[]; step?: number; mood: Mood; presenting: boolean
+  plain?: boolean  // "Less scenery", as set inside a region
   onOpen: (path: string) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -24,10 +25,10 @@ export default function RegionMap({ regions, of, thread, step, mood, presenting,
   useEffect(() => { go.current = onOpen })
   useEffect(() => {
     if (!box.current) return
-    const m = createRegions(box.current, regions, { reduced, onOpen: (path) => go.current(path) })
+    const m = createRegions(box.current, regions, { reduced, plain, onOpen: (path) => go.current(path) })
     setMap(m)
     return () => { m.dispose(); setMap(null) }
-  }, [regions, reduced])
+  }, [regions, reduced, plain])
   useEffect(() => { map?.setMood(mood) }, [map, mood])
   useEffect(() => { map?.setThread(jumpsOf(thread, of, step)) }, [map, thread, of, step])
   useEffect(() => { map?.setPresenting(presenting) }, [map, presenting])

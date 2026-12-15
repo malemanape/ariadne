@@ -193,6 +193,31 @@ it('draws a big repo in few calls: buildings that look the same are one batch, a
   expect(calls()).toBeLessThan(near / 2)
 })
 
+it('has critters on the islands and on a plate, but none when presenting, with less scenery, reduced motion or a slow device', () => {
+  const critters = () => {
+    let n = 0
+    seen.scene.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && o.renderOrder === 40) n++ })
+    return n
+  }
+  const { city } = build()
+  frames(1)
+  expect(critters()).toBeGreaterThan(0)
+  city.setPresenting(true)
+  expect(critters()).toBe(0)
+  city.setPresenting(false)
+  city.setScenery(false)
+  expect(critters()).toBe(0)
+  city.setScenery(true)
+  city.flyTo('src')
+  frames()
+  expect(critters()).toBeGreaterThan(0)
+  for (let i = 0; i < 70; i++) { vi.advanceTimersByTime(100); loop!() }  // 10 frames a second
+  expect(critters()).toBe(0)
+  build(undefined, true)
+  frames(1)
+  expect(critters()).toBe(0)
+})
+
 it('cuts to the plate with reduced motion', () => {
   const { city } = build(undefined, true)
   city.flyTo('src')

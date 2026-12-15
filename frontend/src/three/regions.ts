@@ -5,10 +5,12 @@ import type { Move } from '../moves'
 import { bake } from './bake'
 import { rng } from './builders'
 import { createEye } from './camera'
+import { createCritters } from './critters'
 import { islet } from './island'
 import { createLabels, type Label } from './labels'
 import { MAX_ISLETS, seedOf, type Region } from './layout'
 import { LIGHTS, type Mood } from './mood'
+import { createPace, SLOW } from './pace'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
 import { createSky } from './sky'
@@ -31,7 +33,7 @@ export function jumpsOf(steps: { file_path: string }[], of: (path: string) => st
   })
 }
 
-export function createRegions(container: HTMLElement, regions: Region[], { reduced, onOpen }: { reduced: boolean; onOpen: (path: string) => void }) {
+export function createRegions(container: HTMLElement, regions: Region[], { reduced, plain = false, onOpen }: { reduced: boolean; plain?: boolean; onOpen: (path: string) => void }) {
   const px = createPixelRenderer(container), el = px.renderer.domElement
   el.setAttribute('role', 'img')
   el.setAttribute('aria-label', '3D view of the repo: each top folder is a region, a cluster of islands')
@@ -132,7 +134,16 @@ export function createRegions(container: HTMLElement, regions: Region[], { reduc
     })
   }
 
+  // The whale and the dragon pass here too; the small ones would be too small to see.
+  const critters = createCritters()
+  scene.add(critters.far)
+  let mood: Mood = 'golden', presenting = false, slow = 0
+  const dress = () => critters.show(reduced || plain || presenting || slow >= SLOW.critters ? null : mood)
+  const pace = createPace((level) => { slow = level; dress() }), clock = new THREE.Clock()
+
   function setMood(m: Mood) {
+    mood = m
+    dress()
     const l = LIGHTS[m]
     sky.setMood(m)
     fill.color.set(l.sky)
@@ -144,7 +155,10 @@ export function createRegions(container: HTMLElement, regions: Region[], { reduc
   setMood('golden')
 
   px.renderer.setAnimationLoop(() => {
+    const t = clock.getElapsedTime()
+    pace(t)
     eye.tick()
+    critters.move(t, camera)
     sky.follow(camera)
     px.render(scene, camera)
     labels.update(camera)
@@ -158,6 +172,8 @@ export function createRegions(container: HTMLElement, regions: Region[], { reduc
       else if (m !== 'back') eye.nudge(m)  // there is nothing above
     },
     setPresenting(on: boolean) {
+      presenting = on
+      dress()
       eye.controls.enablePan = eye.controls.enableRotate = !on
       labels.scale(on ? 1.25 : 1)
     },
