@@ -66,6 +66,23 @@ it('starts still, turns in 45° steps, zooms, and comes home', () => {
   expect(seen.camera.zoom).toBeCloseTo(1)
 })
 
+it('hides the greenery with less scenery, and keeps every building', () => {
+  const { city } = build()
+  const shown = () => {
+    let files = 0, all = 0
+    seen.scene.traverseVisible((o) => { all++; if (o.userData.fileId) files++ })
+    return { files, all }
+  }
+  frames(1)
+  const before = shown()
+  city.setScenery(false)
+  const after = shown()
+  expect(after.files).toBe(PATHS.length)
+  expect(after.all).toBeLessThan(before.all)
+  city.setScenery(true)
+  expect(shown()).toEqual(before)
+})
+
 it('goes through islands, then buildings, with Tab, and comes back to where it was', () => {
   const { box, places, city, onPick } = build()
   const labels = stops(box).map((b) => b.getAttribute('aria-label'))

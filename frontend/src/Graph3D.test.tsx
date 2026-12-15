@@ -11,7 +11,7 @@ const MAP: RepoMap = {
   code: [], documented: [], decorated: [], overloads: [], routes: [], imports: [], calls: [{ source_id: 'f', target_id: 'g' }], inherits: [], links: [], embeds: [],
 }
 let opts: CityOptions
-const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), steer: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), setKnots: vi.fn(), pinKnots: vi.fn(), setFocus: vi.fn(), pulse: vi.fn(), dispose: vi.fn(),
+const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), steer: vi.fn(), setScenery: vi.fn(), setPresenting: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), setKnots: vi.fn(), pinKnots: vi.fn(), setFocus: vi.fn(), pulse: vi.fn(), dispose: vi.fn(),
   setFog: vi.fn(), view: () => ({ x: 0, z: 0, w: 10, h: 10 }), islands: [{ path: 'app', name: 'app', x: 0, z: 0, r: 3 }, { path: 'docs', name: 'docs', x: 9, z: 0, r: 2 }] }
 vi.mock('./three/scene', () => ({ createCity: (_: unknown, __: unknown, o: CityOptions) => { opts = o; return city } }))  // no WebGL in jsdom
 vi.mock('./api', () => ({ api: () => Promise.resolve(MAP) }))
@@ -52,6 +52,17 @@ it('explains how to move the first time, then keeps that behind the ?', async ()
   render(<Graph3D repoId="r" thread={[]} heat={null} onSelect={() => {}} />)
   fireEvent.click(await screen.findByRole('button', { name: 'How to move' }))
   expect(screen.getByRole('region', { name: 'How to move' })).toBeTruthy()
+})
+
+it('remembers less scenery, and shows only the scene while presenting', async () => {
+  localStorage.clear()
+  const { rerender } = render(<Graph3D repoId="r" thread={[]} heat={null} onSelect={() => {}} onPresent={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Less scenery' }))
+  expect(city.setScenery).toHaveBeenLastCalledWith(false)
+  expect(localStorage.getItem('ariadne.plain')).toBe('on')
+  rerender(<Graph3D repoId="r" thread={[]} heat={null} onSelect={() => {}} onPresent={() => {}} presenting />)
+  expect(city.setPresenting).toHaveBeenLastCalledWith(true)
+  expect(screen.queryAllByRole('button')).toEqual([])
 })
 
 it('keeps the key folded away, shows every call on request, and follows the step being played', async () => {

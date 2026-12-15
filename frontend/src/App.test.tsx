@@ -40,6 +40,22 @@ it('switches modes with the top-bar tabs, each with its own side panel', async (
   expect(screen.queryByRole('group', { name: 'Pixel size' })).toBeNull()
 })
 
+it('presents with P: only the view stays, until P or the exit button', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.keyDown(window, { key: 'p' })  // nothing to present yet
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  const asking = await screen.findByLabelText('Question')
+  fireEvent.keyDown(asking, { key: 'p' })  // typing
+  expect(screen.queryByRole('button', { name: /Exit presenter mode/ })).toBeNull()
+  fireEvent.keyDown(window, { key: 'p' })
+  expect(screen.queryByRole('button', { name: 'Fold the side panel' })).toBeNull()
+  expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Exit presenter mode/ }))
+  expect(screen.getByRole('group', { name: 'Mode' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '3D' }).getAttribute('aria-pressed')).toBe('true')
+})
+
 it('folds the side panel to a rail, remembers it, and ] opens it again', async () => {
   localStorage.clear()
   render(<App />)

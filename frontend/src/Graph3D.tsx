@@ -18,7 +18,8 @@ import { useReducedMotion } from './useReducedMotion'
 const floorName = (s: Section) => (s.class ? `class ${s.class.name}` : 'Functions')
 
 const ALL = '\n'  // the select's value for no island; a folder path can be "" (the root)
-const ARCHIPELAGO: Place = { island: null, file: null, floor: null }
+const PLAIN = 'ariadne.plain'
+const ARCHIPELAGO: Place= { island: null, file: null, floor: null }
 
 // What a screen reader hears when you move to another level.
 const many = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`
@@ -30,7 +31,7 @@ type Hotspots = { files: Record<string, number> }
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map: given, jump, lit }: {
+export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map: given, jump, lit, presenting = false, onPresent }: {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
   heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
@@ -39,6 +40,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   map?: RepoMap | null  // the parent's copy of /map; fetched here when not given
   jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
   lit?: string[]  // file paths to ring in `sky`: what an answer was based on
+  presenting?: boolean; onPresent?: () => void  // presenter mode: only the scene, its names and the thread
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [fetched, setMap] = useState<RepoMap | null>(null)
@@ -105,6 +107,13 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   useEffect(() => { city?.setFocus(focus && knotted) }, [city, focus, knotted])
 
   useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
+  useEffect(() => { city?.setPresenting(presenting) }, [city, presenting])
+  const [plain, setPlain] = useState(() => localStorage.getItem(PLAIN) === 'on')  // less scenery
+  useEffect(() => { city?.setScenery(!plain) }, [city, plain])
+  const togglePlain = () => {
+    setPlain(!plain)
+    localStorage.setItem(PLAIN, plain ? 'off' : 'on')
+  }
 
   useEffect(() => {
     if (!city) return
@@ -160,7 +169,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   useEffect(() => { city?.setFog(new Set(islands.map((i) => i.path).filter((p) => !exploredFolders.has(p)))) }, [city, islands, exploredFolders])
   return (
     <div className="flex h-full w-full flex-col bg-bg">
-      {city && (
+      {city && !presenting && (
         <div className="relative z-20 flex flex-wrap items-center gap-2 border-b-2 border-slate bg-bg px-3 py-2 text-sm">
           <Breadcrumb parts={[
             { name: 'Archipelago', go: () => city.flyTo(null) },
@@ -183,8 +192,9 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
               </label>
             </>
           )}
+          <button className="btn ml-auto min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={plain} onClick={togglePlain} title="Hide trees, clouds and animals">Less scenery</button>
           {key.length > 0 && (
-            <div className="relative ml-auto">
+            <div className="relative">
               <button className="btn min-h-11" aria-expanded={keyOpen} onClick={() => setKeyOpen(!keyOpen)}>Key</button>
               {keyOpen && (
                 <ul className="absolute top-full right-0 z-10 mt-2 w-72 space-y-1 panel p-3" aria-label="Key">
@@ -202,10 +212,15 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
       )}
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
-        {city && map && !inside && (
+        {city && map && !inside && !presenting && (
           <ExploredCounter folders={islands.filter((i) => exploredFolders.has(i.path)).length} totalFolders={islands.length} files={exploredFiles} totalFiles={map.files.length} />
         )}
-        {city && <Dock onMove={city.steer}>{!inside && <CornerMap city={city} explored={exploredFolders} />}</Dock>}
+        {city && !presenting && <Dock onMove={city.steer}>{!inside && <CornerMap city={city} explored={exploredFolders} />}</Dock>}
+        {city && !presenting && onPresent && (
+          <button className="btn-primary absolute bottom-3 left-3 z-20 min-h-11 border-bg bg-impact px-4" onClick={onPresent} aria-keyshortcuts="P">
+            <span aria-hidden>▶</span> Presenter mode <kbd aria-hidden className="ml-1 border border-bg px-1 font-mono">P</kbd>
+          </button>
+        )}
         <p className="sr-only" aria-live="polite">{moved && announce(island, inside)}</p>
         {city && knotted && (
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">

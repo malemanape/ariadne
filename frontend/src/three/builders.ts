@@ -129,11 +129,13 @@ export function rng(seed: number) {
 
 // An island: the tiled plaza on top, a grassy rim, an uneven rock underneath, and its own mix of vines, waterfalls,
 // bushes, trees, boulders and flowers from `seed`. Decoration only: none of it carries meaning.
-// Returns the rock (always shown), the decoration (hidden when zoomed far out) and `move`, which sways the vines
-// and runs the water at time t. `grass` lights up with the island (hotspots, blast radius).
+// Returns the rock (always shown), what stands on it (`decor`, hidden when zoomed far out: the scene adds the buildings
+// there, next to the greenery in `props`, which "Less scenery" hides) and `move`, which sways the vines and runs the
+// water at time t. `grass` lights up with the island (hotspots, blast radius).
 export function island(r: number, seed: number) {
   const R = rng(seed)
-  const g = new THREE.Group(), decor = new THREE.Group()
+  const g = new THREE.Group(), decor = new THREE.Group(), props = new THREE.Group()
+  decor.add(props)
   const tile = r > 6 ? 1.6 : 1.0, n = Math.ceil(r / tile)
   const spots: [number, number, boolean][] = []
   for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
@@ -169,13 +171,13 @@ export function island(r: number, seed: number) {
     vine.add(box(0.09, len, 0.09, mat(R() > 0.4 ? C.green : C.teal), 0, -len / 2, 0))
     for (let l = 0; l < 3; l++) vine.add(mesh(new THREE.SphereGeometry(0.11, 6, 4), mat(C.lime), 0.06, -0.1 - R() * len, 0))
     vineAt.push(vine)
-    decor.add(vine)
+    props.add(vine)
   }
   for (let k = 0; k < falls; k++) {  // a waterfall: a lip across the rim, a long fall, mist at the bottom
     const a = Math.PI * (0.15 + R() * 0.7) + k * Math.PI, [fx, fz] = rim(a, -0.12), len = r * 1.4 + R() * 2
     const fall = box(0.95, len, 0.16, mat(C.sky, C.blue), fx, -0.25 - len / 2, fz)
     fall.rotation.y = a
-    decor.add(fall)
+    props.add(fall)
     for (let s = 0; s < 4; s++) {  // foam sliding down the fall
       const m = box(0.16, 0.7, 0.18, mat(C.glow, C.sky), ((s * 37) % 70) / 100 - 0.35, 0, 0.02)
       fall.add(m)
@@ -184,21 +186,21 @@ export function island(r: number, seed: number) {
     const [lx, lz] = rim(a, 0.3)
     const lip = box(1.0, 0.12, 0.9, mat(C.glow, C.sky), lx, -0.02, lz)
     lip.rotation.y = a
-    decor.add(lip)
-    for (let k2 = 0; k2 < 4; k2++) decor.add(mesh(new THREE.SphereGeometry(0.25 + R() * 0.2, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.8, -0.3 - len, fz + (R() - 0.5) * 0.8))
+    props.add(lip)
+    for (let k2 = 0; k2 < 4; k2++) props.add(mesh(new THREE.SphereGeometry(0.25 + R() * 0.2, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.8, -0.3 - len, fz + (R() - 0.5) * 0.8))
   }
   for (let k = 0; k < 5 + Math.floor(R() * 5); k++) {  // bushes and flowers along the rim
     const [bx, bz] = rim(R() * Math.PI * 2, 0.35)
-    decor.add(mesh(new THREE.IcosahedronGeometry(0.28 + R() * 0.25, 0), mat(R() > 0.5 ? C.green : C.lime), bx, 0.15, bz))
-    if (R() > 0.5) decor.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), mat(R() > 0.5 ? C.wine : C.impact), bx + 0.25, 0.1, bz))
+    props.add(mesh(new THREE.IcosahedronGeometry(0.28 + R() * 0.25, 0), mat(R() > 0.5 ? C.green : C.lime), bx, 0.15, bz))
+    if (R() > 0.5) props.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), mat(R() > 0.5 ? C.wine : C.impact), bx + 0.25, 0.1, bz))
   }
   for (let k = 0; k < trees; k++) {
     const [tx, tz] = rim(R() * Math.PI * 2, 0.6)
-    decor.add(tree(tx, tz, 0.55 + R() * 0.4))
+    props.add(tree(tx, tz, 0.55 + R() * 0.4))
   }
   if (R() > 0.4) {
     const [rx, rz] = rim(R() * Math.PI * 2, 0.5)
-    decor.add(mesh(new THREE.DodecahedronGeometry(0.35), mat(C.light), rx, 0.2, rz))
+    props.add(mesh(new THREE.DodecahedronGeometry(0.35), mat(C.light), rx, 0.2, rz))
   }
   g.add(decor)
   const move = (t: number) => {
@@ -206,7 +208,7 @@ export function island(r: number, seed: number) {
     for (const s of streaks) s.m.position.y = s.len * (0.5 - ((s.at + (t * 2.4) / s.len) % 1)) * 0.9
   }
   move(0)
-  return { group: g, decor, grass, move }
+  return { group: g, decor, props, grass, move }
 }
 
 // A walled district: a ring of wall blocks with a gap for the gate, facing the camera.

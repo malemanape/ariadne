@@ -40,7 +40,8 @@ export function createLabels(container: HTMLElement) {
   layer.className = 'pointer-events-none absolute inset-0 overflow-hidden'
   container.append(layer)
   let labels: Label[] = []
-  const measure = (l: Label) => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
+  let size = 1  // presenter mode: 1.25
+  const measure = (l: Label) => { l.w = l.el.offsetWidth * size; l.h = l.el.offsetHeight * size }
   document.fonts?.ready.then(() => labels.forEach(measure))  // the web font is wider or narrower than its fallback
 
   function add(kind: LabelKind, text: string, { at, parent, show = () => true, color, small, side = 'above', onClick }: {
@@ -50,7 +51,7 @@ export function createLabels(container: HTMLElement) {
     side?: 'above' | 'left'; onClick?: () => void
   }): Label {
     const el = document.createElement(onClick ? 'button' : 'div')
-    el.className = `absolute top-0 left-0 px-2 py-0.5 font-display text-sm leading-5 font-semibold whitespace-nowrap ${LOOK[kind]}`
+    el.className = `absolute top-0 left-0 origin-top-left px-2 py-0.5 font-display text-sm leading-5 font-semibold whitespace-nowrap ${LOOK[kind]}`
     if (kind === 'gate') el.style.borderColor = color ?? ''
     if (kind === 'plaque') el.style.boxShadow = `4px 4px 0 ${color}`
     if (small) {
@@ -90,7 +91,7 @@ export function createLabels(container: HTMLElement) {
     const keep = declutter(on.map((o) => o.box))
     on.forEach(({ l, box }, i) => {
       if (!keep[i]) return
-      l.el.style.transform = `translate(${box.x}px, ${box.y}px)`
+      l.el.style.transform = `translate(${box.x}px, ${box.y}px)${size === 1 ? '' : ` scale(${size})`}`
       l.el.style.visibility = 'visible'
     })
   }
@@ -99,5 +100,9 @@ export function createLabels(container: HTMLElement) {
     l.el.textContent = text
     measure(l)
   }
-  return { add, remove, relabel, update, dispose: () => layer.remove() }
+  function scale(k: number) {
+    size = k
+    labels.forEach(measure)
+  }
+  return { add, remove, relabel, update, scale, dispose: () => layer.remove() }
 }

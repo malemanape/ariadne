@@ -113,6 +113,9 @@
 /* The side column slides in when it opens (App.tsx; only with motion allowed). */
 @keyframes panel-in { from { transform: translateX(32px); opacity: 0; } }
 
+/* Presenter mode, 2 s without moving the pointer (App.tsx). */
+.idle, .idle * { cursor: none !important; }
+
 /* The thread's knots: the current one pulses a ring; hover or focus grows a knot. */
 .knot {
   transform: translate(-50%, -50%);

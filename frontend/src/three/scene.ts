@@ -474,7 +474,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       own.flat.expandByPoint(new THREE.Vector2(v.x, v.y))
     }
     const around = [
-      ...lands.get(p.island)!.decor.children.filter((o) => o !== p.keep.group),
+      ...lands.get(p.island)!.decor.children.filter((o) => o !== p.keep.group && o !== lands.get(p.island)!.props),
+      ...lands.get(p.island)!.props.children,
       ...[...lands].filter(([path]) => path !== p.island).map(([, l]) => l.group),
       ...bridges.map((b) => b.group),
     ]
@@ -777,6 +778,14 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
 
   let mood: Mood = 'golden'
+  // What's there only for looks. "Less scenery" drops all of it, presenter mode just the critters.
+  let scenery = true, presenting = false
+  function dress() {
+    const critters = scenery && !presenting
+    flock.visible = critters && mood === 'golden'
+    swarm.visible = critters && mood === 'night'
+    for (const land of lands.values()) land.props.visible = scenery
+  }
   const paint = (room: Interior) => {
     const [glass, glow] = PANE[mood]
     room.glass.color.set(glass)
@@ -792,8 +801,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     sun.color.set(l.sun)
     sun.intensity = l.sunPower
     rim.intensity = l.rim
-    flock.visible = m === 'golden'
-    swarm.visible = m === 'night'
+    dress()
     guide.lantern(m === 'night')
     if (inside) paint(inside)
   }
@@ -963,7 +971,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       for (const b of banners.get(path) ?? []) b.visible = true
       if (opts.reduced) continue
       risings.push({ start: t, banners: banners.get(path) ?? [], names: names.get(path) ?? [] })
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 3 && scenery && !presenting; k++) {
         const b = bird(0.7 + k * 0.1)
         world.add(b.group)
         lifting.push({ start: t + k * 0.15, b, x: isl.x, z: isl.z, a: FRONT + k * 2.1 })
@@ -1073,6 +1081,14 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     view,
     islands: islands.map(({ path, name, x, z, r }) => ({ path, name, x, z, r })),
     setMood,
+    setScenery(on: boolean) { scenery = on; dress() },
+    // Presenter mode: bigger names, no dragging, no critters.
+    setPresenting(on: boolean) {
+      presenting = on
+      controls.enablePan = controls.enableRotate = !on
+      labels.scale(on ? 1.25 : 1)
+      dress()
+    },
     show,
     pulse,
     focus,
