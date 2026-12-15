@@ -151,6 +151,30 @@ it('opens a walled block of a huge folder as its own plate, and climbs back out 
   expect(standing()).toHaveLength(132)
 })
 
+it('follows a thread into another folder by way of the islands, and stays on the plate within one', () => {
+  const { city, places } = build()
+  const step = (file: string, n: number) => ({ file, node: file, small: `Step ${n} of 3`, name: file })
+  city.setKnots(['src/a.py', 'src/b.py', 'lib/x.py'].map((file) => ({ file, floor: 0 })), 2)
+  city.follow(step('src/a.py', 1), '#fff', true)
+  frames(8)
+  expect(standing()).toEqual(SRC)
+  city.follow(step('src/b.py', 2), '#fff', true)
+  const within = Array.from({ length: 8 }, () => { frames(1); return standing().length })
+  expect(new Set(within)).toEqual(new Set([SRC.length]))
+  const near = seen.camera.zoom
+  city.follow(step('lib/x.py', 3), '#fff', true)
+  const out = Array.from({ length: 14 }, () => { frames(1); return { files: standing().length, zoom: seen.camera.zoom } })
+  expect(out.some((f) => f.files === PATHS.length && f.zoom < near / 2)).toBe(true)  // back out over both islands
+  expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
+  expect(places.at(-1)).toEqual({ island: 'lib', file: null, floor: null })
+  // Cut short on the way, it still ends where the last step is.
+  city.follow(step('src/a.py', 1), '#fff', true)
+  frames(2)
+  city.follow(step('lib/x.py', 3), '#fff', true)
+  frames(14)
+  expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
+})
+
 it('cuts to the plate with reduced motion', () => {
   const { city } = build(undefined, true)
   city.flyTo('src')

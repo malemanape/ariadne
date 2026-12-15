@@ -5,7 +5,7 @@ import type { Move } from '../moves'
 import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
   blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, DISTRICT_H, mist as buildMist, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
 import { board, walledBlock } from './board'
-import { createEye } from './camera'
+import { createEye, FLY_S } from './camera'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
@@ -536,9 +536,10 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
   // Where the camera sees the whole plate.
   function frameOf(key: string) {
-    const isl = islandOf(key)!, { half } = planOf(key).plan, aspect = (container.clientWidth || 1) / (container.clientHeight || 1)
-    return { at: new THREE.Vector3(isl.x, 1.5, isl.z).add(world.position), zoom: tallView / Math.max(half * 0.74 + 2.5, (half * 1.45) / aspect) }
+    const isl = islandOf(key)!, { half } = planOf(key).plan
+    return { at: new THREE.Vector3(isl.x, 1.5, isl.z).add(world.position), zoom: tallView / Math.max(half * 0.74 + 2.5, (half * 1.45) / camAspect()) }
   }
+  const camAspect = () => (container.clientWidth || 1) / (container.clientHeight || 1)
   function buildPlate(key: string): Open {
     const isl = islandOf(key)!, { plan, gates } = planOf(key), { group, props } = board(plan, seedOf(key))
     const on = new Map<string, Placed>(), names: Label[] = [], roads = new THREE.Group()
@@ -615,6 +616,47 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if ((open?.key ?? null) === to) then()
       else lower(() => (to === null ? then() : raise(to, then)))
     })
+  }
+
+  // The thread goes on in another folder: back out to the two islands, one arc drawn from this one to that, then down
+  // into its plate.
+  let leap: { group: THREE.Group; start: number } | null = null
+  function leapTo(to: string, then: () => void) {
+    const a = islandOf(open!.key)!, b = islandOf(to)!
+    leaveRoom(() => {
+      solid()
+      lower(() => {
+        const from = new THREE.Vector3(a.x, 1, a.z), end = new THREE.Vector3(b.x, 1, b.z), far = from.distanceTo(end), mid = from.clone().lerp(end, 0.5)
+        const reach = far / 2 + Math.max(a.r, b.r) + 3, zoom = tallView / (reach * Math.max(0.8, 1 / camAspect())), at = mid.clone().add(world.position)
+        const curve = new THREE.CatmullRomCurve3([from, mid.setY(3 + far * 0.2), end]), unit = ((tallView * 2) / (container.clientHeight || 1)) / zoom
+        const group = new THREE.Group()
+        for (const [r, m, order] of [[7.5, inkMat, 60], [5.5, walkMat, 61]] as const) {
+          const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, unit * r, 8), m)
+          tube.renderOrder = order
+          tube.geometry.setDrawRange(0, 0)
+          group.add(tube)
+        }
+        world.add(group)
+        leap = { group, start: Infinity }
+        fly(at, zoom, () => {
+          leap!.start = clock.getElapsedTime()
+          fly(at, zoom, () => {  // holds still while the arc draws itself
+            group.removeFromParent()
+            for (const m of group.children) (m as THREE.Mesh).geometry.dispose()
+            leap = null
+            raise(to, then)
+          })
+        })
+      })
+    })
+  }
+  function moveLeap(t: number) {
+    if (!leap) return
+    const u = Math.min(1, Math.max(0, (t - leap.start) / (FLY_S * 0.8)))
+    for (const m of leap.group.children) {
+      const { geometry } = m as THREE.Mesh
+      geometry.setDrawRange(0, Math.floor((geometry.index!.count * u) / 3) * 3)
+    }
   }
 
   // What stands between the camera and a building (and its doorstep): anything nearer that overlaps it on screen.
@@ -797,7 +839,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     }
     const key = plateOf(step.file)
     move(placeAt(key))
-    travel(key, () => {
+    const go = open && islandOf(open.key) !== islandOf(key) && !opts.reduced ? leapTo : travel
+    go(key, () => {
       const there = standing(step.file)!
       ghosts = fade(inFront(there))
       fadeThen([[ghosts, 0.15]], () => aim(new THREE.Vector3(there.x, there.keep.height * 0.45, there.z).add(world.position), tallView / Math.max(5, there.keep.height * 0.95), angle()))
@@ -915,7 +958,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if (!pin) return
       if (at) world.localToWorld(v.copy(at)).project(camera)
       const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h
-      const on = !!at && !inside && x > 0 && x < w && y > 0 && y < h
+      const on = !!at && !inside && !leap && x > 0 && x < w && y > 0 && y < h
       pin.style.visibility = on ? 'visible' : 'hidden'
       if (on) Object.assign(pin.style, { left: `${x}px`, top: `${y}px` })
     })
@@ -1273,7 +1316,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     for (const decor of lod) decor.visible = seen <= LOD_SEEN
     guide.group.scale.setScalar(Math.min(3, Math.max(0.7, (GUIDE_PX * seen) / (container.clientHeight || 1) / GUIDE_H)))
     placePlaque()
-    yarn.visible = !inside
+    yarn.visible = !inside && !leap
+    moveLeap(t)
     sky.follow(camera)
     px.render(scene, camera)
     labels.update(camera)
