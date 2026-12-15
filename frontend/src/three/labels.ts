@@ -2,7 +2,7 @@
 // A label follows a point in the scene; where two would cover each other, the more important one stays.
 import * as THREE from 'three'
 
-export type LabelKind = 'island' | 'district' | 'file' | 'sign' | 'gate' | 'floor' | 'desk' | 'plaque'
+export type LabelKind = 'island' | 'block' | 'district' | 'file' | 'sign' | 'gate' | 'floor' | 'desk' | 'plaque'
 export type Label = {
   el: HTMLElement
   at: THREE.Vector3
@@ -15,6 +15,7 @@ export type Label = {
 
 const LOOK: Record<LabelKind, string> = {
   island: 'border-2 border-ink bg-navy text-ink text-[15px]',
+  block: 'pointer-events-auto border-2 border-ink bg-navy text-ink hover:bg-slate',
   district: 'border border-light bg-navy text-ink',
   file: 'border border-stone bg-bg text-ink',
   sign: 'pointer-events-auto border border-bg bg-sand text-bg hover:bg-cream',
@@ -23,7 +24,7 @@ const LOOK: Record<LabelKind, string> = {
   desk: 'pointer-events-auto border border-light bg-bg text-ink hover:border-ink',
   plaque: 'bg-ink text-bg text-base',
 }
-const RANK: Record<LabelKind, number> = { plaque: 0, floor: 1, desk: 2, island: 3, sign: 4, file: 5, gate: 6, district: 7 }
+const RANK: Record<LabelKind, number> = { plaque: 0, floor: 1, desk: 2, island: 3, block: 3, sign: 4, district: 5, file: 6, gate: 7 }
 
 export type Rect = { x: number; y: number; w: number; h: number; nudge?: boolean }  // nudge: rather than hide, it moves a little up or down
 // Where each box goes, given the important ones first: its own place if that clears every one kept before it, one a

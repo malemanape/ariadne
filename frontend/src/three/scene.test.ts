@@ -127,6 +127,30 @@ it('opens the plate first when a file is opened from afar, and keeps up with com
   expect(standing()).toEqual([...PATHS].sort())
 })
 
+it('opens a walled block of a huge folder as its own plate, and climbs back out through it', () => {
+  const many = (dir: string, n: number) => Array.from({ length: n }, (_, i) => `app/pages/deep/${dir}/f${i}.py`)
+  const { box, city, places } = build(repo(['app/main.py', 'app/pages/x.py', ...many('ui', 100), ...many('lib', 30)]))
+  const island = 'app/pages/deep'
+  city.flyTo(island)
+  frames()
+  expect(standing()).toHaveLength(1)  // its entry; the rest is behind walls
+  stops(box).find((b) => b.textContent === 'ui/')!.click()
+  frames(8)
+  expect(standing()).toEqual(many('ui', 100).sort())
+  expect(places.at(-1)).toEqual({ island, block: `${island}\nui/`, file: null, floor: null })
+  city.enter('app/pages/deep/lib/f7.py')  // on another block: that one opens first
+  frames(12)
+  expect(places.at(-1)).toMatchObject({ block: `${island}\nlib/`, file: 'app/pages/deep/lib/f7.py' })
+  city.back()
+  frames()
+  city.back()
+  frames()
+  expect(places.at(-1)).toEqual({ island, file: null, floor: null })
+  city.back()
+  frames()
+  expect(standing()).toHaveLength(132)
+})
+
 it('cuts to the plate with reduced motion', () => {
   const { city } = build(undefined, true)
   city.flyTo('src')

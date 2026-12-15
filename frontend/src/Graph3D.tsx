@@ -23,7 +23,8 @@ const ARCHIPELAGO: Place= { island: null, file: null, floor: null }
 
 // What a screen reader hears when you move to another level.
 const many = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`
-const announce = (island?: Island, file?: MapFile) => (file ? `Opened ${fileName(file.path)}: ${many(file.sections.length, 'floor')}`
+const announce = (island?: Island, file?: MapFile, block?: string) => (file ? `Opened ${fileName(file.path)}: ${many(file.sections.length, 'floor')}`
+  : block ? `Opened ${block.split('\n').slice(1).join(' › ')}`
   : island ? `Opened ${island.name}: ${many(filesOn(island).length, 'file')}` : 'Showing the whole archipelago')
 
 type Hotspots = { files: Record<string, number> }
@@ -173,6 +174,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
           <Breadcrumb parts={[
             { name: 'Archipelago', go: () => city.flyTo(null) },
             ...(island ? [{ name: island.name, go: () => city.flyTo(island.path) }] : []),
+            ...(place.block?.split('\n').slice(1).map((name, i) => ({ name, go: () => city.flyTo(place.block!.split('\n').slice(0, i + 2).join('\n')) })) ?? []),  // walled blocks
             ...(inside ? [{ name: fileName(inside.path), go: () => city.focus(null) }] : []),
             ...(inside && place.floor !== null && inside.sections[place.floor] ? [{ name: floorName(inside.sections[place.floor]) }] : []),
           ]} />
@@ -220,7 +222,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
             <span aria-hidden>▶</span> Presenter mode <kbd aria-hidden className="ml-1 border border-bg px-1 font-mono">P</kbd>
           </button>
         )}
-        <p className="sr-only" aria-live="polite">{moved && announce(island, inside)}</p>
+        <p className="sr-only" aria-live="polite">{moved && announce(island, inside, place.block)}</p>
         {city && knotted && (
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             {thread.map((s, i) => (

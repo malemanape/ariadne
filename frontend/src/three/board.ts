@@ -2,10 +2,10 @@
 // streets with lamps where they cross, the park with its fountain, trees and flower beds. Where they go: plate.ts.
 import * as THREE from 'three'
 import { bake, instances } from './bake'
-import { box, mat, mesh, own, rng } from './builders'
+import { box, DISTRICT_GROUNDS, mat, mesh, own, rng } from './builders'
 import { tree } from './island'
 import { C } from './palette'
-import { TILE, type Plan } from './plate'
+import { cells, GROUND, TILE, type Block, type District, type Plan } from './plate'
 
 function lamp(x: number, z: number) {
   const g = new THREE.Group()
@@ -30,6 +30,32 @@ function flowerBed(x: number, z: number) {
   return g
 }
 
+// A district: its own ground colour inside a pale curb (`scene === 'plate-big'`).
+function districtGround({ x, z, w }: District, tint: string) {
+  const g = new THREE.Group(), side = w / 2
+  g.add(box(w, GROUND, w, mat(tint), 0, GROUND / 2, 0))
+  for (const s of [-1, 1]) g.add(box(w + 0.25, 0.18, 0.25, mat(C.light), 0, 0.1, s * side), box(0.25, 0.18, w + 0.25, mat(C.light), s * side, 0.1, 0))
+  g.position.set(x, 0, z)
+  return g
+}
+
+// A district too big to show: a wall with towers and a gate, a few plain roofs behind it.
+export function walledBlock({ x, z, w }: Block, tint: string, seed: number) {
+  const g = new THREE.Group(), R = rng(seed), side = w / 2 - 0.2, n = Math.max(2, Math.floor(w / 2.6))
+  g.add(box(w, GROUND, w, mat(tint), 0, GROUND / 2, 0))
+  for (const s of [-1, 1]) {
+    g.add(box(w - 0.4, 1.2, 0.35, mat(C.light), 0, 0.6, s * side), box(0.35, 1.2, w - 0.4, mat(C.light), s * side, 0.6, 0))
+    for (const s2 of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.45, 0.5, 1.7, 8), mat(C.light), s * side, 0.85, s2 * side), mesh(new THREE.ConeGeometry(0.6, 0.7, 8), mat(C.wine), s * side, 2.05, s2 * side))
+  }
+  g.add(box(0.9, 0.9, 0.1, mat(C.brown), 0, 0.5, side + 0.18))
+  for (const [cx, cz] of cells(n, (w - 1.6) / n)) {
+    const h = 0.7 + R() * 1.1
+    g.add(box(0.9, h, 0.9, mat([C.sand, C.mid, C.terra][Math.floor(R() * 3)]), cx, h / 2, cz), mesh(new THREE.ConeGeometry(0.75, 0.6, 4).rotateY(Math.PI / 4), mat([C.wine, C.brown, C.teal][Math.floor(R() * 3)]), cx, h + 0.3, cz))
+  }
+  g.position.set(x, 0, z)
+  return bake(g)
+}
+
 // Returns the whole board, and what "Less scenery" hides of it: the greenery (`props`), one child per tree, so one in
 // the way of the camera can fade on its own.
 export function board(plan: Plan, seed: number) {
@@ -40,6 +66,7 @@ export function board(plan: Plan, seed: number) {
   spots.forEach((_, i) => tiles.setColorAt(i, ((i % n) + Math.floor(i / n)) % 2 ? stone : mid))
   ground.add(box(side + 0.4, 0.9, side + 0.4, mat(C.slate), 0, -0.75, 0))
   plan.streets.forEach((s, i) => ground.add(box(s.w, 0.05, s.d, mat(C.light), s.x, 0.02 + (i % 2) * 0.005, s.z)))
+  plan.districts.forEach((d, i) => ground.add(districtGround(d, DISTRICT_GROUNDS[i % DISTRICT_GROUNDS.length])))
   for (const [x, z] of plan.lamps) ground.add(lamp(x, z))
   const { park } = plan, R = rng(seed)
   if (park.w > 0) ground.add(box(park.w, 0.12, park.w, mat(C.green), park.x, 0.06, park.z), fountain(park.x, park.z))
