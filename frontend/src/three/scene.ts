@@ -120,7 +120,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const keep = kind === 'keep' ? buildKeep({ floors, entry, square, r: widths.get(file.id) })
         : kind === 'library' || kind === 'skill' ? buildLibrary({ floors, banner: kind === 'skill' ? C.lime : null })
         : kind === 'hall' ? guildhall(functionsIn(file)) : kind === 'yard' ? trainingYard(functionsIn(file))
-        : { office: blueprintOffice, vault, windmill, theatre, dyeworks, workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind]()
+        : { office: blueprintOffice, vault, windmill, theatre, dyeworks, workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind](seedOf(file.path))
       if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
       // The language: a keep's own flag takes its colour; any other building flies a pennant on its roof.
       const lang = pennantOf(file.path)

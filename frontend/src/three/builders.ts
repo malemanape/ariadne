@@ -268,42 +268,72 @@ export function library({ floors = 1, banner = null as string | null } = {}): Ke
   return { group: g, windows: [glass], flag, height: 0.3 + h + 0.8 }
 }
 
-// A config file: a low workshop with a slanted roof and a chimney.
+// A ring of iron around a barrel.
+function hoop(r: number, thick: number, x: number, y: number, z: number) {
+  const h = mesh(new THREE.TorusGeometry(r, thick, 4, 14), mat(C.slate), x, y, z)
+  h.rotation.x = Math.PI / 2
+  return h
+}
+
+// A config file: a workshop. Stone footing, plank walls, a lean-to over a bench with an anvil, a smoking chimney, a
+// barrel, a gear for a sign. This, `house` and `crate` are the prototype's.
 export function workshop(): Keep {
-  const g = new THREE.Group()
-  g.add(box(1.5, 1.0, 1.2, mat(C.terra), 0, 0.5, 0))
-  const roof = box(1.7, 0.12, 1.4, mat(C.brown), 0, 1.15, 0)
-  roof.rotation.z = 0.25
-  g.add(roof)
-  g.add(mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.9, 8), mat(C.slate), 0.45, 1.45, -0.25))
-  const glass = own(C.bg)
-  g.add(box(0.4, 0.35, 0.05, glass, -0.3, 0.6, 0.61))
-  g.add(box(0.4, 0.65, 0.05, mat(C.brown), 0.35, 0.33, 0.61))
-  g.rotation.y = FRONT
-  return { group: g, windows: [glass], height: 1.9 }
+  const g = new THREE.Group(), glass = own(C.bg)
+  g.add(box(1.7, 0.18, 1.4, mat(C.light), 0, 0.09, 0), box(1.5, 0.95, 1.2, mat(C.terra), 0, 0.65, 0))
+  for (let k = 0; k < 5; k++) g.add(box(1.52, 0.04, 1.22, mat(C.brown), 0, 0.3 + k * 0.18, 0))  // plank lines
+  const roof = gable(1.8, 1.5, 0.6, C.brown), lean = box(1.0, 0.06, 0.6, mat(C.sand), 0.95, 0.95, 0.2)
+  roof.position.y = 1.13
+  lean.rotation.z = -0.35
+  g.add(roof, lean, box(0.32, 0.9, 0.32, mat(C.stone), 0.45, 1.5, -0.25))
+  for (let k = 0; k < 3; k++) g.add(mesh(new THREE.SphereGeometry(0.14 + k * 0.05, 8, 6), mat(C.light), 0.45 + k * 0.12, 2.05 + k * 0.28, -0.25 - k * 0.05))  // smoke
+  g.add(box(0.45, 0.62, 0.06, mat(C.brown), -0.35, 0.49, 0.62), box(0.35, 0.3, 0.06, glass, 0.35, 0.72, 0.62))
+  g.add(box(0.6, 0.35, 0.4, mat(C.brown), 0.95, 0.35, 0.25), box(0.28, 0.16, 0.14, mat(C.slate), 0.95, 0.6, 0.25), box(0.1, 0.2, 0.1, mat(C.slate), 0.95, 0.44, 0.25))  // bench, anvil
+  g.add(mesh(new THREE.TorusGeometry(0.2, 0.06, 6, 8), mat(C.impact), -0.35, 1.0, 0.68))  // the gear
+  g.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.4, 10), mat(C.brown), -0.9, 0.38, 0.4), hoop(0.17, 0.02, -0.9, 0.45, 0.4))
+  return facing(g, [glass], 1.8)
 }
 
-// Any other text file: a plain house.
-export function house(): Keep {
-  const g = new THREE.Group()
-  g.add(box(1.0, 0.8, 1.0, mat(C.light), 0, 0.4, 0))
-  const roof = mesh(new THREE.ConeGeometry(0.9, 0.7, 4), mat(C.plum), 0, 1.15, 0)
-  roof.rotation.y = Math.PI / 4
-  g.add(roof)
-  const glass = own(C.bg)
-  g.add(box(0.3, 0.3, 0.05, glass, -0.22, 0.45, 0.51))
-  g.add(box(0.3, 0.5, 0.05, mat(C.brown), 0.22, 0.25, 0.51))
-  g.rotation.y = FRONT
-  return { group: g, windows: [glass], height: 1.5 }
+// Any other text file: a timber-frame cottage, with a shuttered window, a flower box and a chimney. Its seed picks the
+// roof's colour.
+export const HOUSE_ROOFS = [C.plum, C.wine, C.terra, C.teal]
+export function house(seed = 0): Keep {
+  const g = new THREE.Group(), glass = own(C.bg)
+  g.add(box(1.2, 0.15, 1.1, mat(C.light), 0, 0.07, 0), box(1.0, 0.85, 0.9, mat(C.cream), 0, 0.57, 0))
+  for (const x of [-0.48, 0, 0.48]) g.add(box(0.07, 0.85, 0.06, mat(C.brown), x, 0.57, 0.46))
+  g.add(box(1.02, 0.07, 0.06, mat(C.brown), 0, 0.62, 0.46))
+  const roof = gable(1.3, 1.1, 0.75, HOUSE_ROOFS[Math.floor(rng(seed)() * HOUSE_ROOFS.length)])
+  roof.position.y = 1.0
+  g.add(roof, box(0.2, 0.5, 0.2, mat(C.stone), -0.3, 1.45, -0.15), box(0.28, 0.45, 0.05, mat(C.brown), 0.22, 0.37, 0.47), box(0.22, 0.2, 0.05, glass, -0.25, 0.75, 0.47))
+  for (const s of [-1, 1]) g.add(box(0.08, 0.22, 0.05, mat(C.teal), -0.25 + s * 0.15, 0.75, 0.48))  // shutters
+  g.add(box(0.3, 0.08, 0.1, mat(C.brown), -0.25, 0.6, 0.52))
+  ;[C.wine, C.impact, C.thread].forEach((c, k) => g.add(mesh(new THREE.SphereGeometry(0.05, 6, 4), mat(c), -0.35 + k * 0.1, 0.67, 0.52)))
+  return facing(g, [glass], 1.75)
 }
 
-// A binary file: a sealed crate. Nothing inside to read.
-export function crate(): Keep {
-  const g = new THREE.Group()
-  g.add(box(0.8, 0.8, 0.8, mat(C.brown), 0, 0.4, 0))
-  for (const y of [0.15, 0.65]) g.add(box(0.84, 0.08, 0.84, mat(C.sand), 0, y, 0))
-  g.rotation.y = FRONT
-  return { group: g, windows: [], height: 0.8 }
+// One crate with its rope bands and a brace across the front.
+function oneCrate(x: number, y: number, z: number, s: number, turn: number) {
+  const c = new THREE.Group()
+  c.add(box(0.7, 0.7, 0.7, mat(C.brown), 0, 0.35, 0))
+  for (const y2 of [0.05, 0.65]) c.add(box(0.74, 0.07, 0.74, mat(C.sand), 0, y2, 0))
+  for (const x2 of [-0.33, 0.33]) c.add(box(0.07, 0.7, 0.74, mat(C.sand), x2, 0.35, 0))
+  const brace = box(0.06, 0.9, 0.03, mat(C.sand), 0, 0.35, 0.37)
+  brace.rotation.z = Math.PI / 4
+  c.add(brace)
+  c.position.set(x, y, z)
+  c.rotation.y = turn
+  c.scale.setScalar(s)
+  return c
+}
+
+// A binary file: a roped stack of sealed crates, a barrel and a sack. Nothing inside to read.
+export function crate(seed = 0): Keep {
+  const g = new THREE.Group(), R = rng(seed), askew = () => (R() - 0.5) * 0.4
+  g.add(oneCrate(0, 0, 0, 1, askew()), oneCrate(0.75, 0, 0.1, 0.85, askew()), oneCrate(0.3, 0.7, 0.05, 0.75, askew()))
+  g.add(mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.6, 12), mat(C.terra), -0.75, 0.3, 0.2), hoop(0.25, 0.025, -0.75, 0.12, 0.2), hoop(0.25, 0.025, -0.75, 0.48, 0.2))
+  const sack = mesh(new THREE.SphereGeometry(0.28, 10, 8), mat(C.sand), -0.3, 0.22, 0.55)
+  sack.scale.y = 0.8
+  g.add(sack)
+  return facing(g, [], 1.25)
 }
 
 // A git submodule: a ferry dock with a boat. Not fetched: the code lives in another repo.
@@ -422,11 +452,7 @@ export function vault(): Keep {
     g.add(spoke)
   }
   for (let k = 0; k < 3; k++) g.add(box(0.9 - k * 0.1, 0.12, 0.3, mat(C.light), 0, 0.06, 1.55 + k * 0.28))
-  const c1 = crate().group, c2 = crate().group
-  c1.position.set(-1.4, 0, 0.7)
-  c2.position.set(-1.1, 0, 1.25)
-  c2.scale.setScalar(0.7)
-  g.add(c1, c2)
+  g.add(oneCrate(-1.4, 0, 0.7, 1, 0.1), oneCrate(-1.1, 0, 1.25, 0.7, -0.15))
   return facing(g, [], 1.1)
 }
 
