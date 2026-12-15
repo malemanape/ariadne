@@ -119,10 +119,14 @@ export function createSky(scene: THREE.Scene, islands: Circle[], span: number) {
   })
   const away = new THREE.Vector3()
   return {
-    near,
+    near, sea,
     // A cloud of the sea at the foot of each waterfall, so it disappears into it.
     catchFalls(at0: [number, number][]) {
       if (at0.length) feet.add(instances(cloud(107, seaTones), at0.map(([x, z], i) => at(x, y + 1, z, 1.6, i))))
+    },
+    // Cloud banks under the regions of a huge repo (three/regions.ts): [x, y, z, size] each.
+    bank(at0: [number, number, number, number][]) {
+      feet.add(instances(cloud(211, seaTones), at0.map(([x, py, z, s], i) => at(x, py, z, s, i * 1.7))))
     },
     setMood(mood: Mood) {
       const r = RAMPS[mood], c = CLOUDS[mood]

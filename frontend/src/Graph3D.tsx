@@ -3,7 +3,9 @@ import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type MapFile, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
-import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, startOf, type Building, type Island } from './three/layout'
+import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, regionsOf, startOf, type Building, type Island } from './three/layout'
+import { moodFor } from './three/mood'
+import RegionMap from './RegionMap'
 import Dock from './Dock'
 import { Breadcrumb, CornerMap, ExploredCounter } from './Explore'
 import { useExplored } from './useExplored'
@@ -28,11 +30,9 @@ const announce = (island?: Island, file?: MapFile, block?: string) => (file ? `O
   : island ? `Opened ${island.name}: ${many(filesOn(island).length, 'file')}` : 'Showing the whole archipelago')
 
 type Hotspots = { files: Record<string, number> }
+const NO_THREAD: ThreadStep[] = []
 
-// The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
-// Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
-// its code in the side column, so nothing covers the room.
-export default function Graph3D({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map: given, jump, lit, presenting = false, onPresent }: {
+type Props = {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
   heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
@@ -42,11 +42,57 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
   lit?: string[]  // file paths to ring in `sky`: what an answer was based on
   presenting?: boolean; onPresent?: () => void  // presenter mode: only the scene, its names and the thread
-}) {
-  const box = useRef<HTMLDivElement>(null)
+}
+
+// The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
+// A repo too big for one archipelago starts a level higher: pick a region (a top folder), and that is the archipelago.
+// A step, a search or a blast in another region takes you there.
+export default function Graph3D({ map: given, ...props }: Props) {
+  const { repoId, thread, step, impact, jump } = props
   const [fetched, setMap] = useState<RepoMap | null>(null)
   const map = given ?? fetched
   const [error, setError] = useState('')
+  const has = !!given
+  useEffect(() => {
+    if (!has) api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
+  }, [repoId, has])
+
+  const regions = useMemo(() => regionsOf(map?.files ?? []), [map])
+  const of = useMemo(() => {
+    const by = new Map(regions.flatMap((r) => r.files.map((f) => [f.path, r.path] as const)))
+    return (path: string) => by.get(path)
+  }, [regions])
+  const [at, setAt] = useState<string | null>(null)
+  const region = regions.find((r) => r.path === at)
+  const part = useMemo(() => (map && region ? { ...map, files: region.files } : map), [map, region])
+  const [spent, setSpent] = useState(0)  // the last search already followed: choosing a region yourself doesn't replay it
+  const leaveFor = (path: string | null) => {
+    setSpent(jump?.n ?? 0)
+    setAt(path)
+  }
+  // Where the newest of a search, a blast or a step is. Set while rendering, so the wrong region is never built first.
+  const now = { of, jump: jump ?? null, impact: impact ?? null, thread, step }
+  const [last, setLast] = useState<typeof now | null>(null)
+  if (regions.length && (last?.of !== of || last.jump !== now.jump || last.impact !== now.impact || last.thread !== thread || last.step !== step)) {
+    setLast(now)
+    const is = (id: string) => (f: MapFile) => f.id === id || f.sections.some((s) => s.class?.id === id || s.functions.some((fn) => fn.id === id))
+    const path = jump && last?.jump !== jump ? map?.files.find(is(jump.id))?.path : impact && last?.impact !== impact ? impact.root.path : step === undefined ? undefined : thread[step - 1]?.file_path
+    const to = path === undefined ? undefined : of(path)
+    if (to !== undefined) setAt(to)
+  }
+
+  if (regions.length && !region) {
+    return <RegionMap regions={regions} of={of} thread={impact ? NO_THREAD : thread} step={step} mood={moodFor({ impact: !!impact, heat: !!props.heat })} presenting={!!props.presenting} onOpen={leaveFor} />
+  }
+  return <Archipelago key={at} {...props} map={part} error={error} jump={jump && jump.n > spent ? jump : null} region={region && { name: region.name, leave: () => leaveFor(null) }} />
+}
+
+// Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
+// its code in the side column, so nothing covers the room.
+function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map, error, jump, lit, presenting = false, onPresent, region }: Props & {
+  error: string; region?: { name: string; leave: () => void }  // the region this is, and the way back out of it
+}) {
+  const box = useRef<HTMLDivElement>(null)
   const [city, setCity] = useState<City | null>(null)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
   const [place, setPlace] = useState<Place>(ARCHIPELAGO)
@@ -56,11 +102,6 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   const reduced = useReducedMotion()
   const pick = useRef({ onSelect, stepIn })
   useEffect(() => { pick.current = { onSelect, stepIn } })
-
-  const has = !!given
-  useEffect(() => {
-    if (!has) api<RepoMap>(`/repos/${repoId}/map`).then(setMap, (e: Error) => setError(e.message))
-  }, [repoId, has])
 
   useEffect(() => {
     if (!map || !box.current) return
@@ -120,13 +161,15 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     if (!city) return
     const onKey = (e: KeyboardEvent) => {
       const move = moveFor(e)
-      if (!move || (move === 'back' && place.island === null)) return
+      const out = move === 'back' && place.island === null
+      if (!move || (out && !region)) return
       e.preventDefault()
-      city.steer(move)
+      if (out) region!.leave()
+      else city.steer(move)
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [city, place])
+  }, [city, place, region])
 
   const inside = map?.files.find((f) => f.id === place.file)
   const islands = useMemo(() => (map ? layout(map.files, map.imports) : []), [map])
@@ -172,7 +215,8 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
       {city && !presenting && (
         <div className="relative z-20 flex flex-wrap items-center gap-2 border-b-2 border-slate bg-bg px-3 py-2 text-sm">
           <Breadcrumb parts={[
-            { name: 'Archipelago', go: () => city.flyTo(null) },
+            ...(region ? [{ name: 'Regions', go: region.leave }] : []),
+            { name: region?.name ?? 'Archipelago', go: () => city.flyTo(null) },
             ...(island ? [{ name: island.name, go: () => city.flyTo(island.path) }] : []),
             ...(place.block?.split('\n').slice(1).map((name, i) => ({ name, go: () => city.flyTo(place.block!.split('\n').slice(0, i + 2).join('\n')) })) ?? []),  // walled blocks
             ...(inside ? [{ name: fileName(inside.path), go: () => city.focus(null) }] : []),

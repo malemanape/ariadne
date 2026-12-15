@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api } from './api'
+import { api, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
@@ -15,7 +15,7 @@ import StepList from './StepList'
 import { fileName } from './steps'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
-import { Indexing, Problem, Start, type Progress } from './Screens'
+import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = ThreadStep & { start_line: number; end_line?: number }
@@ -342,7 +342,7 @@ export default function App() {
     <main className="flex min-h-dvh flex-col md:h-dvh">
       <header hidden={presenting && ready} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-slate px-4 py-2">
         <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
-        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repo.url.replace('https://github.com/', '')}</span>}
+        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repoName(repo.url)}</span>}
         {ready && (
           <div role="group" aria-label="Mode" className="flex border-2 border-stone">
             {MODES.map(([id, name, color]) => (
@@ -375,7 +375,9 @@ export default function App() {
 
       {jumping && ready && <JumpTo map={repoMap} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
-      {(repoError || repo?.status === 'failed') && (
+      {repo?.status === 'failed' && !repoError && progress?.parts?.length ? (
+        <PickPart url={repo.url} error={repo.error ?? ''} parts={progress.parts} onPick={build} onRetry={reset} />
+      ) : (repoError || repo?.status === 'failed') && (
         <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
       )}
       {busy && !repoError && <Indexing repo={repo.url} progress={progress} />}
@@ -421,7 +423,7 @@ export default function App() {
             className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out]">
             <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
             {selected ? (
-              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
             ) : (
               <>

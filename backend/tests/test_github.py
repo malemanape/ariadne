@@ -26,6 +26,18 @@ def test_parse_repo_url_rejects(url):
         github.parse_repo_url(url)
 
 
+@pytest.mark.parametrize(
+    "url, part",
+    [
+        ("https://github.com/o/r", ""),
+        ("https://github.com/o/r/tree/HEAD/src/app/", "src/app"),
+        ("https://github.com/o/r/tree/main/src", ""),  # a pasted link still means the whole repo
+    ],
+)
+def test_part_of(url, part):
+    assert github.part_of(url) == part
+
+
 def blob(path, size=100):
     return {"path": path, "type": "blob", "size": size}
 
@@ -106,6 +118,31 @@ def test_list_files_filters_and_puts_python_first(fake_github):
 def test_cap(fake_github, monkeypatch):
     monkeypatch.setattr(github, "MAX_FILES", 2)
     assert github.list_files("octo", "hello", "dev") == ["pkg/__init__.py", "pkg/core.py"]
+
+
+def test_a_huge_repo_names_its_parts(fake_github, monkeypatch):
+    monkeypatch.setattr(github, "TOO_MANY_FILES", 20)
+    with pytest.raises(github.TooBig, match="Too big for one city") as e:
+        github.list_files("octo", "hello", "dev")
+    assert e.value.parts[:2] == [{"path": "pkg", "files": 6}, {"path": "web", "files": 4}]  # biggest first
+    assert not {"venv", "README.md"} & {p["path"] for p in e.value.parts}
+
+
+def test_one_folder_of_a_repo(monkeypatch):
+    trees = {
+        "dev": [{"path": "src", "type": "tree", "sha": "s1"}, blob("src2")],
+        "s1": [{"path": "app", "type": "tree", "sha": "s2"}],
+        "s2?recursive=1": [blob("main.py"), blob("ui/x.py")],
+    }
+
+    def handler(request):
+        key = str(request.url).partition("/git/trees/")[2]
+        return httpx.Response(200, json={"tree": trees[key]}) if key in trees else httpx.Response(404)
+
+    monkeypatch.setattr(github, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert github.list_files("o", "r", "dev", "src/app") == ["src/app/main.py", "src/app/ui/x.py"]
+    with pytest.raises(ValueError, match="Folder not found"):
+        github.list_files("o", "r", "dev", "src/nope")
 
 
 def test_fetch_repo(fake_github):

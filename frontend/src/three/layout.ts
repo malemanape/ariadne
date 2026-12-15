@@ -59,11 +59,16 @@ const kids = (f: Folder) => [...f.kids.values()].map(collapse).sort((a, b) => a.
 const everyFile = (f: Folder): FileRef[] => [...f.files, ...kids(f).flatMap(everyFile)]
 
 // Golden-angle spiral packing: each circle takes the first spot, spiralling out from `from`, that clears the others.
-function place(r: number, taken: { x: number; z: number; r: number }[], gap: number, step: number, from = { x: 0, z: 0 }) {
-  for (let i = 0; i < 20000; i++) {
+// tried: for circles packed around one point, how far along the spiral each size got: no spot before that is free for
+// anything as big, so the search goes on from there.
+function place(r: number, taken: { x: number; z: number; r: number }[], gap: number, step: number, from = { x: 0, z: 0 }, tried = new Map<number, number>()) {
+  for (let i = Math.max(0, ...[...tried].map(([size, at]) => (size <= r ? at : 0))); i < 20000; i++) {
     const a = i * 2.399963, d = step * Math.sqrt(i)
     const x = from.x + Math.sin(a) * d, z = from.z + Math.cos(a) * d
-    if (taken.every((t) => Math.hypot(t.x - x, t.z - z) >= t.r + r + gap)) return { x, z }
+    if (taken.every((t) => Math.hypot(t.x - x, t.z - z) >= t.r + r + gap)) {
+      tried.set(r, i)
+      return { x, z }
+    }
   }
   throw new Error('layout: no room')  // unreachable: the spiral always finds open space
 }
@@ -71,8 +76,8 @@ function place(r: number, taken: { x: number; z: number; r: number }[], gap: num
 // Pack circles around a centre, then move that centre to the middle of what was placed, so the radius returned hugs
 // them: one big circle beside small ones would otherwise leave an empty field on the other side.
 function pack<T extends { r: number }>(items: T[]) {
-  const taken: (T & { x: number; z: number })[] = []
-  for (const it of items) taken.push({ ...it, ...place(it.r, taken, GAP, 0.6) })
+  const taken: (T & { x: number; z: number })[] = [], tried = new Map<number, number>()
+  for (const it of items) taken.push({ ...it, ...place(it.r, taken, GAP, 0.6, undefined, tried) })
   const reach = (x: number, z: number) => Math.max(0, ...taken.map((t) => Math.hypot(t.x - x, t.z - z) + t.r))
   let cx = 0, cz = 0
   for (let i = 1; i <= 400 && taken.length > 1; i++) {  // step towards the farthest rim, less each time: the smallest circle around them all
@@ -169,7 +174,25 @@ export function layout(files: FileRef[], imports?: { source_id: string; target_i
   return islands
 }
 
-export const filesOn = (isl: Island) => [...isl.files, ...isl.districts.flatMap((d) => d.files)]
+// A repo with more than CROWD files is shown as regions first: one per top folder, each an archipelago of its own.
+export const CROWD = 1500
+export type Region<F extends FileRef = FileRef> = { path: string; name: string; files: F[]; folders: number; x: number; z: number; r: number }
+export function regionsOf<F extends FileRef>(files: F[], crowd = CROWD): Region<F>[] {
+  if (files.length <= crowd) return []
+  const root = collapse(tree(files)), name = (f: Folder) => `${f.path}/`
+  const folders = (fs: FileRef[]) => new Set(fs.map((f) => f.path.slice(0, f.path.lastIndexOf('/') + 1))).size
+  const all = [...(root.files.length ? [{ path: root.path, name: name(root), files: root.files }] : []), ...kids(root).map((k) => ({ path: k.path, name: name(k), files: everyFile(k) }))]
+  if (all.length < 2) return []  // one flat folder: nothing to split by
+  const taken: Region<F>[] = []
+  for (const g of all.sort((a, b) => b.files.length - a.files.length || a.path.localeCompare(b.path))) {  // the biggest in the middle
+    const n = folders(g.files), r = 3 + 2.75 * Math.sqrt(Math.min(n, MAX_ISLETS))
+    taken.push({ ...g, files: g.files as F[], folders: n, r, ...place(r, taken, SEA * 2, 3) })
+  }
+  return taken
+}
+export const MAX_ISLETS = 14  // islands drawn per region, at most: it is a sketch, its label has the count
+
+export const filesOn =(isl: Island) => [...isl.files, ...isl.districts.flatMap((d) => d.files)]
 
 // Where you start, clear of mist: the repo root, or else the biggest island.
 export const startOf = (islands: Island[]) =>

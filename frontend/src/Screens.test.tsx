@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { Indexing, Problem, Start } from './Screens'
+import { Indexing, PickPart, Problem, Start } from './Screens'
 
 describe('Start', () => {
   it('builds from the typed link or straight from an example', () => {
@@ -21,6 +21,16 @@ describe('Indexing', () => {
       'Waiting: LinkImports, calls and inheritance', 'Waiting: ReadyYour city opens here',
     ])
     expect(screen.getByText(/Taller keeps are bigger files/)).toBeTruthy()
+  })
+})
+
+describe('PickPart', () => {
+  it('offers the folders of a huge repo, and builds the one you pick, even inside a folder', () => {
+    const onPick = vi.fn()
+    render(<PickPart url="https://github.com/o/r/tree/HEAD/src" error="Too big for one city: 40,000 files." parts={[{ path: 'src/app', files: 31000 }, { path: 'src/lib', files: 9000 }]} onPick={onPick} onRetry={() => {}} />)
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['src/app/31,000 files', 'src/lib/9,000 files'])
+    fireEvent.click(screen.getByText('src/app/'))
+    expect(onPick).toHaveBeenCalledWith('https://github.com/o/r/tree/HEAD/src/app')
   })
 })
 

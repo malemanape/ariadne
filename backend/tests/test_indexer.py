@@ -1,6 +1,7 @@
 import httpx
 
 from app import indexer
+from app.github import TooBig
 from app.parser import parse_file
 
 
@@ -42,6 +43,18 @@ def test_index_repo_failure_sets_failed(monkeypatch):
     assert statuses == [("indexing", None), ("failed", "Not found on GitHub")]
     assert indexer.PROGRESS["r1"] == {"stage": "failed", "error": "Not found on GitHub"}
     assert inserted == []
+
+
+def test_index_repo_too_big_offers_its_parts(monkeypatch):
+    parts = [{"path": "src", "files": 30_000}]
+
+    def huge(url):
+        raise TooBig(30_500, parts)
+
+    statuses, inserted, _ = fake(monkeypatch, huge)
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1][0] == "failed" and inserted == []
+    assert indexer.PROGRESS["r1"]["parts"] == parts
 
 
 def test_index_repo_without_python_files_fails(monkeypatch):

@@ -67,9 +67,9 @@ it('starts still, turns in 45° steps, zooms, and comes home', () => {
 it('hides the greenery with less scenery, and keeps every building', () => {
   const { city } = build()
   const shown = () => {
-    let files = 0, all = 0
-    seen.scene.traverseVisible((o) => { all++; if (o.userData.fileId) files++ })
-    return { files, all }
+    let all = 0
+    seen.scene.traverseVisible(() => { all++ })
+    return { files: standing().length, all }
   }
   frames(1)
   const before = shown()
@@ -83,9 +83,9 @@ it('hides the greenery with less scenery, and keeps every building', () => {
 
 // The files whose buildings you can see, and the names shown over them.
 const standing = () => {
-  const ids: string[] = []
-  seen.scene.traverseVisible((o) => { if (o.userData.fileId) ids.push(o.userData.fileId) })
-  return ids.sort()
+  const ids = new Set<string>()  // on an island a building is one of a batch (userData.files); on a plate its own group
+  seen.scene.traverseVisible((o) => { for (const id of o.userData.files ?? [o.userData.fileId]) if (id) ids.add(id) })
+  return [...ids].sort()
 }
 const SRC = PATHS.filter((p) => p.startsWith('src/'))
 
@@ -173,6 +173,24 @@ it('follows a thread into another folder by way of the islands, and stays on the
   city.follow(step('lib/x.py', 3), '#fff', true)
   frames(14)
   expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
+})
+
+it('draws a big repo in few calls: buildings that look the same are one batch, and far islands plain roofs', () => {
+  const { city } = build(repo(Array.from({ length: 300 }, (_, i) => `pkg${i % 6}/f${i}.py`)))
+  const calls = () => {
+    let n = 0
+    seen.scene.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) n++ })
+    return n
+  }
+  city.steer('zoom-in')
+  frames()
+  const near = calls()
+  expect(standing()).toHaveLength(300)
+  expect(near).toBeLessThan(700)  // it was about 40 per building
+  for (let i = 0; i < 8; i++) city.steer('zoom-out')
+  frames()
+  expect(standing()).toHaveLength(0)
+  expect(calls()).toBeLessThan(near / 2)
 })
 
 it('cuts to the plate with reduced motion', () => {

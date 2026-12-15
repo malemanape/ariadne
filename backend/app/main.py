@@ -24,7 +24,7 @@ from app import (
     tour,
 )
 from app.config import settings  # noqa: F401  (fail fast at startup)
-from app.github import parse_repo_url
+from app.github import PART, parse_repo_url, part_of
 from app.indexer import index_repo
 from app.lang.base import SECTION_SEP
 
@@ -63,6 +63,8 @@ def add_repo(body: RepoIn, tasks: BackgroundTasks, request: Request):
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     url = f"https://github.com/{owner}/{name}"  # canonical, so URL variants share one row
+    if part := part_of(body.url):  # one folder of a huge repo: a city of its own
+        url += PART + part
     existing = db.find_repo(url)
     if existing and existing["status"] != "failed":
         return existing

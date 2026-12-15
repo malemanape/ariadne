@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { PART, repoOf } from './api'
 import type { Stage, StageKind } from './three/stage'
 import { useReducedMotion } from './useReducedMotion'
 
 // Small, well-known Python repos: under 100 nodes each, so one embedding batch.
 const EXAMPLES = ['pallets/itsdangerous', 'pallets/markupsafe', 'pallets-eco/blinker']
 
-export type Progress = { stage: string; done?: number; total?: number; files?: number; error?: string }
+type Part = { path: string; files: number }
+export type Progress = { stage: string; done?: number; total?: number; files?: number; error?: string; parts?: Part[] }  // parts: too big for one city, so its folders
 
 // The live scene (three/stage.ts) over its still render, which shows until three.js loads, or where WebGL is missing.
 // `built`: how much of the city stands, 0 to 1 (indexing only).
@@ -130,6 +132,27 @@ export function Indexing({ repo, progress }: { repo: string; progress: Progress 
         })}
       </ol>
       <p className="border-t-2 border-slate pt-3 text-sm text-soft" aria-live="polite"><span className="label mr-2 text-impact">Tip</span>{TIPS[tip]}</p>
+    </Scene>
+  )
+}
+
+// Over about 20,000 files: which part first? Each button builds that folder as a city of its own.
+export function PickPart({ url, error, parts, onPick, onRetry }: { url: string; error: string; parts: Part[]; onPick: (url: string) => void; onRetry: () => void }) {
+  return (
+    <Scene image="problem">
+      <h2 className="text-2xl">Which part should I build first?</h2>
+      <p role="status">{error}</p>
+      <ul aria-label="Folders, biggest first" className="max-h-[40vh] space-y-2 overflow-y-auto p-1">
+        {parts.map((p) => (
+          <li key={p.path}>
+            <button className="btn flex min-h-11 w-full items-center justify-between gap-4 text-left normal-case" onClick={() => onPick(repoOf(url) + PART + p.path)}>
+              <span className="font-mono break-all">{p.path}/</span>
+              <span className="shrink-0 text-soft">{p.files.toLocaleString('en')} files</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button className="btn min-h-11 self-start" onClick={onRetry}>Try another link</button>
     </Scene>
   )
 }

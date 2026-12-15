@@ -122,6 +122,20 @@ export function underside(r: number, seed: number, style = styleOf(seed)) {
   return { rock: bake(rock), detail: bake(detail) }
 }
 
+// An island seen from far away: a disc of grass on a rock, a few roofs as plain blocks, no props (`scene === 'regions'`).
+export function islet(r: number, seed: number) {
+  const R = rng(seed), g = new THREE.Group()
+  g.add(mesh(new THREE.CylinderGeometry(r, r * 0.92, 0.35, 14), mat(C.green), 0, -0.17, 0))
+  const under = mesh(new THREE.DodecahedronGeometry(r * 0.75, 0), mat(C.slate), 0, -r * 0.65, 0)
+  under.scale.y = 1.1
+  g.add(under)
+  for (let k = 0, roofs = 1 + Math.floor(R() * 4); k < roofs; k++) {
+    const h = 0.3 + R() * 0.9
+    g.add(box(0.45, h, 0.45, mat([C.terra, C.wine, C.light, C.sand][k]), (R() - 0.5) * r, h / 2, (R() - 0.5) * r))
+  }
+  return g
+}
+
 // The tiled plaza on top, a grassy rim, its underside, and its own mix of vines, waterfalls, bushes, trees and
 // boulders. Returns the rock (always shown), what stands on it (`decor`, hidden when zoomed far out: the scene adds
 // the buildings there, next to the greenery in `props`, which "Less scenery" hides) and `move`, which sways the vines
