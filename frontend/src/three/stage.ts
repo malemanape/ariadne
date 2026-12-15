@@ -1,8 +1,9 @@
 // The live scenes behind the first screens (docs/design/screens/start, indexing, problem): an empty island where
 // Daedalus waits, the city he raises while a repo is indexing, and an empty plaza with a sealed crate.
 import * as THREE from 'three'
-import { around, box, crate, island, keep, mat, mesh } from './builders'
+import { around, box, crate, keep, mat, mesh } from './builders'
 import { ariadne, bird, daedalus, scaffold } from './characters'
+import { island } from './island'
 import { LIGHTS } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
