@@ -62,7 +62,7 @@ function Block({ b, inline }: { b: Block; inline: (s: string) => ReactNode }) {
       ))}
     </ul>
   )
-  if (b.kind === 'code') return <pre className="overflow-x-auto border-2 border-slate bg-bg p-2 font-mono text-[13px]">{b.text}</pre>
+  if (b.kind === 'code') return <pre className="overflow-x-auto border-2 border-slate bg-bg p-2 font-mono text-sm">{b.text}</pre>
   if (b.kind === 'heading') return <h4 className="font-display font-bold">{inline(b.text)}</h4>
   return <p className="whitespace-pre-line">{inline(b.text)}</p>
 }

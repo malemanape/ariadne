@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ThreadStep } from './Graph'
+import { notForUs } from './moves'
 import { stepPlace } from './steps'
 import { useReducedMotion } from './useReducedMotion'
 
@@ -7,10 +8,11 @@ const TICK_MS = 2600  // long enough for the camera to settle and the step's nam
 
 // The yarn ribbon under the view: where the thread is, a knot per step, and the controls. `step` undefined = the
 // whole thread is shown. With reduced motion there is no autoplay: the whole thread shows, and back / next still work.
-export default function ThreadPlayer({ steps, step, onStep, autoplay = false, focus = false, onFocus }: {
+export default function ThreadPlayer({ steps, step, onStep, autoplay = false, focus = false, onFocus, arrows = true }: {
   steps: ThreadStep[]; step: number | undefined; onStep: (step: number | undefined) => void
   autoplay?: boolean  // start playing on mount
   focus?: boolean; onFocus?: (on: boolean) => void  // dim everything but the thread
+  arrows?: boolean  // ← → step too; off in the 3D view, where they move the camera
 }) {
   const total = steps.length
   const reduced = useReducedMotion()
@@ -28,20 +30,21 @@ export default function ThreadPlayer({ steps, step, onStep, autoplay = false, fo
     setPlaying(false)
     onStep(s)
   }
-  // ← → walk the steps, F focuses the thread; never while typing.
+  // , and . or Page Up and Page Down (what clickers send) walk the steps, F focuses the thread; never while typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null
-      if (e.ctrlKey || e.metaKey || e.altKey || t?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
-      if (e.key === 'ArrowLeft' && current > 1) { setPlaying(false); onStep(current - 1) }
-      else if (e.key === 'ArrowRight' && current < total) { setPlaying(false); onStep(current + 1) }
+      if (notForUs(e)) return
+      const prev = e.key === ',' || e.key === 'PageUp' || (arrows && e.key === 'ArrowLeft')
+      const next = e.key === '.' || e.key === 'PageDown' || (arrows && e.key === 'ArrowRight')
+      if (prev && current > 1) { setPlaying(false); onStep(current - 1) }
+      else if (next && current < total) { setPlaying(false); onStep(current + 1) }
       else if ((e.key === 'f' || e.key === 'F') && onFocus) onFocus(!focus)
       else return
       e.preventDefault()
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [current, total, onStep, focus, onFocus])
+  }, [current, total, onStep, focus, onFocus, arrows])
 
   const play = () => {
     if (current >= total) onStep(1)  // replay from the start
@@ -76,7 +79,7 @@ export default function ThreadPlayer({ steps, step, onStep, autoplay = false, fo
       {step !== undefined && <button className="btn min-h-11" onClick={() => go(undefined)}>Show all</button>}
       {onFocus && (
         <button className={`min-h-11 ${focus ? 'btn-primary border-impact bg-impact' : 'btn'}`} aria-pressed={focus} onClick={() => onFocus(!focus)} title="Dim everything but the thread (F)">
-          Focus <kbd className="ml-1 font-mono text-[11px] opacity-70">F</kbd>
+          Focus <kbd className="ml-1 font-mono text-sm">F</kbd>
         </button>
       )}
     </div>

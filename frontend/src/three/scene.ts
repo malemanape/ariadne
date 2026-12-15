@@ -1,19 +1,21 @@
 // The repo as a pixel-art archipelago: folders are islands, files are keeps, imports are roads and bridges.
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import type { Move } from '../moves'
 import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
   blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, DISTRICT_H, mist as buildMist, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
+import { createEye } from './camera'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { createLabels, type Label } from './labels'
-import { buildingFor, buildingOf, canEnter, connections, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Spot } from './layout'
+import { buildingFor, buildingOf, canEnter, connections, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Spot } from './layout'
 import type { Stop } from './marks'
 import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPixelRenderer } from './pixel'
 import { MAX_FLOORS, roomOf } from './room'
+import { createTargets } from './targets'
 
 // category: what the file does, decided by the backend from the parser and the file name (repo_map.category).
 export type MapFile = { id: string; path: string; lines: number; category?: Category; sections: Section[] }
@@ -69,17 +71,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   scene.add(rim)
 
   const camera = new THREE.OrthographicCamera()
-  const controls = new OrbitControls(camera, el)
-  controls.enableDamping = true
-  controls.enablePan = false
-  controls.zoomToCursor = true  // panning is off: this is how you get closer to something off-centre
-  controls.minZoom = 0.3
-  controls.autoRotate = !opts.reduced
-  controls.autoRotateSpeed = 0.4
-  controls.addEventListener('start', () => {
-    controls.autoRotate = false
-    goal.moving = false  // a drag takes over from a glide
-  })
+  const eye = createEye(camera, el, opts.reduced), { controls, aim, angle } = eye
+  controls.addEventListener('end', () => drawThread())  // its knots face the camera, which may have turned
 
   // ---- Layout: folders are islands (layout.ts), files are keeps on them ------------------------------
   const world = new THREE.Group()
@@ -320,6 +313,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     Object.assign(camera, { left: -tallView * aspect, right: tallView * aspect, top: tallView, bottom: -tallView, near: 0.1, far: Math.max(400, span * 8) })
     camera.updateProjectionMatrix()
   }
+  eye.setReach(span * 0.6)
   const observer = new ResizeObserver(resize)
   observer.observe(container)
   resize()
@@ -381,7 +375,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     opts.onHover(p ? `${p.file.path} · ${buildingLabel(p.file)}` : land, e.clientX, e.clientY)
   }
   let down: [number, number] | null = null
-  const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY] }
+  const onDown = (e: PointerEvent) => { down = e.button === 0 ? [e.clientX, e.clientY] : null }
   const onUp = (e: PointerEvent) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return  // a drag, not a click
     const { desk, floor } = roomAt(e)
@@ -402,7 +396,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // ---- Levels: the archipelago, one island, inside one building ------------------------------------
   let here: Place = { island: null, file: null, floor: null }
   function move(place: Place) {
+    const from = here
     here = place
+    setTargets(from)
     for (const [path, s] of signs) s.visible = path === place.island
     opts.onPlace?.(place)
   }
@@ -418,20 +414,36 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   let visited: string | null = null  // the function or section the thread is at
   let selected: string | null = null  // the desk whose code is open
   let allCalls = false
-  const goal = { target: home.clone(), offset: MAP_VIEW.clone(), zoom: 1, moving: false }
-  function aim(target: THREE.Vector3, zoom: number, offset: THREE.Vector3) {
-    goal.target.copy(target)
-    goal.offset.copy(offset)
-    goal.zoom = Math.min(zoom, controls.maxZoom)
-    goal.moving = true
-    controls.autoRotate = false
+
+  // ---- Keyboard: Tab goes through the islands, or the buildings of the one you're over ---------------
+  const targets = createTargets(container, world, (t) => {
+    if (!targets.inView(t, camera)) aim(world.localToWorld(t.at.clone()), camera.zoom, angle())
+  })
+  const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
+  function setTargets(from: Place) {
+    if (here.file) return targets.set('Building', [])  // inside, the floors and desks are buttons already
+    if (here.island === null) {
+      return targets.set('Islands', islands.map((i) => ({ id: i.path, name: i.name, label: `Fly to ${i.name}: ${count(filesOn(i).length)}`, at: new THREE.Vector3(i.x, 1, i.z), go: () => flyTo(i.path) })), from.island)
+    }
+    const isl = islandAt.get(here.island)!
+    targets.set(`Buildings in ${isl.name}`, filesOn(isl).map((f) => placed.get(f.id)!).map((p) => ({
+      id: p.file.id, name: basename(p.file.path), label: `Open ${p.file.path}, ${buildingLabel(p.file)}`, at: new THREE.Vector3(p.x, p.keep.height / 2, p.z), go: () => opts.onPick(p.file.id),
+    })), from.file)
   }
-  const angle = () => camera.position.clone().sub(controls.target)  // keep looking from where you are
+  setTargets(here)
+
+  // The dock's buttons and the camera keys.
+  function steer(m: Move) {
+    if (m === 'home') flyTo(null)
+    else if (m === 'back') back()
+    else if (!fading) eye.nudge(m, m.startsWith('turn') ? drawThread : undefined)
+  }
 
   // A fade, and what comes after it. The camera holds still until it's done.
   let fading: { items: { f: Fade; from: number; to: number }[]; start: number; then: () => void } | null = null
   function fadeThen(items: [Fade, number][], then: () => void) {
-    controls.autoRotate = controls.enableDamping = goal.moving = false
+    controls.enableDamping = false
+    eye.stop()
     fading = { items: items.map(([f, to]) => ({ f, from: f.opacity, to })), start: clock.getElapsedTime(), then }
     if (opts.reduced || !items.length) settle()
   }
@@ -441,7 +453,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     if (u < 1) return
     const { then } = fading
     fading = null
-    controls.enableDamping = true
+    controls.enableDamping = !opts.reduced
     then()
   }
   const settle = () => moveFade(1)
@@ -574,9 +586,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const docs = isDocs(p.kind)
     const room = (docs ? libraryInterior : keepInterior)(p.file.sections, roomOf(p.file, map, docs))
     // Open towards the camera, wherever it is: a round keep turns, a hall mirrors.
-    const eye = angle(), az = Math.atan2(eye.x, eye.z)
+    const from = angle(), az = Math.atan2(from.x, from.z)
     if (docs) {
-      const sx = Math.sign(eye.x) || 1, sz = Math.sign(eye.z) || 1
+      const sx = Math.sign(from.x) || 1, sz = Math.sign(from.z) || 1
       room.group.scale.set(sx, 1, sz)
       if (sx * sz < 0) for (const f of room.floors) { f.sign.x *= -1; f.sign.z *= -1 }  // the other corner is on the left now
     } else room.group.rotation.y = az - FRONT
@@ -1034,15 +1046,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const k = 1 + 0.08 * Math.abs(Math.sin(t * 4))
       pulsing.scale.set(k, 1, k)
     }
-    if (goal.moving) {  // glide the target, camera angle and zoom toward the goal
-      const k = opts.reduced ? 1 : 0.1
-      controls.target.lerp(goal.target, k)
-      camera.position.lerp(goal.target.clone().add(goal.offset), k)
-      camera.zoom += (goal.zoom - camera.zoom) * k
-      camera.updateProjectionMatrix()
-      if (controls.target.distanceTo(goal.target) < 1e-3 && Math.abs(goal.zoom - camera.zoom) < 1e-3) goal.moving = false
-    }
-    controls.update()
+    eye.tick()
     // Zoomed far out, islands become labelled shapes: buildings and decoration hide.
     const seen = (camera.top - camera.bottom) / camera.zoom
     far = seen > LOD_SEEN
@@ -1052,6 +1056,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     yarn.visible = !inside
     px.render(scene, camera)
     labels.update(camera)
+    targets.update(camera)
     placeKnots()
   })
 
@@ -1059,6 +1064,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     enter,
     flyTo,
     back,
+    steer,
     setThread,
     setKnots,
     pinKnots(els: (HTMLElement | null)[]) { pins = els },
@@ -1086,6 +1092,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       el.removeEventListener('pointerleave', onLeave)
       controls.dispose()
       labels.dispose()
+      targets.dispose()
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           o.geometry.dispose()

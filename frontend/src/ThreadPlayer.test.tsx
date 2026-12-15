@@ -28,6 +28,16 @@ describe('ThreadPlayer (the yarn ribbon)', () => {
     expect(onStep.mock.calls).toEqual([[3], [1], [5], [undefined]])
   })
 
+  it('steps with , . and the page keys, and with the arrows only when the camera does not use them', () => {
+    const onStep = vi.fn()
+    const { rerender } = render(<ThreadPlayer steps={steps(5)} step={2} onStep={onStep} arrows={false} />)
+    for (const key of [',', '.', 'PageUp', 'PageDown', 'ArrowRight']) fireEvent.keyDown(window, { key })
+    expect(onStep.mock.calls).toEqual([[1], [3], [1], [3]])
+    rerender(<ThreadPlayer steps={steps(5)} step={2} onStep={onStep} />)
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(onStep).toHaveBeenCalledTimes(5)
+  })
+
   it('plays from the start and advances on a timer', () => {
     vi.useFakeTimers()
     const onStep = vi.fn()

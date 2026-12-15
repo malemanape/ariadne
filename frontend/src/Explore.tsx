@@ -33,7 +33,7 @@ export function CornerMap({ city, explored }: { city: City; explored: Set<string
   const [vx, vz] = at(view.x - view.w / 2, view.z - view.h / 2)
   const done = isl.filter((i) => explored.has(i.path)).length
   return (
-    <div className="absolute right-3 bottom-3 z-20">
+    <div>
       <p className="label mb-1 text-light">Map</p>
       <div className="relative overflow-hidden border-2 border-stone bg-bg/85" style={{ width: MAP_W, height: MAP_H }} aria-label={`Map of the repo: ${done} of ${isl.length} folders explored`} role="group">
         {isl.map((i) => {

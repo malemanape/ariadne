@@ -50,7 +50,7 @@ export function createLabels(container: HTMLElement) {
     side?: 'above' | 'left'; onClick?: () => void
   }): Label {
     const el = document.createElement(onClick ? 'button' : 'div')
-    el.className = `absolute top-0 left-0 px-2 py-0.5 font-display text-[13px] leading-5 font-semibold whitespace-nowrap ${LOOK[kind]}`
+    el.className = `absolute top-0 left-0 px-2 py-0.5 font-display text-sm leading-5 font-semibold whitespace-nowrap ${LOOK[kind]}`
     if (kind === 'gate') el.style.borderColor = color ?? ''
     if (kind === 'plaque') el.style.boxShadow = `4px 4px 0 ${color}`
     if (small) {

@@ -13,7 +13,7 @@ export default function StartHere({ text, items, onPick }: {
             <li key={it.id}>
               <button className="flex w-full flex-col gap-0.5 border-2 border-stone bg-bg px-3 py-2.5 text-left hover:border-ink" title={it.path} onClick={() => onPick(it)}>
                 <span className="font-display font-semibold">{fileName(it.path)}</span>
-                <span className="text-[13px] text-light">{it.note}</span>
+                <span className="text-sm text-light">{it.note}</span>
               </button>
             </li>
           ))}

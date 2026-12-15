@@ -323,7 +323,7 @@ export default function App() {
         {ready && (
           <button className="btn flex min-h-11 items-center gap-2 normal-case md:ml-auto" onClick={() => setJumping(true)} aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
             <span aria-hidden>⌕</span> Search files and functions
-            <kbd className="border border-stone px-1 font-mono text-[11px] text-light">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
+            <kbd className="border border-stone px-1 font-mono text-sm text-light">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
           </button>
         )}
         {ready && (
@@ -359,7 +359,7 @@ export default function App() {
                 map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
                 focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
             </div>
-            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} />}
+            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} arrows={view !== '3D'} />}
           </section>
           {!panel && (
             <nav aria-label="Side panel" className="flex shrink-0 items-center gap-1.5 border-stone bg-navy p-0.5 max-md:border-t-2 md:w-12 md:flex-col md:border-l-2 md:py-1.5">
@@ -375,7 +375,7 @@ export default function App() {
                   onClick={() => { go(); togglePanel(true) }}>
                   <span aria-hidden>{icon}</span>
                   {name === 'Steps' && thread.length > 0 && (
-                    <span aria-hidden className="absolute -top-0.5 -right-0.5 bg-thread px-1 font-display text-[11px] font-bold text-bg">{step ?? thread.length}/{thread.length}</span>
+                    <span aria-hidden className="absolute -top-0.5 -right-0.5 bg-thread px-1 font-display text-sm font-bold text-bg">{step ?? thread.length}/{thread.length}</span>
                   )}
                 </button>
               ))}

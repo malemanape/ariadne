@@ -329,13 +329,13 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     <div className="flex flex-wrap items-center gap-2 border-b-2 border-slate px-3 py-2">
       {toggle}
       {heat && (
-        <span className="flex items-center gap-1 bg-bg px-2 py-1 text-[13px] text-soft">
+        <span className="flex items-center gap-1 bg-bg px-2 py-1 text-sm text-soft">
           Commits, few to many
           {HEAT.map((c) => <i key={c} aria-hidden className="inline-block size-3 border border-light" style={{ background: c }} />)}
         </span>
       )}
       {level === 'function' && view?.edges.length === 0 && (
-        <span className="bg-bg px-2 py-1 text-[13px] text-soft">No call edges stored for this repo yet; re-index it.</span>
+        <span className="bg-bg px-2 py-1 text-sm text-soft">No call edges stored for this repo yet; re-index it.</span>
       )}
     </div>
   )
@@ -407,7 +407,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
             lines={hovered.end_line - hovered.start_line + 1} onOpen={() => { setHover(null); onSelect(hovered.id) }} />
         </Panel>
       )}
-      <Panel position="bottom-left" aria-label="Legend" className="space-y-1 border-2 border-slate bg-bg/90 px-3 py-2 text-[12px] text-soft">
+      <Panel position="bottom-left" aria-label="Legend" className="space-y-1 border-2 border-slate bg-bg/90 px-3 py-2 text-sm text-soft">
         <p className="label text-light">Key</p>
         <p className="flex items-center gap-2"><PixelIcon kind="keep" size={12} color="var(--color-ink)" /> a code file</p>
         <p className="flex items-center gap-2"><PixelIcon kind="library" size={12} color="var(--color-ink)" /> a doc</p>

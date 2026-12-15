@@ -11,7 +11,7 @@ const MAP: RepoMap = {
   code: [], documented: [], decorated: [], overloads: [], routes: [], imports: [], calls: [{ source_id: 'f', target_id: 'g' }], inherits: [], links: [], embeds: [],
 }
 let opts: CityOptions
-const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), setKnots: vi.fn(), pinKnots: vi.fn(), setFocus: vi.fn(), pulse: vi.fn(), dispose: vi.fn(),
+const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), steer: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), setKnots: vi.fn(), pinKnots: vi.fn(), setFocus: vi.fn(), pulse: vi.fn(), dispose: vi.fn(),
   setFog: vi.fn(), view: () => ({ x: 0, z: 0, w: 10, h: 10 }), islands: [{ path: 'app', name: 'app', x: 0, z: 0, r: 3 }, { path: 'docs', name: 'docs', x: 9, z: 0, r: 2 }] }
 vi.mock('./three/scene', () => ({ createCity: (_: unknown, __: unknown, o: CityOptions) => { opts = o; return city } }))  // no WebGL in jsdom
 vi.mock('./api', () => ({ api: () => Promise.resolve(MAP) }))
@@ -34,10 +34,24 @@ it('flies to an island, steps inside, and goes back one level at a time from the
   expect(city.flyTo).toHaveBeenLastCalledWith('app')
   act(() => opts.onPlace!({ island: 'app', file: null, floor: null }))
   expect(screen.getByText('2 of 2 folders · 2 of 2 files')).toBeTruthy()
+  expect(screen.getByText('Opened app: 1 file')).toBeTruthy()  // announced
   fireEvent.keyDown(window, { key: 'Escape' })
-  expect(city.back).toHaveBeenCalledTimes(1)
+  fireEvent.keyDown(window, { key: 'q' })
+  fireEvent.click(screen.getByRole('button', { name: 'Show everything' }))
+  expect(city.steer.mock.calls).toEqual([['back'], ['turn-left'], ['home']])
   fireEvent.click(screen.getByRole('button', { name: 'Fly to docs' }))  // the corner map
   expect(city.flyTo).toHaveBeenLastCalledWith('docs')
+})
+
+it('explains how to move the first time, then keeps that behind the ?', async () => {
+  localStorage.clear()
+  const { unmount } = render(<Graph3D repoId="r" thread={[]} heat={null} onSelect={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Got it' }))
+  expect(screen.queryByRole('region', { name: 'How to move' })).toBeNull()
+  unmount()
+  render(<Graph3D repoId="r" thread={[]} heat={null} onSelect={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'How to move' }))
+  expect(screen.getByRole('region', { name: 'How to move' })).toBeTruthy()
 })
 
 it('keeps the key folded away, shows every call on request, and follows the step being played', async () => {

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
-import { createCity, type City, type Place, type RepoMap } from './three/scene'
+import { createCity, type City, type MapFile, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
-import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, startOf, type Building } from './three/layout'
+import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, startOf, type Building, type Island } from './three/layout'
+import Dock from './Dock'
 import { Breadcrumb, CornerMap, ExploredCounter } from './Explore'
 import { useExplored } from './useExplored'
 import Knot from './Knot'
+import { moveFor } from './moves'
 import type { Section } from './three/builders'
 import { marks, routesOn, stops } from './three/marks'
 import { C, methodColor } from './three/palette'
@@ -17,6 +19,11 @@ const floorName = (s: Section) => (s.class ? `class ${s.class.name}` : 'Function
 
 const ALL = '\n'  // the select's value for no island; a folder path can be "" (the root)
 const ARCHIPELAGO: Place = { island: null, file: null, floor: null }
+
+// What a screen reader hears when you move to another level.
+const many = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`
+const announce = (island?: Island, file?: MapFile) => (file ? `Opened ${fileName(file.path)}: ${many(file.sections.length, 'floor')}`
+  : island ? `Opened ${island.name}: ${many(filesOn(island).length, 'file')}` : 'Showing the whole archipelago')
 
 type Hotspots = { files: Record<string, number> }
 
@@ -40,6 +47,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   const [city, setCity] = useState<City | null>(null)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
   const [place, setPlace] = useState<Place>(ARCHIPELAGO)
+  const [moved, setMoved] = useState(false)  // nothing to announce before that
   const [allCalls, setAllCalls] = useState(false)
   const [keyOpen, setKeyOpen] = useState(false)
   const reduced = useReducedMotion()
@@ -61,7 +69,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
         pick.current.onSelect(id)
       },
       onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
-      onPlace: setPlace,
+      onPlace: (p) => { setPlace(p); setMoved(true) },
     })
     setCity(c)
     return () => { c.dispose(); setCity(null); setPlace(ARCHIPELAGO) }
@@ -99,8 +107,13 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
 
   useEffect(() => {
-    if (!city || place.island === null) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') city.back() }
+    if (!city) return
+    const onKey = (e: KeyboardEvent) => {
+      const move = moveFor(e)
+      if (!move || (move === 'back' && place.island === null)) return
+      e.preventDefault()
+      city.steer(move)
+    }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [city, place])
@@ -190,11 +203,10 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
         {city && map && !inside && (
-          <>
-            <ExploredCounter folders={islands.filter((i) => exploredFolders.has(i.path)).length} totalFolders={islands.length} files={exploredFiles} totalFiles={map.files.length} />
-            <CornerMap city={city} explored={exploredFolders} />
-          </>
+          <ExploredCounter folders={islands.filter((i) => exploredFolders.has(i.path)).length} totalFolders={islands.length} files={exploredFiles} totalFiles={map.files.length} />
         )}
+        {city && <Dock onMove={city.steer}>{!inside && <CornerMap city={city} explored={exploredFolders} />}</Dock>}
+        <p className="sr-only" aria-live="polite">{moved && announce(island, inside)}</p>
         {city && knotted && (
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             {thread.map((s, i) => (

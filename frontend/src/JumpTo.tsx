@@ -61,12 +61,12 @@ export default function JumpTo({ map, onGo, onClose }: { map: RepoMap | null; on
               className={`flex cursor-pointer items-baseline gap-3 px-4 py-2 ${i === pick ? 'bg-slate' : ''}`}>
               <span className="label w-20 shrink-0 text-light">{h.kind}</span>
               <span className="font-mono font-semibold">{mark(h.name)}</span>
-              <span className="ml-auto truncate font-mono text-xs text-light">{h.path}</span>
+              <span className="ml-auto truncate font-mono text-sm text-light">{h.path}</span>
             </li>
           ))}
           {needle && hits.length === 0 && <li className="px-4 py-3 text-sm text-soft">No file, class or function named like “{q.trim()}”.</li>}
         </ul>
-        <div className="flex gap-4 border-t-2 border-slate px-4 py-2.5 text-xs text-light">
+        <div className="flex gap-4 border-t-2 border-slate px-4 py-2.5 text-sm text-light">
           <span>↑ ↓ choose</span><span>Enter: go there</span><span>Esc: close</span>
         </div>
       </div>

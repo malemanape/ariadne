@@ -6,7 +6,7 @@ const INTRO_KEY = 'ariadne.intro'  // App.tsx reads it too
 const BUBBLES = [
   ['The city', 'This is the repo as a city. Each island is a folder, each building a file, and the floors inside are its classes.'],
   ['Ask', 'Type a question about the code in the side panel, like “How does a token get signed?”.'],
-  ['The thread', 'The answer lights up a thread: a numbered path through the code. Follow it knot by knot with ← → or the step bar.'],
+  ['The thread', 'The answer lights up a thread: a numbered path through the code. Follow it knot by knot with the , and . keys or the step bar.'],
 ] as const
 
 export default function Intro({ onClose }: { onClose: () => void }) {
