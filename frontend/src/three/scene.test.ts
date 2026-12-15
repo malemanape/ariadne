@@ -33,9 +33,7 @@ const stops = (box: HTMLElement) => [...box.querySelectorAll<HTMLButtonElement>(
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['performance', 'Date', 'setTimeout', 'clearTimeout'] })
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true }) as never)  // the sky's canvas
-})
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })})
 afterEach(() => {
   for (const c of open.splice(0)) c.dispose()
   document.body.replaceChildren()

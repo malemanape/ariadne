@@ -132,7 +132,8 @@ export function rng(seed: number) {
 // Returns the rock (always shown), what stands on it (`decor`, hidden when zoomed far out: the scene adds the buildings
 // there, next to the greenery in `props`, which "Less scenery" hides) and `move`, which sways the vines and runs the
 // water at time t. `grass` lights up with the island (hotspots, blast radius).
-export function island(r: number, seed: number) {
+// fallTo: how far down the waterfalls go, into the cloud sea.
+export function island(r: number, seed: number, fallTo = 24) {
   const R = rng(seed)
   const g = new THREE.Group(), decor = new THREE.Group(), props = new THREE.Group()
   decor.add(props)
@@ -163,6 +164,7 @@ export function island(r: number, seed: number) {
   }
   const rim = (a: number, inset = 0.25): [number, number] => [Math.sin(a) * (r - inset), Math.cos(a) * (r - inset)]
   const vines = Math.floor(2 + R() * (r + 2)), falls = R() > 0.45 ? 1 + Math.floor(R() * 1.6) : 0, trees = Math.floor(R() * 3)
+  const fallsAt: [number, number][] = []
   const vineAt: THREE.Group[] = [], streaks: { m: THREE.Mesh; len: number; at: number }[] = []
   for (let k = 0; k < vines; k++) {  // vines hanging over the edge, with leaves
     const a = R() * Math.PI * 2, len = 0.8 + R() * 1.8, [vx, vz] = rim(a, -0.05)
@@ -173,21 +175,22 @@ export function island(r: number, seed: number) {
     vineAt.push(vine)
     props.add(vine)
   }
-  for (let k = 0; k < falls; k++) {  // a waterfall: a lip across the rim, a long fall, mist at the bottom
-    const a = Math.PI * (0.15 + R() * 0.7) + k * Math.PI, [fx, fz] = rim(a, -0.12), len = r * 1.4 + R() * 2
+  for (let k = 0; k < falls; k++) {  // a waterfall: a lip across the rim, spray there, and a fall all the way into the clouds
+    const a = Math.PI * (0.15 + R() * 0.7) + k * Math.PI, [fx, fz] = rim(a, -0.12), len = fallTo, n = Math.ceil(len / 5)
     const fall = box(0.95, len, 0.16, mat(C.sky, C.blue), fx, -0.25 - len / 2, fz)
     fall.rotation.y = a
+    fallsAt.push([fx, fz])
     props.add(fall)
-    for (let s = 0; s < 4; s++) {  // foam sliding down the fall
+    for (let s = 0; s < n; s++) {  // foam sliding down the fall
       const m = box(0.16, 0.7, 0.18, mat(C.glow, C.sky), ((s * 37) % 70) / 100 - 0.35, 0, 0.02)
       fall.add(m)
-      streaks.push({ m, len, at: s / 4 })
+      streaks.push({ m, len, at: s / n })
     }
     const [lx, lz] = rim(a, 0.3)
     const lip = box(1.0, 0.12, 0.9, mat(C.glow, C.sky), lx, -0.02, lz)
     lip.rotation.y = a
     props.add(lip)
-    for (let k2 = 0; k2 < 4; k2++) props.add(mesh(new THREE.SphereGeometry(0.25 + R() * 0.2, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.8, -0.3 - len, fz + (R() - 0.5) * 0.8))
+    for (let m = 0; m < 5; m++) props.add(mesh(new THREE.SphereGeometry(0.22 + R() * 0.25, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.9, -0.35 - R() * 0.6, fz + (R() - 0.5) * 0.9))
   }
   for (let k = 0; k < 5 + Math.floor(R() * 5); k++) {  // bushes and flowers along the rim
     const [bx, bz] = rim(R() * Math.PI * 2, 0.35)
@@ -208,7 +211,7 @@ export function island(r: number, seed: number) {
     for (const s of streaks) s.m.position.y = s.len * (0.5 - ((s.at + (t * 2.4) / s.len) % 1)) * 0.9
   }
   move(0)
-  return { group: g, decor, props, grass, move }
+  return { group: g, decor, props, grass, fallsAt, move }
 }
 
 // A walled district: a ring of wall blocks with a gap for the gate, facing the camera.

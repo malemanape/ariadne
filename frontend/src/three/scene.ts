@@ -11,10 +11,11 @@ import { keepInterior, keepRadius, libraryInterior, type Interior } from './inte
 import { createLabels, type Label } from './labels'
 import { buildingFor, buildingOf, canEnter, connections, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Spot } from './layout'
 import type { Stop } from './marks'
-import { driftSky, GLOW, LIGHTS, PANE, sky, type Mood } from './mood'
+import { GLOW, LIGHTS, PANE, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPixelRenderer } from './pixel'
 import { MAX_FLOORS, roomOf } from './room'
+import { createSky, seaDepth } from './sky'
 import { createTargets } from './targets'
 
 // category: what the file does, decided by the backend from the parser and the file name (repo_map.category).
@@ -87,6 +88,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const widthOf = (f: MapFile) => ({ keep: () => keepRadius(f.sections), hall: () => hallWidth(functionsIn(f)) / 2 + 0.25 } as Partial<Record<Building, () => number>>)[kinds.get(f.id)!]?.() ?? KEEP_R
   const widths = new Map(map.files.map((f) => [f.id, widthOf(f)]))
   const islands = layout(map.files.map((f) => ({ id: f.id, path: f.path, category: f.category, r: widths.get(f.id)! + 0.7 })), map.imports)
+  // The archipelago's middle sits at the origin; `span` is how wide it spreads.
+  const edge = (axis: 'x' | 'z', side: 1 | -1) => side * Math.max(...islands.map((i) => side * i[axis] + i.r))
+  const [minX, maxX, minZ, maxZ] = islands.length ? [edge('x', -1), edge('x', 1), edge('z', -1), edge('z', 1)] : [-5, 5, -5, 5]
+  const span = Math.max(maxX - minX, maxZ - minZ)
+  world.position.set(-(minX + maxX) / 2, 0, -(minZ + maxZ) / 2)
+  const sky = createSky(scene, islands.map((i) => ({ x: i.x + world.position.x, z: i.z + world.position.z, r: i.r })), span)
   const lod: THREE.Object3D[] = []
   const islandAt = new Map(islands.map((i) => [i.path, i]))
   const lands = new Map<string, ReturnType<typeof buildIsland>>()
@@ -94,7 +101,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const banners = new Map<string, THREE.Object3D[]>()  // per island: flags and pennants, which rise once its mist clears
   const names = new Map<string, Label[]>()  // per island: its own and its districts' names, which fade in then
   for (const isl of islands) {
-    const land = buildIsland(isl.r, seedOf(isl.path))
+    const land = buildIsland(isl.r, seedOf(isl.path), seaDepth(span))
     land.group.userData.island = isl.path
     land.group.position.set(isl.x, 0, isl.z)
     world.add(land.group)
@@ -150,6 +157,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     texts.push(islandLabels.get(isl.path)!)
     lod.push(land.decor)
   }
+
+  sky.catchFalls(islands.flatMap((i) => lands.get(i.path)!.fallsAt.map(([x, z]): [number, number] => [i.x + x + world.position.x, i.z + z + world.position.z])))
 
   // ---- Imports: roads on the plaza within an island, one bridge per pair of islands ------------------
   const door = (p: Placed, y = 0.03) => {
@@ -257,11 +266,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   bull.group.scale.setScalar(0.8)
   bull.group.visible = false
 
-  const bounds = new THREE.Box3().setFromObject(world)
-  world.position.sub(bounds.getCenter(new THREE.Vector3()).setY(0))
-  const span = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)
   const home = new THREE.Vector3(0, 1.8, 0)
-  const MAP_VIEW = new THREE.Vector3(30, 24.2, 30).multiplyScalar(Math.max(1, span / 40))  // camera offset from its target: outside even a big archipelago
+  const MAP_VIEW = new THREE.Vector3(48, 38.7, 48).multiplyScalar(Math.max(1, span / 40))  // camera offset from its target: outside even a big archipelago and its cloud sea
   controls.target.copy(home)
   camera.position.copy(home).add(MAP_VIEW)
   // Critters: birds circling at golden hour, fireflies over the plazas at night. Decoration only.
@@ -785,6 +791,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     flock.visible = critters && mood === 'golden'
     swarm.visible = critters && mood === 'night'
     for (const land of lands.values()) land.props.visible = scenery
+    sky.near.visible = scenery
   }
   const paint = (room: Interior) => {
     const [glass, glow] = PANE[mood]
@@ -794,8 +801,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   function setMood(m: Mood) {
     mood = m
     const l = LIGHTS[m]
-    ;(scene.background as THREE.Texture | null)?.dispose()
-    scene.background = sky(m)
+    sky.setMood(m)
     fill.color.set(l.sky)
     fill.intensity = l.fill
     sun.color.set(l.sun)
@@ -1011,7 +1017,6 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
 
   // ---- Loop ---------------------------------------------------------------------------------------
   let far = false
-  let clouds = 0  // when they last moved
   const clock = new THREE.Clock()
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
@@ -1025,10 +1030,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       for (const br of bridges) if (br.kind === 'rope') br.group.position.set(Math.sin(t * 1.3 + br.ends[0][0]) * 0.06, 0, Math.cos(t * 1.1 + br.ends[0][1]) * 0.06)
       for (const w of hot) w.emissiveIntensity = 0.75 + 0.25 * Math.sin(t * 2)
       world.position.y = Math.sin(t * 0.4) * 0.12  // the archipelago drifts
-      if (t - clouds > 0.5) {
-        clouds = t
-        driftSky(scene.background as THREE.CanvasTexture<HTMLCanvasElement>, mood, t * 2)
-      }
+      sky.drift(t)
       for (const p of placed.values()) if (p.kind === 'keep' && p.keep.flag) p.keep.flag.rotation.y = Math.sin(t * 3 + p.x) * 0.35
       for (const p of placed.values()) if (p.keep.spin) p.keep.spin.rotation.z = t * 0.5  // windmill sails
     }
@@ -1062,6 +1064,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     guide.group.scale.setScalar(Math.min(3, Math.max(0.7, (GUIDE_PX * seen) / (container.clientHeight || 1) / GUIDE_H)))
     placePlaque()
     yarn.visible = !inside
+    sky.follow(camera)
     px.render(scene, camera)
     labels.update(camera)
     targets.update(camera)
@@ -1115,7 +1118,6 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
           for (const m of [o.material].flat()) m.dispose()
         }
       })
-      ;(scene.background as THREE.Texture | null)?.dispose()
       px.dispose()
     },
   }
