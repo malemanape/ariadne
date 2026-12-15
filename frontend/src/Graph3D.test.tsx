@@ -23,19 +23,20 @@ it('flies to an island, steps inside, and goes back one level at a time from the
   expect(city.flyTo).toHaveBeenCalledWith('docs')
   const crumbs = () => screen.getByRole('navigation', { name: 'Where you are' }).textContent
   expect(crumbs()).toBe('Archipelago')  // nothing above the archipelago
-  expect(screen.getByText('0 of 2 folders · 0 of 2 files')).toBeTruthy()
-  await waitFor(() => expect(city.setFog).toHaveBeenLastCalledWith(new Set(['app', 'docs'])))
+  expect(screen.getByText('1 of 2 folders · 0 of 2 files')).toBeTruthy()
+  await waitFor(() => expect(city.setFog).toHaveBeenLastCalledWith(new Set(['docs'])))  // the island you start on is clear
 
+  act(() => opts.onPlace!({ island: 'docs', file: 'b', floor: null }))
+  expect(city.setFog).toHaveBeenLastCalledWith(new Set())  // opening a file clears its folder's mist
   act(() => opts.onPlace!({ island: 'app', file: 'a', floor: 0 }))
   expect(crumbs()).toBe('Archipelago›app›a.py›Functions')
-  expect(city.setFog).toHaveBeenLastCalledWith(new Set(['docs']))  // opening a file clears its folder's mist
   fireEvent.click(screen.getByRole('button', { name: 'app' }))
   expect(city.flyTo).toHaveBeenLastCalledWith('app')
   act(() => opts.onPlace!({ island: 'app', file: null, floor: null }))
-  expect(screen.getByText('1 of 2 folders · 1 of 2 files')).toBeTruthy()
+  expect(screen.getByText('2 of 2 folders · 2 of 2 files')).toBeTruthy()
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(city.back).toHaveBeenCalledTimes(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Fly to docs (not explored yet)' }))  // the corner map
+  fireEvent.click(screen.getByRole('button', { name: 'Fly to docs' }))  // the corner map
   expect(city.flyTo).toHaveBeenLastCalledWith('docs')
 })
 

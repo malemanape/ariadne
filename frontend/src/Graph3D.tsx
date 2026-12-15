@@ -3,7 +3,7 @@ import { api } from './api'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
-import { BUILDINGS, buildingFor, canEnter, isDocs, layout, type Building } from './three/layout'
+import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, startOf, type Building } from './three/layout'
 import { Breadcrumb, CornerMap, ExploredCounter } from './Explore'
 import { useExplored } from './useExplored'
 import Knot from './Knot'
@@ -106,7 +106,7 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
   }, [city, place])
 
   const inside = map?.files.find((f) => f.id === place.file)
-  const islands = useMemo(() => (map ? layout(map.files) : []), [map])
+  const islands = useMemo(() => (map ? layout(map.files, map.imports) : []), [map])
   const island = islands.find((i) => i.path === place.island)
   const room = inside && roomOf(inside, map!, isDocs(buildingFor(inside)))
   // One key row per method: every PUT or PATCH gate shares a colour, so they share a row.
@@ -127,11 +127,12 @@ export default function Graph3D({ repoId, thread, step, impact, heat, selectedId
     for (const f of map?.files ?? []) for (const id of [f.id, ...f.sections.flatMap((s) => [s.class?.id ?? f.id, ...s.functions.map((fn) => fn.id)])]) of.set(id, f.id)
     return of
   }, [map])
-  const islandOf = useMemo(() => new Map(islands.flatMap((i) => [...i.files, ...i.districts.flatMap((d) => d.files)].map((f) => [f.id, i.path]))), [islands])
+  const islandOf = useMemo(() => new Map(islands.flatMap((i) => filesOn(i).map((f) => [f.id, i.path]))), [islands])
   useEffect(() => { if (place.island !== null) see(place.file ? [place.file] : [], [place.island]) }, [place, see])
   useEffect(() => { const f = selectedId && fileOf.get(selectedId); if (f) see([f]) }, [selectedId, fileOf, see])
   useEffect(() => { if (map) see(stops(map, thread).flatMap((s) => (s ? [s.file] : []))) }, [map, thread, see])
-  const exploredFolders = useMemo(() => new Set([...seen.folders, ...seen.files.flatMap((f) => islandOf.get(f) ?? [])]), [seen, islandOf])
+  // The island you start on is clear from the start.
+  const exploredFolders = useMemo(() => new Set([startOf(islands)?.path ?? '', ...seen.folders, ...seen.files.flatMap((f) => islandOf.get(f) ?? [])]), [seen, islands, islandOf])
   const exploredFiles = map ? seen.files.filter((id) => islandOf.has(id)).length : 0
   // Jump to: step inside its building (one without floors: fly to its island); a class or function opens its floor.
   useEffect(() => {

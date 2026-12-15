@@ -236,12 +236,14 @@ function way(points: [number, number][]) {
 const walkPath = (at: (t: number) => { p: THREE.Vector3 }, y: (t: number) => number, n = 24) =>
   Array.from({ length: n + 1 }, (_, i) => at(i / n).p.setY(y(i / n)))
 
-// A district on a big island: a round patch of its own ground colour, a pale curb, and a name plate at the front
-// (its name is an HTML label over the plate). From `scene === 'districts'` in the prototype.
-export const DISTRICT_GROUNDS = [C.navy, C.terra, C.slate, C.teal, C.plum, C.deep]
+// A district on a big island: a low round terrace of its own ground colour, a pale curb, and a name plate at the front
+// (its name is an HTML label over the plate). From `scene === 'districts'` in the prototype. No near-black grounds:
+// those read as a pit in the plaza.
+export const DISTRICT_GROUNDS = [C.terra, C.teal, C.dusk, C.blue, C.brown, C.green]
+export const DISTRICT_H = 0.08  // how far the terrace rises above the plaza: its buildings stand on it
 export function district(r: number, ground: string) {
   const g = new THREE.Group()
-  g.add(mesh(new THREE.CylinderGeometry(r, r, 0.06, 36), mat(ground), 0, 0.03, 0))
+  g.add(mesh(new THREE.CylinderGeometry(r, r, DISTRICT_H, 36), mat(ground), 0, DISTRICT_H / 2, 0))
   const curb = mesh(new THREE.TorusGeometry(r + 0.05, 0.13, 6, 40), mat(C.light), 0, 0.08, 0)
   curb.rotation.x = Math.PI / 2
   const [px, pz] = around(r + 0.1, FRONT + 0.6)
@@ -287,19 +289,39 @@ export function bridge(points: [number, number][], kind: 'rope' | 'wood' | 'ston
   return { group: g, deck, path: walkPath(at, (t) => sagAt(kind, t)) }
 }
 
-// Stepping stones: small floating slabs, in a slight arc, from one island's rim to another's (an island with no
-// import to its parent folder still has a way home). Returns the group and the path over their tops.
-export const stoneRise = (t: number) => Math.sin(t * Math.PI) * 0.5
+// Stepping stones: wide flat slabs at plaza height, close together like a footpath, from one island's rim to another's
+// (an island with no import to its parent folder still has a way home). Returns the group and the path over their tops.
+export const STONE_R = 0.6, STONE_STEP = 1.35
 export function stones(points: [number, number][]) {
   const g = new THREE.Group()
-  const { at, len } = way(points), n = Math.max(3, Math.round(len / 1.1))
+  const { at, len } = way(points), n = Math.max(3, Math.round(len / STONE_STEP))
   for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n, { p } = at(t)
-    const st = mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.22, 7), mat(i % 2 ? C.light : C.mid), p.x, -0.12 + stoneRise(t) + (i % 2) * 0.08, p.z)
+    const { p } = at((i + 0.5) / n)
+    const st = mesh(new THREE.CylinderGeometry(STONE_R, STONE_R * 0.85, 0.24, 8), mat(i % 2 ? C.light : C.mid), p.x, -0.12, p.z)
     st.rotation.y = i
     g.add(st)
   }
-  return { group: g, path: walkPath(at, stoneRise) }
+  return { group: g, path: walkPath(at, () => 0) }
+}
+
+// The mist over a folder you haven't opened: puffs in three tones (lit top, warm middle, cool shadow), as the clouds.
+// Each child is one puff around the middle (userData: its angle, distance and height), so they can push outwards.
+export function mist(r: number, seed: number) {
+  const R = rng(seed), group = new THREE.Group()
+  const tone = (color: string, emissive: string, k: number) => new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: k, transparent: true })
+  const top = tone(C.cream, C.sunset, 0.15), mid = tone(C.skin, C.dusk, 0.25), low = tone(C.dusk, C.plum, 0.3), n = 11
+  for (let k = 0; k < n; k++) {
+    const puff = new THREE.Group(), s = r * (0.26 + R() * 0.12) + 0.4
+    for (const [m, size, y, flat] of [[low, 1, -0.2, 0.5], [mid, 0.96, 0.1, 0.7], [top, 0.72, 0.45, 0.8]] as const) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(s * size, 12, 8), m)
+      ball.position.set(m === top ? -s * 0.12 : 0, y * s, m === top ? s * 0.12 : 0)
+      ball.scale.y = flat
+      puff.add(ball)
+    }
+    puff.userData = k ? { a: k * 2.399963 + R() * 0.5, d: r * (0.35 + 0.6 * Math.sqrt(k / n)), y: 0.5 + R() * 1.2 } : { a: 0, d: 0, y: 1.6 }
+    group.add(puff)
+  }
+  return { group, mats: [top, mid, low] }
 }
 
 // The deck's height along a bridge (t from 0 to 1): rope sags, stone arches, wood runs flat.

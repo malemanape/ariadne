@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blueprintOffice, bridge, dyeworks, guildhall, pennant, stones, theatre, trainingYard, vault, windmill } from './builders'
+import { blueprintOffice, bridge, dyeworks, guildhall, pennant, STONE_R, stones, theatre, trainingYard, vault, windmill } from './builders'
 
 describe('buildings by job', () => {
   it('build, each with a height and facing the camera', () => {
@@ -24,5 +24,12 @@ describe('ways through the air', () => {
       expect([path[path.length - 1].x, path[path.length - 1].z]).toEqual([expect.closeTo(10), expect.closeTo(0)])
       expect(Math.max(...path.map((p) => p.z))).toBeGreaterThan(3)  // it bends out to the corner
     }
+  })
+
+  it('lay the stones flat at plaza height, close enough to walk', () => {
+    const { group } = stones([[0, 0], [10, 0]])
+    expect(new Set(group.children.map((s) => s.position.y)).size).toBe(1)
+    const xs = group.children.map((s) => s.position.x)
+    xs.slice(1).forEach((x, i) => expect(x - xs[i] - STONE_R * 2).toBeLessThan(0.4))
   })
 })

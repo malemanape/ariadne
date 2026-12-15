@@ -9,7 +9,8 @@ import { C } from './palette'
 export type FileRef = { id: string; path: string; r?: number; category?: string }
 export type Spot = { id: string; path: string; x: number; z: number }  // x, z relative to the island centre
 // A part of a big island: a deeper subfolder (folder: true, name "v1"), or one kind of file in a flat folder ("tests").
-export type District = { name: string; folder: boolean; x: number; z: number; r: number; files: Spot[] }
+// corner: a small folder that stands here instead of on an island of its own.
+export type District = { name: string; folder: boolean; corner?: boolean; x: number; z: number; r: number; files: Spot[] }
 export type Island = {
   path: string  // folder ('' for the repo root)
   name: string  // label: the folder path, or the repo root's "/"
@@ -23,7 +24,7 @@ export type Island = {
 export const SLOT = 2  // a building's footprint radius
 const GAP = 0.5  // between buildings
 const SEA = 5  // between islands: room for a bridge
-const RIM = 1.3  // plaza edge to the island's rim
+const RIM = 1  // plaza edge to the island's rim
 const MAX_DEPTH = 2  // deeper folders become districts
 
 // Front doors, best first: the file a folder is entered through.
@@ -67,11 +68,21 @@ function place(r: number, taken: { x: number; z: number; r: number }[], gap: num
   throw new Error('layout: no room')  // unreachable: the spiral always finds open space
 }
 
-// Pack circles around a centre; returns positions and the radius that holds them all.
+// Pack circles around a centre, then move that centre to the middle of what was placed, so the radius returned hugs
+// them: one big circle beside small ones would otherwise leave an empty field on the other side.
 function pack<T extends { r: number }>(items: T[]) {
   const taken: (T & { x: number; z: number })[] = []
   for (const it of items) taken.push({ ...it, ...place(it.r, taken, GAP, 0.6) })
-  return { placed: taken, r: Math.max(0, ...taken.map((t) => Math.hypot(t.x, t.z) + t.r)) }
+  const reach = (x: number, z: number) => Math.max(0, ...taken.map((t) => Math.hypot(t.x - x, t.z - z) + t.r))
+  let cx = 0, cz = 0
+  for (let i = 1; i <= 400 && taken.length > 1; i++) {  // step towards the farthest rim, less each time: the smallest circle around them all
+    const far = taken.reduce((a, b) => (Math.hypot(b.x - cx, b.z - cz) + b.r > Math.hypot(a.x - cx, a.z - cz) + a.r ? b : a))
+    const dx = far.x - cx, dz = far.z - cz, d = Math.hypot(dx, dz) || 1
+    cx += (dx + (dx / d) * far.r) / (i + 1)
+    cz += (dz + (dz / d) * far.r) / (i + 1)
+  }
+  if (reach(cx, cz) >= reach(0, 0)) cx = cz = 0
+  return { placed: taken.map((t) => ({ ...t, x: t.x - cx, z: t.z - cz })), r: reach(cx, cz) }
 }
 
 const byDoorThenPath = (a: FileRef, b: FileRef) => doorRank(a.path) - doorRank(b.path) || a.path.localeCompare(b.path)
@@ -79,9 +90,10 @@ const byDoorThenPath = (a: FileRef, b: FileRef) => doorRank(a.path) - doorRank(b
 // Which files go in which district: deeper subfolders (below MAX_DEPTH) always; a big flat folder (over BIG files)
 // by category, for each category with at least FEW files, when that makes two districts or more.
 const BIG = 15, FEW = 3
+const under = (folder: Folder, f: Folder) => (folder.path ? f.path.slice(folder.path.length + 1) : f.path)
 function districtsOf(folder: Folder, depth: number, loose: FileRef[]) {
   const deep = depth >= MAX_DEPTH ? kids(folder) : []
-  if (deep.length) return { groups: deep.map((d) => ({ name: d.path.slice(folder.path.length + 1), folder: true, files: everyFile(d) })), loose }
+  if (deep.length) return { groups: deep.map((d) => ({ name: under(folder, d), folder: true, files: everyFile(d) })), loose }
   const by = new Map<string, FileRef[]>()
   for (const f of loose) if (f.category) by.set(f.category, [...(by.get(f.category) ?? []), f])
   const big = [...by].filter(([, fs]) => fs.length >= FEW).sort(([a], [b]) => a.localeCompare(b))
@@ -90,13 +102,15 @@ function districtsOf(folder: Folder, depth: number, loose: FileRef[]) {
   return { groups: big.map(([name, files]) => ({ name, folder: false, files })), loose: loose.filter((f) => !grouped.has(f)) }
 }
 
-function buildIsland(folder: Folder, depth: number, parent: string | null): Island {
+// corners: small subfolders that stand on this island instead of their own.
+function buildIsland(folder: Folder, depth: number, parent: string | null, corners: Folder[]): Island {
   const own = [...folder.files].sort(byDoorThenPath)
   const door = own.length && doorRank(own[0].path) < DOORS.length ? own[0] : null
   const { groups, loose } = districtsOf(folder, depth, own.filter((f) => f !== door))
-  const districts = groups.map((g) => {
+  const all = [...groups.map((g) => ({ ...g, corner: false })), ...corners.map((c) => ({ name: under(folder, c), folder: true, corner: true, files: everyFile(c) }))]
+  const districts = all.map((g) => {
     const inner = pack([...g.files].sort(byDoorThenPath).map((f) => ({ r: f.r ?? SLOT, f })))
-    return { name: g.name, folder: g.folder, r: inner.r + 0.8, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
+    return { name: g.name, folder: g.folder, corner: g.corner, r: inner.r + 0.4, files: inner.placed.map((p) => ({ id: p.f.id, path: p.f.path, x: p.x, z: p.z })) }
   })
   // The front door first (the centre), then districts (big, so they go in early), then the rest by path.
   const items = [
@@ -116,18 +130,33 @@ function buildIsland(folder: Folder, depth: number, parent: string | null): Isla
   }
 }
 
-export function layout(files: FileRef[]): Island[] {
+// Small folders don't get an island: under FEW_FILES files, or only config and plain files, and nothing outside imports
+// them. They become a corner of their parent's island. Skills and submodules always keep their own.
+const FEW_FILES = 4
+const QUIET = new Set<Building>(['workshop', 'house', 'crate'])
+function cornerTest(imports: { source_id: string; target_id: string }[]) {
+  const importers = new Map<string, string[]>()
+  for (const e of imports) importers.set(e.target_id, [...(importers.get(e.target_id) ?? []), e.source_id])
+  return (f: Folder) => {
+    const all = everyFile(f), ids = new Set(all.map((x) => x.id))
+    if (all.some((x) => ['skill', 'dock'].includes(buildingOf(x.path)) || importers.get(x.id)?.some((s) => !ids.has(s)))) return false
+    return all.length < FEW_FILES || (all.length <= BIG && all.every((x) => QUIET.has(buildingFor(x as { path: string; category?: Category }))))
+  }
+}
+
+// imports: what tells a corner from an island; without them every folder gets its island.
+export function layout(files: FileRef[], imports?: { source_id: string; target_id: string }[]): Island[] {
   const root = tree(files)
   const islands: Island[] = []
+  const isCorner = imports ? cornerTest(imports) : () => false
   // A folder with files is an island; one without (but with several subfolders) only passes its depth on.
   const walk = (f: Folder, depth: number, parent: string | null) => {
     const has = f.files.length > 0 || depth >= MAX_DEPTH
-    if (has) islands.push(buildIsland(f, depth, parent))
-    if (depth < MAX_DEPTH) for (const k of kids(f)) walk(k, depth + 1, has ? f.path : parent)
+    const subs = depth < MAX_DEPTH ? kids(f) : [], corners = has ? subs.filter(isCorner) : []
+    if (has) islands.push(buildIsland(f, depth, parent, corners))
+    for (const k of subs) if (!corners.includes(k)) walk(k, depth + 1, has ? f.path : parent)
   }
-  const top = collapse(root)  // a repo whose code all lives in src/pkg starts there
-  if (top.files.length) islands.push(buildIsland(top, 0, null))
-  for (const k of kids(top)) walk(k, 1, top.files.length ? top.path : null)
+  walk(collapse(root), 0, null)  // a repo whose code all lives in src/pkg starts there
   // Islands in the sky: each one spirals out from its parent island until it clears every other.
   const at = new Map<string, Island>()
   const taken: Island[] = []
@@ -139,6 +168,12 @@ export function layout(files: FileRef[]): Island[] {
   }
   return islands
 }
+
+export const filesOn = (isl: Island) => [...isl.files, ...isl.districts.flatMap((d) => d.files)]
+
+// Where you start, clear of mist: the repo root, or else the biggest island.
+export const startOf = (islands: Island[]) =>
+  islands.find((i) => i.path === '') ?? islands.reduce<Island | undefined>((a, b) => (a && filesOn(a).length >= filesOn(b).length ? a : b), undefined)
 
 // A stable seed from a folder path, so each island keeps its own vines, falls and trees.
 export function seedOf(path: string) {
@@ -185,7 +220,7 @@ export function gateAngles(wanted: number[], r: number) {
 // imports: rope (1), wood (2 to 9), stone (10 or more).
 export function connections(islands: Island[], imports: { source_id: string; target_id: string }[]) {
   const home = new Map<string, string>()
-  for (const isl of islands) for (const f of [...isl.files, ...isl.districts.flatMap((d) => d.files)]) home.set(f.id, isl.path)
+  for (const isl of islands) for (const f of filesOn(isl)) home.set(f.id, isl.path)
   const roads: { source_id: string; target_id: string }[] = []
   const pairs = new Map<string, Bridge>()
   for (const e of imports) {

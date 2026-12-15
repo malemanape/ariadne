@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, island as buildIsland, keep as buildKeep, KEEP_R, mat, mesh, rng, walls, type Keep, type Section,
-  blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
+  blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, DISTRICT_H, mist as buildMist, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
 import { ariadne as buildAriadne, bird, firefly, minotaur } from './characters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
@@ -93,7 +93,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   const functionsIn = (f: MapFile) => f.sections.reduce((n, s) => n + s.functions.length, 0)
   const widthOf = (f: MapFile) => ({ keep: () => keepRadius(f.sections), hall: () => hallWidth(functionsIn(f)) / 2 + 0.25 } as Partial<Record<Building, () => number>>)[kinds.get(f.id)!]?.() ?? KEEP_R
   const widths = new Map(map.files.map((f) => [f.id, widthOf(f)]))
-  const islands = layout(map.files.map((f) => ({ id: f.id, path: f.path, category: f.category, r: widths.get(f.id)! + 0.7 })))
+  const islands = layout(map.files.map((f) => ({ id: f.id, path: f.path, category: f.category, r: widths.get(f.id)! + 0.7 })), map.imports)
   const lod: THREE.Object3D[] = []
   const islandAt = new Map(islands.map((i) => [i.path, i]))
   const lands = new Map<string, ReturnType<typeof buildIsland>>()
@@ -111,7 +111,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     banners.set(isl.path, flags)
     names.set(isl.path, texts)
     const square = squareKeeps([...isl.files, ...isl.districts.flatMap((d) => d.files)].map((f) => f.path))
-    const put = (spot: Spot, x: number, z: number) => {
+    const put = (spot: Spot, x: number, z: number, y = 0) => {
       const file = fileById.get(spot.id)!
       const kind = kinds.get(file.id)!
       const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length))
@@ -132,7 +132,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       }
       if (keep.flag) flags.push(keep.flag)
       keep.group.userData.kind = kind
-      keep.group.position.set(x, 0, z)
+      keep.group.position.set(x, y, z)
       keep.group.userData.fileId = file.id
       land.decor.add(keep.group)
       placed.set(file.id, { file, keep, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: widths.get(file.id)! + 0.65 })
@@ -144,12 +144,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     // Districts: a patch of ground with a curb and a name plate each, and a sand street to it from the middle. The
     // ground and names stay when zoomed far out (the buildings go): they stand in for what's there.
     isl.districts.forEach((d, i) => {
-      const patch = buildDistrict(d.r, DISTRICT_GROUNDS[i % DISTRICT_GROUNDS.length])
+      const patch = buildDistrict(d.r, d.corner ? C.sand : DISTRICT_GROUNDS[i % DISTRICT_GROUNDS.length])  // a small folder's corner: a sand yard
       patch.group.position.set(d.x, 0, d.z)
       const reach = Math.hypot(d.x, d.z)
       if (reach > d.r) land.group.add(street(0, 0, d.x * (1 - d.r / reach), d.z * (1 - d.r / reach)))
       land.group.add(patch.group)
-      for (const s of d.files) put(s, d.x + s.x, d.z + s.z)
+      for (const s of d.files) put(s, d.x + s.x, d.z + s.z, DISTRICT_H)
       const name = `${d.name}${d.folder ? '/' : ''} · ${d.files.length} ${d.files.length === 1 ? 'file' : 'files'}`
       texts.push(labels.add('district', name, { at: patch.plate.clone().add(patch.group.position), parent: land.group, show: () => !inside && (far || here.island === isl.path) }))
     })
@@ -172,7 +172,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const from = door(pa), to = door(pb), len = from.distanceTo(to)
     if (len < 0.01) continue
     const roadMat = own(C.light)  // pale stone: sand would read as thread orange at golden hour
-    const strip = box(0.4, 0.04, len, roadMat, (from.x + to.x) / 2 - isl.x, 0.02, (from.z + to.z) / 2 - isl.z)
+    const strip = box(0.4, 0.12, len, roadMat, (from.x + to.x) / 2 - isl.x, 0.06, (from.z + to.z) / 2 - isl.z)  // clears a district's terrace
     strip.rotation.y = Math.atan2(to.x - from.x, to.z - from.z)
     lands.get(pa.island)!.decor.add(strip)
     roads.set(key, { a: e.source_id, b: e.target_id, mat: roadMat })
@@ -217,7 +217,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       g.scale.setScalar(size)
       g.userData.route = r
       const to = door(p).sub(new THREE.Vector3(isl.x, 0, isl.z)), len = Math.hypot(to.x - x, to.z - z)
-      const road = box(0.45, 0.04, len, mat(C.sand), (x + to.x) / 2, 0.025, (z + to.z) / 2)
+      const road = box(0.45, 0.12, len, mat(C.sand), (x + to.x) / 2, 0.065, (z + to.z) / 2)
       road.rotation.y = Math.atan2(to.x - x, to.z - z)
       const [ox, oz] = around(rim + 5, angles[i])
       const m = mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact))
@@ -898,13 +898,14 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   // ---- Fog: folders you haven't opened yet sit under soft cream mist, their names say so ------------
   // Opening one clears it (fade.clearing): the puffs push out, grow, lift and fade while a ring of sparks rides the
   // edge; then the details come in: its banners rise, a few birds lift off, its names fade in.
-  const mists = new Map<string, { group: THREE.Group; mat: THREE.MeshLambertMaterial }>()
-  const puff = (mist: THREE.Group, e: number) => {
-    for (const m of mist.children) {
+  const mists = new Map<string, ReturnType<typeof buildMist>>()
+  const puff = ({ group, mats }: ReturnType<typeof buildMist>, e: number, opacity: number) => {
+    for (const m of group.children) {
       const { a, d, y } = m.userData as { a: number; d: number; y: number }, out = d * (1 + 1.5 * e) + 1.5 * e
       m.position.set(Math.sin(a) * out, y + 1.4 * e, Math.cos(a) * out)
-      m.scale.set(1 + 0.5 * e, 0.55 * (1 - 0.35 * e) * (1 + 0.5 * e), 1 + 0.5 * e)
+      m.scale.set(1 + 0.5 * e, (1 - 0.35 * e) * (1 + 0.5 * e), 1 + 0.5 * e)
     }
+    for (const m of mats) m.opacity = opacity
   }
   const SPARKS = 14
   const clearings = new Map<string, { start: number; sparks: THREE.Group }>()
@@ -915,21 +916,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const on = unexplored.has(isl.path)
       let mist = mists.get(isl.path)
       if (on && !mist) {
-        const group = new THREE.Group(), R = rng(seedOf(isl.path))
-        const m0 = new THREE.MeshLambertMaterial({ color: C.cream, emissive: C.dusk, transparent: true, opacity: MIST, depthWrite: false })
-        for (let k = 0; k < 9; k++) {
-          const m = new THREE.Mesh(new THREE.SphereGeometry(isl.r * (0.35 + R() * 0.3), 12, 8), m0)
-          m.userData = { a: R() * Math.PI * 2, d: isl.r * (0.2 + R() * 0.8), y: 0.6 + R() * 2.2 }
-          group.add(m)
-        }
-        puff(group, 0)
-        lands.get(isl.path)!.group.add(group)
-        mists.set(isl.path, mist = { group, mat: m0 })
+        mists.set(isl.path, mist = buildMist(isl.r, seedOf(isl.path)))
+        lands.get(isl.path)!.group.add(mist.group)
       }
       if (mist && on) {  // (again): whole, and its banners down
         clearings.delete(isl.path)
-        puff(mist.group, 0)
-        mist.mat.opacity = MIST
+        puff(mist, 0, MIST)
         mist.group.visible = true
       } else if (mist?.group.visible && !clearings.has(isl.path)) {
         const sparks = new THREE.Group()
@@ -945,8 +937,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   function moveClearings(t: number) {
     for (const [path, c] of clearings) {
       const isl = islandAt.get(path)!, mist = mists.get(path)!, now = clearing(t - c.start, opts.reduced)
-      puff(mist.group, now.push)
-      mist.mat.opacity = now.opacity
+      puff(mist, now.push, now.opacity)
       c.sparks.visible = now.sparks
       c.sparks.children.forEach((s, k) => {
         const [x, z] = around(isl.r * (0.5 + now.push * 0.9), (k / SPARKS) * Math.PI * 2)

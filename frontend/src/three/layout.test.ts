@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildingFor, buildingLabel, buildingOf, connections, gateAngles, layout, pennantOf, route, SLOT, squareKeeps, walkways, wayBetween, type Category, type Island } from './layout'
+import { buildingFor, buildingLabel, buildingOf, connections, filesOn, gateAngles, layout, pennantOf, route, SLOT, squareKeeps, startOf, walkways, wayBetween, type Category, type Island } from './layout'
 import { C } from './palette'
 
 const refs = (paths: string[]) => paths.map((path) => ({ id: path, path }))
@@ -34,10 +34,28 @@ describe('layout', () => {
     expect(layout(files.slice(1, 15).concat(files.slice(16)))[0].districts).toEqual([])  // 15 files is not big
   })
 
-  it('puts the front door at the centre of its island', () => {
+  it('knows the front door, and hugs its buildings with a small rim', () => {
     const isl = byPath(['pkg/core.py', 'pkg/__init__.py', 'pkg/utils.py']).get('pkg')!
-    expect(isl.frontDoor).toBe('pkg/__init__.py')
-    expect(isl.files[0]).toMatchObject({ path: 'pkg/__init__.py', x: 0, z: 0 })
+    expect([isl.frontDoor, isl.files[0].path]).toEqual(['pkg/__init__.py', 'pkg/__init__.py'])
+    // A big district beside a lone door: the island is hardly bigger than the two side by side.
+    const files = [{ id: 'door', path: 'app/__init__.py' }, ...Array.from({ length: 16 }, (_, i) => ({ id: `${i}`, path: `app/f${i}.py`, category: i < 12 ? 'functions' : 'tests' }))]
+    const [app] = layout(files), across = app.districts.reduce((sum, d) => sum + d.r, SLOT)
+    expect(app.r).toBeLessThan(across + 2)
+  })
+
+  it('turns small folders nothing imports into a corner of their parent, but not skills, submodules or imported ones', () => {
+    const paths = ['README.md', '.vscode/settings.json', '.github/workflows/ci.yml', 'lib/a.py', 'skills/pdf/SKILL.md', 'vendor/x/', ...['a', 'b', 'c', 'd'].map((f) => `app/${f}.py`), ...Array.from({ length: 9 }, (_, i) => `app/icons/${i}.png`)]
+    const islands = layout(refs(paths), [{ source_id: 'app/a.py', target_id: 'lib/a.py' }])
+    expect(islands.map((i) => i.path)).toEqual(['', 'app', 'lib', 'skills/pdf', 'vendor/x'])
+    expect(islands[0].districts.map((d) => [d.name, d.corner])).toEqual([['.github/workflows', true], ['.vscode', true]])
+    expect(islands[1].districts.map((d) => [d.name, d.files.length])).toEqual([['icons', 9]])
+    expect(islands.flatMap(filesOn)).toHaveLength(paths.length)
+  })
+
+  it('starts at the repo root, or else the biggest island', () => {
+    expect(startOf(layout(refs(['a/x.py', 'README.md', 'a/y.py'])))?.path).toBe('')
+    expect(startOf(layout(refs(['a/x.py', 'b/x.py', 'b/y.py'])))?.path).toBe('b')
+    expect(startOf([])).toBeUndefined()
   })
 
   it('never overlaps buildings or islands, and lays a repo out the same way every time', () => {
