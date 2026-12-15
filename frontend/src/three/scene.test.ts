@@ -1,0 +1,244 @@
+// The real city without WebGL: the pixel renderer is a stand-in, and `frames` runs the loop by hand.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type * as THREE from 'three'
+import type { Place, RepoMap } from './scene'
+
+let loop: (() => void) | null = null
+let seen: { scene: THREE.Scene; camera: THREE.OrthographicCamera }
+vi.mock('./pixel', () => ({
+  createPixelRenderer: (box: HTMLElement) => {
+    const domElement = box.appendChild(document.createElement('canvas'))
+    return { renderer: { domElement, setAnimationLoop: (f: () => void) => { loop = f } }, resize() {}, setEdge() {}, dispose() {}, render: (scene: THREE.Scene, camera: THREE.OrthographicCamera) => { seen = { scene, camera } } }
+  },
+}))
+const { createCity } = await import('./scene')
+
+const file = (path: string, floors = 1) => ({ id: path, path, lines: 9, sections: Array.from({ length: floors }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [{ id: `${path}#f${i}`, name: `f${i}` }] })) })
+const repo = (paths: string[], imports: [string, string][] = []): RepoMap => ({
+  files: paths.map((p, i) => file(p, (i % 3) + 1)), imports: imports.map(([source_id, target_id]) => ({ source_id, target_id })),
+  code: [], documented: [], decorated: [], overloads: [], routes: [], calls: [], inherits: [], links: [], embeds: [],
+})
+const PATHS = ['main.py', 'README.md', ...['a', 'b', 'c', 'd', 'e'].map((f) => `src/${f}.py`), ...['x', 'y', 'z', 'w'].map((f) => `lib/${f}.py`)]
+
+const open: { dispose: () => void }[] = []
+function build(map = repo(PATHS, [['src/a.py', 'lib/x.py']]), reduced = false) {
+  const box = document.body.appendChild(document.createElement('div')), places: Place[] = [], onPick = vi.fn()
+  const city = createCity(box, map, { reduced, onPick, onHover: () => {}, onPlace: (p) => places.push(p) })
+  open.push(city)
+  return { box, city, places, onPick }
+}
+// Half a second a frame, so a fade and the glide after it are done in a few.
+const frames = (n = 6) => { for (let i = 0; i < n; i++) { vi.advanceTimersByTime(500); loop!() } }
+const stops = (box: HTMLElement) => [...box.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setTimeout', 'clearTimeout'] })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })})
+afterEach(() => {
+  for (const c of open.splice(0)) c.dispose()
+  document.body.replaceChildren()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+it('starts still, turns in 45° steps, zooms, and comes home', () => {
+  const { city } = build()
+  frames(3)
+  const at = () => seen.camera.position.clone()
+  const start = at(), facing = () => Math.atan2(seen.camera.position.x, seen.camera.position.z)
+  frames(4)
+  expect(at().distanceTo(start)).toBeLessThan(1e-6)  // no auto-rotate
+  city.steer('turn-right')
+  city.steer('turn-right')  // quick presses add up
+  frames()
+  expect(facing()).toBeCloseTo(Math.PI * 0.75)
+  city.steer('zoom-in')
+  frames()
+  expect(seen.camera.zoom).toBeGreaterThan(1.2)
+  for (let i = 0; i < 60; i++) city.steer('pan-right')
+  frames()
+  expect(Math.hypot(city.view().x, city.view().z)).toBeLessThan(200)  // it can't lose the city
+  city.steer('home')
+  frames()
+  expect(at().distanceTo(start)).toBeLessThan(1e-3)
+  expect(seen.camera.zoom).toBeCloseTo(1)
+})
+
+it('hides the greenery with less scenery, and keeps every building', () => {
+  const { city } = build()
+  const shown = () => {
+    let all = 0
+    seen.scene.traverseVisible(() => { all++ })
+    return { files: standing().length, all }
+  }
+  frames(1)
+  const before = shown()
+  city.setScenery(false)
+  const after = shown()
+  expect(after.files).toBe(PATHS.length)
+  expect(after.all).toBeLessThan(before.all)
+  city.setScenery(true)
+  expect(shown()).toEqual(before)
+})
+
+// The files whose buildings you can see, and the names shown over them.
+const standing = () => {
+  const ids = new Set<string>()  // on an island a building is one of a batch (userData.files); on a plate its own group
+  seen.scene.traverseVisible((o) => { for (const id of o.userData.files ?? [o.userData.fileId]) if (id) ids.add(id) })
+  return [...ids].sort()
+}
+const SRC = PATHS.filter((p) => p.startsWith('src/'))
+
+it('opens a folder as a plate with only its files, goes through a gate to the next, and back out', () => {
+  const { box, city } = build()
+  frames(1)
+  expect(standing()).toEqual([...PATHS].sort())
+  city.flyTo('src')
+  frames()
+  expect(standing()).toEqual(SRC)
+  const names = () => [...box.querySelectorAll('div, button')].filter((e) => !e.children.length && e.textContent).map((e) => e.textContent)
+  expect(names()).toEqual(expect.arrayContaining(['a.py', 'e.py', '→ lib']))
+  stops(box).find((b) => b.textContent === '→ lib')!.click()
+  frames(10)
+  expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
+  city.back()
+  frames()
+  expect(standing()).toEqual([...PATHS].sort())
+  expect(names()).not.toContain('x.py')
+  expect(seen.camera.zoom).toBeCloseTo(1)
+})
+
+it('opens the plate first when a file is opened from afar, and keeps up with commands given on the way', () => {
+  const { city, places } = build()
+  city.enter('src/a.py', 1)
+  expect(places.at(-1)).toEqual({ island: 'src', file: 'src/a.py', floor: null })
+  frames(10)
+  expect(places.at(-1)).toEqual({ island: 'src', file: 'src/a.py', floor: 1 })
+  city.back()  // from the floor to the building, then to its folder
+  city.back()
+  city.flyTo('lib')  // before any of that has played
+  city.flyTo('src')
+  frames(12)
+  expect(places.at(-1)).toEqual({ island: 'src', file: null, floor: null })
+  expect(standing()).toEqual(SRC)
+  city.enter('lib/x.py')
+  city.flyTo(null)
+  frames(12)
+  expect(standing()).toEqual([...PATHS].sort())
+})
+
+it('opens a walled block of a huge folder as its own plate, and climbs back out through it', () => {
+  const many = (dir: string, n: number) => Array.from({ length: n }, (_, i) => `app/pages/deep/${dir}/f${i}.py`)
+  const { box, city, places } = build(repo(['app/main.py', 'app/pages/x.py', ...many('ui', 100), ...many('lib', 30)]))
+  const island = 'app/pages/deep'
+  city.flyTo(island)
+  frames()
+  expect(standing()).toHaveLength(1)  // its entry; the rest is behind walls
+  stops(box).find((b) => b.textContent === 'ui/')!.click()
+  frames(8)
+  expect(standing()).toEqual(many('ui', 100).sort())
+  expect(places.at(-1)).toEqual({ island, block: `${island}\nui/`, file: null, floor: null })
+  city.enter('app/pages/deep/lib/f7.py')  // on another block: that one opens first
+  frames(12)
+  expect(places.at(-1)).toMatchObject({ block: `${island}\nlib/`, file: 'app/pages/deep/lib/f7.py' })
+  city.back()
+  frames()
+  city.back()
+  frames()
+  expect(places.at(-1)).toEqual({ island, file: null, floor: null })
+  city.back()
+  frames()
+  expect(standing()).toHaveLength(132)
+})
+
+it('follows a thread into another folder by way of the islands, and stays on the plate within one', () => {
+  const { city, places } = build()
+  const step = (file: string, n: number) => ({ file, node: file, small: `Step ${n} of 3`, name: file })
+  city.setKnots(['src/a.py', 'src/b.py', 'lib/x.py'].map((file) => ({ file, floor: 0 })), 2)
+  city.follow(step('src/a.py', 1), '#fff', true)
+  frames(8)
+  expect(standing()).toEqual(SRC)
+  city.follow(step('src/b.py', 2), '#fff', true)
+  const within = Array.from({ length: 8 }, () => { frames(1); return standing().length })
+  expect(new Set(within)).toEqual(new Set([SRC.length]))
+  const near = seen.camera.zoom
+  city.follow(step('lib/x.py', 3), '#fff', true)
+  const out = Array.from({ length: 14 }, () => { frames(1); return { files: standing().length, zoom: seen.camera.zoom } })
+  expect(out.some((f) => f.files === PATHS.length && f.zoom < near / 2)).toBe(true)  // back out over both islands
+  expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
+  expect(places.at(-1)).toEqual({ island: 'lib', file: null, floor: null })
+  // Cut short on the way, it still ends where the last step is.
+  city.follow(step('src/a.py', 1), '#fff', true)
+  frames(2)
+  city.follow(step('lib/x.py', 3), '#fff', true)
+  frames(14)
+  expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
+})
+
+it('draws a big repo in few calls: buildings that look the same are one batch, and far islands plain roofs', () => {
+  const { city } = build(repo(Array.from({ length: 300 }, (_, i) => `pkg${i % 6}/f${i}.py`)))
+  const calls = () => {
+    let n = 0
+    seen.scene.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) n++ })
+    return n
+  }
+  city.steer('zoom-in')
+  frames()
+  const near = calls()
+  expect(standing()).toHaveLength(300)
+  expect(near).toBeLessThan(700)  // it was about 40 per building
+  for (let i = 0; i < 8; i++) city.steer('zoom-out')
+  frames()
+  expect(standing()).toHaveLength(0)
+  expect(calls()).toBeLessThan(near / 2)
+})
+
+it('has critters on the islands and on a plate, but none when presenting, with less scenery, reduced motion or a slow device', () => {
+  const critters = () => {
+    let n = 0
+    seen.scene.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && o.renderOrder === 40) n++ })
+    return n
+  }
+  const { city } = build()
+  frames(1)
+  expect(critters()).toBeGreaterThan(0)
+  city.setPresenting(true)
+  expect(critters()).toBe(0)
+  city.setPresenting(false)
+  city.setScenery(false)
+  expect(critters()).toBe(0)
+  city.setScenery(true)
+  city.flyTo('src')
+  frames()
+  expect(critters()).toBeGreaterThan(0)
+  for (let i = 0; i < 70; i++) { vi.advanceTimersByTime(100); loop!() }  // 10 frames a second
+  expect(critters()).toBe(0)
+  build(undefined, true)
+  frames(1)
+  expect(critters()).toBe(0)
+})
+
+it('cuts to the plate with reduced motion', () => {
+  const { city } = build(undefined, true)
+  city.flyTo('src')
+  frames(2)
+  expect(standing()).toEqual(SRC)
+})
+
+it('goes through islands, then buildings, with Tab, and comes back to where it was', () => {
+  const { box, places, city, onPick } = build()
+  const labels = stops(box).map((b) => b.getAttribute('aria-label'))
+  expect(labels).toHaveLength(3)
+  expect(labels).toEqual(expect.arrayContaining(['Open src: 5 files', 'Open lib: 4 files']))
+  const src = stops(box).find((b) => b.textContent === 'src')!
+  src.focus()
+  src.click()
+  expect(places.at(-1)).toEqual({ island: 'src', file: null, floor: null })
+  expect(stops(box).map((b) => b.textContent)).toEqual(expect.arrayContaining(['a.py', 'e.py', '→ /', '→ lib']))  // its buildings, then its gates
+  expect(stops(box)).toContain(document.activeElement)  // the focus came along
+  ;(document.activeElement as HTMLElement).click()
+  expect(onPick).toHaveBeenCalledTimes(1)
+  frames()
+  city.back()
+  expect(document.activeElement?.textContent).toBe('src')
+})

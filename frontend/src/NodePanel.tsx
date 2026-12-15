@@ -105,7 +105,7 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
 // Line-numbered code; cited lines get a plum background and a thread-coloured left bar.
 function Code({ node, cited }: { node: NodeDetail; cited: Set<number> }) {
   return (
-    <pre aria-label={`Code, ${cited.size} cited lines highlighted`} className="max-h-[55vh] shrink-0 overflow-auto border-2 border-slate bg-bg py-2 font-mono text-[13px]">
+    <pre aria-label={`Code, ${cited.size} cited lines highlighted`} className="max-h-[55vh] shrink-0 overflow-auto border-2 border-slate bg-bg py-2 font-mono text-sm">
       {node.code.split('\n').map((text, i) => {
         const n = node.start_line + i
         const lit = cited.has(n)

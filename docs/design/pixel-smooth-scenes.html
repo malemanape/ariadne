@@ -12,6 +12,15 @@
     ?scene=districts                              a big folder split into districts
     &paths=1 (archipelago)                        stepping stones from an island with no imports to its parent
     &fogt=0..1 (archipelago&fog=1)                the docs island's mist clearing, 0 = closed, 1 = gone
+    ?scene=plate                                  a folder opened as a city plate (Merlin's src)
+    ?scene=plate-big                              a big folder: the plate grows, subfolders become districts
+    ?scene=regions                                a huge repo from far out: regions on cloud banks
+    ?scene=undersides                             the four island underside styles
+    ?scene=asset&a=<name>&mode=sheet[&rot=deg]    one asset on a plinth (keep, guildhall, workshop, house, crate, trees, dragon, ...)
+    &sky=dome                                     the sky that follows the horizon, with bounce light from below
+    &clouds=1 (archipelago)                       detailed clouds and the cloud sea
+    &critters=1                                   butterflies, birds, the sky whale and the dragon
+    &cam=low (archipelago)                        a low camera, to check the horizon
     ?scene=keep-inside | library-inside            interiors: stairs = inheritance, strings = calls, chests = code
     ?scene=start | indexing | problem              the first screens' scenes
     ?who=ariadne | lantern | minotaur | daedalus | critters  (&rot=0|45|90)   character sheets
@@ -86,7 +95,7 @@ const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, mi
 target.depthTexture = new THREE.DepthTexture(1, 1)
 
 const scene = new THREE.Scene()
-const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400)
 camera.position.set(30, 22, 30)
 const controls = new OrbitControls(camera, renderer.domElement)
 controls.target.set(0, 3.5, 0)
@@ -136,6 +145,57 @@ function sky() {
   return t
 }
 scene.background = sky()
+
+// ---- Sky that follows the horizon (?sky=dome): one smooth gradient, its horizon line set by the camera's tilt each frame.
+// Above: navy -> plum -> wine -> thread -> warm glow at the horizon. Below: the glow sinks into a sea of clouds.
+let skyMat = null, skyQuad = null
+if (Q.get('sky') === 'dome' && MODE === 'golden') {
+  scene.background = null
+  const hex = (h) => new THREE.Color(h)
+  skyMat = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    uniforms: { horizon: { value: 0.7 }, sun: { value: new THREE.Vector2(0.72, 0.0) }, aspect: { value: 1.6 },
+      cTop: { value: hex(C.navy) }, cHigh: { value: hex(C.plum) }, cMid: { value: hex(C.wine) }, cLow: { value: hex(C.thread) },
+      cGlow: { value: hex(C.impact) }, cHaze: { value: hex(C.cream) }, cSea: { value: hex(C.sunset) }, cDeep: { value: hex(C.dusk) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.9999, 1.0); }',
+    fragmentShader: `varying vec2 vUv; uniform float horizon, aspect; uniform vec2 sun;
+      uniform vec3 cTop, cHigh, cMid, cLow, cGlow, cHaze, cSea, cDeep;
+      vec3 ramp(float t, vec3 a, vec3 b, vec3 c, vec3 d, vec3 e) {
+        t = clamp(t, 0.0, 1.0);
+        if (t < 0.25) return mix(a, b, t / 0.25); if (t < 0.5) return mix(b, c, (t - 0.25) / 0.25);
+        if (t < 0.75) return mix(c, d, (t - 0.5) / 0.25); return mix(d, e, (t - 0.75) / 0.25); }
+      void main() {
+        float d = vUv.y - horizon;
+        vec3 col = d > 0.0 ? ramp(1.0 - d / max(0.05, 1.0 - horizon + 0.25), cTop, cHigh, cMid, cLow, cGlow)
+                           : ramp(-d / max(0.05, horizon + 0.1), cHaze, cGlow, cSea, cDeep, cDeep * 0.85);
+        vec2 p = vec2((vUv.x - sun.x) * aspect, vUv.y - (horizon + sun.y));
+        float r = length(p);
+        col = mix(col, cHaze, smoothstep(0.075, 0.06, r));
+        col = mix(col, cGlow, smoothstep(0.1, 0.085, r) * (1.0 - smoothstep(0.075, 0.06, r)));
+        gl_FragColor = vec4(col, 1.0); }`,
+  })
+  skyQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyMat)
+  skyQuad.frustumCulled = false; skyQuad.renderOrder = -10
+}
+// A fuller cloud: a flat-bottomed cluster of puffs in three tones (lit top, warm middle, cool shadow underneath).
+function cloud(x, y, z, s = 1, seed = 1, far = false) {
+  const R = rng(seed), g = new THREE.Group()
+  const top = new THREE.MeshLambertMaterial({ color: far ? C.sunset : C.cream, emissive: far ? C.wine : C.sunset, emissiveIntensity: 0.15 })
+  const mid = new THREE.MeshLambertMaterial({ color: far ? C.thread : C.impact, emissive: far ? C.plum : C.thread, emissiveIntensity: 0.15 })
+  const low = new THREE.MeshLambertMaterial({ color: far ? C.plum : C.dusk, emissive: C.plum, emissiveIntensity: 0.3 })
+  const n = 6 + Math.floor(R() * 4)
+  for (let i = 0; i < n; i++) {  // a long base row
+    const px = (i - (n - 1) / 2) * 0.9 + (R() - 0.5) * 0.4, pz = (R() - 0.5) * 1.4, r = 0.7 + R() * 0.5
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), low); b.position.set(px, -0.15, pz); b.scale.y = 0.5; g.add(b)
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r * 0.95, 14, 10), mid); m.position.set(px, 0.2, pz); m.scale.y = 0.7; g.add(m)
+  }
+  for (let i = 0; i < Math.ceil(n / 2); i++) {  // billows on top, lit
+    const px = (i - (n / 2 - 1) / 2) * 1.1 + (R() - 0.5) * 0.6, r = 0.8 + R() * 0.6
+    const t = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), top); t.position.set(px, 0.55 + R() * 0.4, (R() - 0.5) * 0.8); t.scale.y = 0.85; g.add(t)
+  }
+  g.position.set(x, y, z); g.scale.setScalar(s)
+  return g
+}
 
 // ---- Light: warm low sun from one side, cool rim from behind, soft sky fill -------------------------
 const LIGHT = { golden: [C.cream, 1.0, C.impact, 2.8], night: [C.blue, 0.7, C.light, 0.9], dusk: [C.thread, 1.1, C.wine, 2.6], sheet: [C.cream, 1.0, C.impact, 2.6] }[MODE]
@@ -414,11 +474,39 @@ function bird(x, y, z, s = 1) {
   return g
 }
 
-function tree(x, z, s = 1) {
-  const g = new THREE.Group()
-  g.add(mesh(new THREE.CylinderGeometry(0.15 * s, 0.22 * s, 1.2 * s, 8), mat(C.brown), 0, 0.6 * s, 0))
-  g.add(mesh(new THREE.IcosahedronGeometry(0.9 * s, 1), mat(C.green), 0, 1.7 * s, 0))
-  g.add(mesh(new THREE.IcosahedronGeometry(0.55 * s, 1), mat(C.lime), 0.25 * s, 2.25 * s, 0.2 * s))
+const box = (w, h, d, c, x, y, z, e) => mesh(new THREE.BoxGeometry(w, h, d), mat(c, e), x, y, z)
+// Trees: six kinds (oak, pine, birch, autumn, willow, fruit), each varied by its seed: size, lean, how many blobs.
+const TREE_KINDS = ['oak', 'pine', 'birch', 'autumn', 'willow', 'fruit']
+function tree(x, z, s = 1, kind = null, seed = Math.round(x * 97 + z * 31 + 7)) {
+  const R = rng(seed), g = new THREE.Group()
+  kind = kind ?? TREE_KINDS[Math.floor(R() * TREE_KINDS.length)]
+  s *= 0.85 + R() * 0.35
+  const trunk = (h, c = C.brown, w = 0.16) => g.add(mesh(new THREE.CylinderGeometry(w * 0.7 * s, w * s, h * s, 7), mat(c), 0, (h / 2) * s, 0))
+  const blob = (r, c, px, py, pz, detail = 1) => g.add(mesh(new THREE.IcosahedronGeometry(r * s, detail), mat(c), px * s, py * s, pz * s))
+  if (kind === 'pine') {
+    trunk(0.7, C.brown, 0.14)
+    for (let k = 0; k < 4; k++) { const c = mesh(new THREE.ConeGeometry((0.95 - k * 0.2) * s, (0.9 - k * 0.08) * s, 8), mat(k % 2 ? C.teal : C.green), 0, (0.75 + k * 0.52) * s, 0); c.rotation.y = R() * 2; g.add(c) }
+  } else if (kind === 'birch') {
+    trunk(1.5, C.cream, 0.12)
+    for (let k = 0; k < 4; k++) g.add(box(0.13 * s, 0.05 * s, 0.13 * s, C.bg, 0, (0.3 + k * 0.3) * s, 0))
+    for (let k = 0; k < 4; k++) blob(0.42 + R() * 0.2, k % 2 ? C.lime : C.impact, (R() - 0.5) * 0.7, 1.55 + R() * 0.6, (R() - 0.5) * 0.7)
+  } else if (kind === 'autumn') {
+    trunk(1.0)
+    for (let k = 0; k < 5; k++) blob(0.45 + R() * 0.3, [C.thread, C.wine, C.impact][k % 3], (R() - 0.5) * 1.0, 1.35 + R() * 0.7, (R() - 0.5) * 1.0)
+    for (let k = 0; k < 3; k++) g.add(box(0.12 * s, 0.03, 0.12 * s, k % 2 ? C.thread : C.impact, (R() - 0.5) * 1.6 * s, 0.03, (R() - 0.5) * 1.6 * s))  // fallen leaves
+  } else if (kind === 'willow') {
+    trunk(1.1, C.brown, 0.2)
+    blob(0.85, C.green, 0, 1.7, 0); blob(0.5, C.lime, 0.2, 2.15, 0.1)
+    for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2, len = 0.8 + R() * 0.5; g.add(box(0.09 * s, len * s, 0.09 * s, k % 2 ? C.lime : C.green, Math.sin(a) * 0.75 * s, (1.6 - len / 2) * s, Math.cos(a) * 0.75 * s)) }
+  } else if (kind === 'fruit') {
+    trunk(0.9)
+    blob(0.75, C.green, 0, 1.45, 0); blob(0.5, C.lime, 0.3, 1.85, 0.15)
+    for (let k = 0; k < 6; k++) { const a = R() * Math.PI * 2, yy = 1.2 + R() * 0.7; g.add(mesh(new THREE.SphereGeometry(0.08 * s, 6, 4), mat(R() > 0.5 ? C.wine : C.thread, C.wine), Math.sin(a) * 0.72 * s, yy * s, Math.cos(a) * 0.72 * s)) }
+  } else {  // oak: a wide, layered crown
+    trunk(1.0, C.brown, 0.2)
+    for (let k = 0; k < 5; k++) blob(0.5 + R() * 0.35, k < 3 ? C.green : C.lime, (R() - 0.5) * 1.1, 1.4 + R() * 0.6 + (k >= 3 ? 0.3 : 0), (R() - 0.5) * 1.1)
+  }
+  g.rotation.set((R() - 0.5) * 0.12, R() * Math.PI * 2, (R() - 0.5) * 0.12)
   g.position.set(x, 0, z)
   return g
 }
@@ -507,7 +595,6 @@ if (WHO) {  // a character sheet: clear the city, one figure on a plinth
 }
 
 // ---- Design scenes: the archipelago, and two interiors -------------------------------------------
-const box = (w, h, d, c, x, y, z, e) => mesh(new THREE.BoxGeometry(w, h, d), mat(c, e), x, y, z)
 function island(x, z, r) {
   const g = new THREE.Group()
   g.add(mesh(new THREE.CylinderGeometry(r, r, 0.3, 32), mat(C.green), 0, -0.15, 0))
@@ -538,23 +625,59 @@ function spire(g, y) {
   g.add(mesh(new THREE.ConeGeometry(0.35, 2.2, 8), mat(C.impact), 0, y + 1.1, 0))
   g.add(mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact), 0, y + 2.3, 0))
 }
-function workshop() {
-  const g = new THREE.Group()
-  g.add(box(1.3, 0.9, 1.1, C.terra, 0, 0.45, 0))
-  const r = box(1.5, 0.12, 1.3, C.brown, 0, 1.05, 0); r.rotation.z = 0.25; g.add(r)
-  g.add(mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.8, 8), mat(C.slate), 0.4, 1.3, -0.2))
+// Config: a workshop. Stone footing, plank walls, a lean-to over the bench, a smoking chimney, a gear sign, an anvil.
+function workshop(seed = 3) {
+  const R = rng(seed), g = new THREE.Group()
+  g.add(box(1.7, 0.18, 1.4, C.light, 0, 0.09, 0))
+  g.add(box(1.5, 0.95, 1.2, C.terra, 0, 0.18 + 0.47, 0))
+  for (let k = 0; k < 5; k++) g.add(box(1.52, 0.04, 1.22, C.brown, 0, 0.3 + k * 0.18, 0))  // plank lines
+  const roof = gable(1.8, 1.5, 0.6, C.brown); roof.position.y = 1.13; g.add(roof)
+  g.add(box(0.32, 0.9, 0.32, C.stone, 0.45, 1.5, -0.25))
+  for (let k = 0; k < 3; k++) g.add(mesh(new THREE.SphereGeometry(0.14 + k * 0.05, 8, 6), mat(C.light), 0.45 + k * 0.12, 2.05 + k * 0.28, -0.25 - k * 0.05))  // smoke
+  g.add(box(0.45, 0.62, 0.06, C.brown, -0.35, 0.49, 0.62))  // door
+  g.add(box(0.35, 0.3, 0.06, C.impact, 0.35, 0.72, 0.62, C.sunset))  // lit window
+  const lean = box(1.0, 0.06, 0.6, C.sand, 0.95, 0.95, 0.2); lean.rotation.z = -0.35; g.add(lean)
+  g.add(box(0.6, 0.35, 0.4, C.brown, 0.95, 0.35, 0.25))  // bench
+  g.add(box(0.28, 0.16, 0.14, C.slate, 0.95, 0.6, 0.25), box(0.1, 0.2, 0.1, C.slate, 0.95, 0.44, 0.25))  // anvil
+  const gear = mesh(new THREE.TorusGeometry(0.2, 0.06, 6, 8), mat(C.impact), -0.35, 1.0, 0.68); g.add(gear)
+  g.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.4, 10), mat(C.brown), -0.9, 0.38, 0.4))  // barrel
+  const hoop = mesh(new THREE.TorusGeometry(0.17, 0.02, 4, 12), mat(C.slate), -0.9, 0.45, 0.4); hoop.rotation.x = Math.PI / 2; g.add(hoop)
+  g.userData.height = 1.8
   return g
 }
-function house() {
-  const g = new THREE.Group()
-  g.add(box(0.9, 0.7, 0.9, C.light, 0, 0.35, 0))
-  const r = mesh(new THREE.ConeGeometry(0.8, 0.6, 4), mat(C.plum), 0, 1.0, 0); r.rotation.y = Math.PI / 4; g.add(r)
+// Other text: a cottage. Timber frame, a steep roof in a random colour, chimney, door, shuttered windows, a flower box.
+function house(seed = 5) {
+  const R = rng(seed), g = new THREE.Group(), roofC = [C.plum, C.wine, C.terra, C.teal][Math.floor(R() * 4)]
+  g.add(box(1.2, 0.15, 1.1, C.light, 0, 0.07, 0))
+  g.add(box(1.0, 0.85, 0.9, C.cream, 0, 0.15 + 0.42, 0))
+  for (const x of [-0.48, 0, 0.48]) g.add(box(0.07, 0.85, 0.06, C.brown, x, 0.57, 0.46))
+  g.add(box(1.02, 0.07, 0.06, C.brown, 0, 0.62, 0.46))
+  const roof = gable(1.3, 1.1, 0.75, roofC); roof.position.y = 1.0; g.add(roof)
+  g.add(box(0.2, 0.5, 0.2, C.stone, -0.3, 1.45, -0.15))
+  g.add(box(0.28, 0.45, 0.05, C.brown, 0.22, 0.37, 0.47))
+  g.add(box(0.22, 0.2, 0.05, C.impact, -0.25, 0.75, 0.47, C.sunset))
+  for (const s of [-1, 1]) g.add(box(0.08, 0.22, 0.05, C.teal, -0.25 + s * 0.15, 0.75, 0.48))
+  g.add(box(0.3, 0.08, 0.1, C.brown, -0.25, 0.6, 0.52))
+  for (let k = 0; k < 3; k++) g.add(mesh(new THREE.SphereGeometry(0.05, 6, 4), mat([C.wine, C.impact, C.thread][k]), -0.35 + k * 0.1, 0.67, 0.52))
+  g.userData.height = 1.75
   return g
 }
-function crate() {
-  const g = new THREE.Group()
-  g.add(box(0.7, 0.7, 0.7, C.brown, 0, 0.35, 0))
-  for (const y of [0.15, 0.55]) g.add(box(0.74, 0.08, 0.74, C.sand, 0, y, 0))
+// Binary: a stack of crates, roped, with a barrel and a sack.
+function crate(seed = 7) {
+  const R = rng(seed), g = new THREE.Group()
+  const one = (x, y, z, s = 1) => {
+    const c = new THREE.Group()
+    c.add(box(0.7 * s, 0.7 * s, 0.7 * s, C.brown, 0, 0.35 * s, 0))
+    for (const y2 of [0.05, 0.65]) c.add(box(0.74 * s, 0.07 * s, 0.74 * s, C.sand, 0, y2 * s, 0))
+    for (const x2 of [-0.33, 0.33]) c.add(box(0.07 * s, 0.7 * s, 0.74 * s, C.sand, x2 * s, 0.35 * s, 0))
+    const brace = box(0.06 * s, 0.9 * s, 0.03, C.sand, 0, 0.35 * s, 0.37 * s); brace.rotation.z = 0.78; c.add(brace)
+    c.position.set(x, y, z); c.rotation.y = (R() - 0.5) * 0.4; g.add(c)
+  }
+  one(0, 0, 0); one(0.75, 0, 0.1, 0.85); one(0.3, 0.7, 0.05, 0.75)
+  g.add(mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.6, 12), mat(C.terra), -0.75, 0.3, 0.2))
+  for (const y of [0.12, 0.48]) { const hoop = mesh(new THREE.TorusGeometry(0.25, 0.025, 4, 14), mat(C.slate), -0.75, y, 0.2); hoop.rotation.x = Math.PI / 2; g.add(hoop) }
+  const sack = mesh(new THREE.SphereGeometry(0.28, 10, 8), mat(C.sand), -0.3, 0.22, 0.55); sack.scale.y = 0.8; g.add(sack)
+  g.userData.height = 1.4
   return g
 }
 function dock() {
@@ -601,7 +724,7 @@ function bridge(a, b, kind) {
 // A richer island: the tiled plaza on top, a grassy rim, an uneven rock below, and its own mix of
 // vines, waterfalls, bushes, trees, boulders and flowers, picked from a seed so no two look alike.
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
-function islandRich(x, z, r, seed, { falls = 0, vines = 0, trees = 0, y0 = 0 } = {}) {
+function islandRich(x, z, r, seed, { falls = 0, vines = 0, trees = 0, y0 = 0, style: forced = null } = {}) {
   const g = new THREE.Group(), R = rng(seed)
   const tile = r > 5 ? 1.6 : 1.0
   for (let i = -Math.ceil(r / tile); i <= Math.ceil(r / tile); i++) for (let j = -Math.ceil(r / tile); j <= Math.ceil(r / tile); j++) {
@@ -610,13 +733,58 @@ function islandRich(x, z, r, seed, { falls = 0, vines = 0, trees = 0, y0 = 0 } =
     g.add(box(tile * 0.95, 0.3, tile * 0.95, (i + j) % 2 ? C.stone : C.mid, cx, -0.15, cz))
   }
   g.add(mesh(new THREE.CylinderGeometry(r, r + 0.1, 0.4, 40), mat(C.green), 0, -0.22, 0))
-  g.add(mesh(new THREE.CylinderGeometry(r + 0.1, r * 0.9, 1.2, 14), mat(C.stone), 0, -1.0, 0))
-  const under = mesh(new THREE.ConeGeometry(r * 0.9, r * (0.8 + R() * 0.6), 9), mat(C.slate), 0, -1.6 - r * 0.5, 0)
-  under.rotation.x = Math.PI; under.rotation.y = R() * 3; g.add(under)
-  for (let k = 0; k < 4; k++) {  // lumps of rock, so the underside isn't a perfect cone
-    const a = R() * Math.PI * 2, d = r * (0.3 + R() * 0.45)
-    g.add(mesh(new THREE.DodecahedronGeometry(r * (0.22 + R() * 0.18)), mat(R() > 0.5 ? C.stone : C.slate), Math.sin(a) * d, -1.6 - R() * r * 0.5, Math.cos(a) * d))
+  g.add(mesh(new THREE.CylinderGeometry(r + 0.1, r * 0.95, 1.0, 18), mat(C.stone), 0, -0.9, 0))
+  // The underside: no cone. A rock mass built from tiers of lumps that shrink and wander as they go down, so every
+  // island hangs differently; deep islands stay wide and stubby instead of growing a long spike. Then a style by seed:
+  // crystals, ore veins, roots or moss.
+  const style = forced ?? ['crystal', 'ore', 'roots', 'moss'][Math.floor(R() * 4)]
+  const depth = Math.min(r * 0.9, 5.5) + R() * 1.2, tiers = 4
+  let cx = 0, cz = 0
+  const lumps = []
+  for (let t = 0; t < tiers; t++) {
+    const k = t / tiers, rr = r * (0.85 - k * 0.55), y = -1.2 - k * depth
+    cx += (R() - 0.5) * r * 0.25; cz += (R() - 0.5) * r * 0.25
+    const n = Math.max(2, Math.round(7 - t * 1.5))
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + R(), d = rr * (0.25 + R() * 0.5), size = rr * (0.42 + R() * 0.25)
+      const p = [cx + Math.sin(a) * d, y - R() * depth * 0.18, cz + Math.cos(a) * d]
+      const m = mesh(new THREE.DodecahedronGeometry(size, 0), mat(t % 2 ? C.slate : C.stone), ...p); m.rotation.set(R() * 3, R() * 3, R() * 3); m.scale.y = 0.8 + R() * 0.4; g.add(m)
+      lumps.push({ p, size })
+    }
   }
+  const tip = lumps[lumps.length - 1]
+  if (style === 'crystal') for (let i = 0; i < 14; i++) {  // glowing crystal clusters poking out of the rock
+    const l = lumps[Math.floor(R() * lumps.length)], a = R() * Math.PI * 2, len = 0.6 + R() * 1.0
+    const c = mesh(new THREE.OctahedronGeometry(0.4 + R() * 0.3, 0), mat(i % 3 ? C.glow : C.sky, i % 3 ? C.sky : C.blue), l.p[0] + Math.sin(a) * l.size * 0.85, l.p[1] - l.size * 0.3, l.p[2] + Math.cos(a) * l.size * 0.85)
+    c.scale.y = len * 2.2; c.rotation.set((R() - 0.5) * 0.9, R() * 3, Math.PI + (R() - 0.5) * 0.9); g.add(c)
+  }
+  const outward = (l, R) => {  // a point on a lump's outer side, facing away from the island's middle
+    const d = Math.hypot(l.p[0], l.p[2]) || 1, ox = l.p[0] / d, oz = l.p[2] / d, a = Math.atan2(ox, oz) + (R() - 0.5) * 1.6
+    return [l.p[0] + Math.sin(a) * l.size * 0.95, l.p[1] - R() * l.size * 0.6, l.p[2] + Math.cos(a) * l.size * 0.95]
+  }
+  if (style === 'ore') for (let i = 0; i < 26; i++) {  // gold and copper veins glinting on the outer rock
+    const l = lumps[Math.floor(R() * lumps.length)], p = outward(l, R)
+    const o = mesh(new THREE.OctahedronGeometry(0.22 + R() * 0.2, 0), mat(i % 3 ? C.impact : C.thread, i % 3 ? C.impact : C.sunset), ...p)
+    o.rotation.set(R() * 3, R() * 3, 0); o.scale.set(1.3, 0.8, 1); g.add(o)
+  }
+  if (style === 'roots') for (let i = 0; i < 14; i++) {  // thick roots hanging from the rock, curling, with leaves
+    const l = lumps[Math.floor(R() * Math.min(lumps.length, 10))], [x0, y0, z0] = outward(l, R), len = 1.4 + R() * 2.8
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x0 + (R() - 0.5) * 0.8, y0 - len * 0.5, z0 + (R() - 0.5) * 0.8), new THREE.Vector3(x0 + (R() - 0.5) * 1.2, y0 - len, z0 + (R() - 0.5) * 1.2)])
+    g.add(mesh(new THREE.TubeGeometry(curve, 10, 0.13, 5), mat(C.terra)))
+    for (let k = 0; k < 2; k++) g.add(mesh(new THREE.SphereGeometry(0.17, 6, 4), mat(C.lime), x0 + (R() - 0.5) * 0.4, y0 - len * (0.3 + k * 0.35), z0 + (R() - 0.5) * 0.4))
+  }
+  if (style === 'moss') {  // moss curtains hanging off the rock, and glowing mushrooms on the ledges
+    for (let i = 0; i < 18; i++) {
+      const l = lumps[Math.floor(R() * Math.min(lumps.length, 12))], [x0, y0, z0] = outward(l, R), len = 0.6 + R() * 1.4
+      g.add(box(0.28, len, 0.08, i % 2 ? C.green : C.lime, x0, y0 - len / 2, z0))
+    }
+    for (let i = 0; i < 8; i++) {
+      const l = lumps[Math.floor(R() * lumps.length)], [x0, y0, z0] = outward(l, R)
+      g.add(mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.22, 5), mat(C.cream), x0, y0 + 0.1, z0))
+      const capm = mesh(new THREE.SphereGeometry(0.17, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), mat(i % 2 ? C.glow : C.lime, i % 2 ? C.sky : C.green), x0, y0 + 0.2, z0); g.add(capm)
+    }
+  }
+  g.userData.style = style
   const rim = (a, inset = 0.25) => [Math.sin(a) * (r - inset), Math.cos(a) * (r - inset)]
   for (let k = 0; k < vines; k++) {  // vines hanging over the edge, with leaves
     const a = R() * Math.PI * 2, len = 0.8 + R() * 1.8, [vx, vz] = rim(a, -0.05)
@@ -624,10 +792,10 @@ function islandRich(x, z, r, seed, { falls = 0, vines = 0, trees = 0, y0 = 0 } =
     for (let l = 0; l < 3; l++) g.add(mesh(new THREE.SphereGeometry(0.11, 6, 4), mat(C.lime), vx + 0.06, -0.5 - R() * len, vz))
   }
   for (let k = 0; k < falls; k++) {  // a waterfall: a channel across the rim, then a long fall with mist at the bottom
-    const a = Math.PI * (0.15 + R() * 0.7) + (k * Math.PI), [fx, fz] = rim(a, -0.12), len = r * 1.4 + R() * 2
+    const a = Math.PI * (0.15 + R() * 0.7) + (k * Math.PI), [fx, fz] = rim(a, -0.12), len = 40
     const fall = box(0.95, len, 0.16, C.sky, fx, -0.25 - len / 2, fz, C.blue); fall.rotation.y = a; g.add(fall)
     const lip = box(1.0, 0.12, 0.9, C.glow, ...rim(a, 0.3).flatMap((v, i) => (i ? [-0.02, v] : [v])), C.sky); lip.rotation.y = a; g.add(lip)
-    for (let m = 0; m < 4; m++) g.add(mesh(new THREE.SphereGeometry(0.25 + R() * 0.2, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.8, -0.3 - len, fz + (R() - 0.5) * 0.8))
+    for (let m = 0; m < 5; m++) g.add(mesh(new THREE.SphereGeometry(0.22 + R() * 0.25, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.9, -0.35 - R() * 0.6, fz + (R() - 0.5) * 0.9))  // spray at the lip
   }
   for (let k = 0; k < 5 + Math.floor(R() * 5); k++) {  // bushes and flowers along the rim
     const [bx, bz] = rim(R() * Math.PI * 2, 0.35)
@@ -680,6 +848,12 @@ if (SCENE === 'archipelago') {
     bridge([-7.4, 1.8], [-5.4, -9.0], 'rope'), bridge([10.2, 2.0], [8.8, 7.6], 'rope'))
   scene.add(bird(-6, 9, -16), bird(-4.5, 9.5, -17, 0.8), bird(14, 10, 4, 0.9))
   controls.target.set(1, -1, -1.5)
+  if (Q.get('clouds')) {  // drifting clouds between islands, and a sea of clouds far below them
+    ;[[-22, 5, -16, 1.1, 3], [20, 7, -22, 1.3, 5], [-26, 1, 16, 0.9, 7], [24, 2, 12, 1.0, 9]].forEach(([x, y, z, s, k]) => scene.add(cloud(x, y, z, s, k)))
+    const seaY = Q.get('cam') === 'low' ? -9 : -24
+    for (let i = 0; i < 34; i++) { const a = i * 2.39996, d = 8 + 6.5 * Math.sqrt(i); scene.add(cloud(Math.sin(a) * d * 1.3, seaY - (i % 3) * 1.5, Math.cos(a) * d * 1.3, 1.7 + (i % 4) * 0.3, 100 + i, true)) }
+  }
+  if (Q.get('cam') === 'low') { camera.position.set(34, 6, 34); controls.target.set(0, 0.5, 0); controls.autoRotate = false }
   if (Q.get('paths')) {  // an island with no imports still has a way home: floating stepping stones to its parent folder
     const A = new THREE.Vector3(-15 + 1.6, 0, -9 + 0.9), B = new THREE.Vector3(-3.6, 0, -2.0)
     const n = 11
@@ -925,6 +1099,293 @@ if (SCENE === 'districts') {  // a big folder (backend/app, ~40 files): district
   district('tests/  ·  6 files', -5.6, 5.0, 'yard', 4)
   district('migrations/  ·  5 files', 5.6, 5.0, 'vault', 4)
   controls.target.set(0, 0.8, 0)
+}
+
+if (SCENE === 'asset') {  // one asset alone on a plinth, for the asset sheet (?scene=asset&a=name&mode=sheet)
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const A = Q.get('a')
+  const wide = A?.startsWith('bridge') || A === 'stones' || A === 'trees'
+  const plinth = A !== 'dragon'
+  if (plinth) scene.add(mesh(new THREE.CylinderGeometry(wide ? 4.6 : 3.2, wide ? 4.8 : 3.4, 0.35, 40), mat(C.green), 0, -0.18, 0))
+  if (plinth) scene.add(mesh(new THREE.CylinderGeometry(wide ? 4.8 : 3.4, wide ? 4.2 : 3.0, 0.7, 40), mat(C.stone), 0, -0.7, 0))
+  const sq = () => { const k = new THREE.Group(), h = 2.6; k.add(box(1.3, h, 1.3, C.mid, 0, h / 2, 0)); const r = mesh(new THREE.ConeGeometry(1.0, 0.9, 4), mat(C.wine), 0, h + 0.45, 0); r.rotation.y = Math.PI / 4; k.add(r)
+    for (let i = 0; i < 3; i++) k.add(box(0.3, 0.35, 0.05, i % 2 ? C.bg : C.impact, 0.3, 0.45 + i * 0.6, 0.66, i % 2 ? undefined : C.sunset)); return k }
+  const entry = () => { const k = keep({ floors: 3, r: 0.9, floorH: 1.0, lit: [2] }); spire(k, 3.9); return k }
+  const skill = () => { const g = new THREE.Group(); g.add(library({ w: 1.8, d: 1.4, banner: C.lime })); g.add(walls(2.4, 20)); return g }
+  const step = () => { const g = new THREE.Group(); for (let i = 0; i < 7; i++) { const t = (i + 0.5) / 7, x = -3.6 + t * 7.2; const st = mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.22, 7), mat(i % 2 ? C.light : C.mid), x, 0.25 + Math.sin(t * Math.PI) * 0.5 + (i % 2) * 0.08, 0); st.rotation.y = i; g.add(st) } return g }
+  const flag = () => { const p = pennant(C.blue, 1.8); return p }
+  const trees = () => { const g = new THREE.Group(); TREE_KINDS.forEach((k, i) => g.add(tree(-4.0 + i * 1.6, (i % 2) * 0.6 - 0.3, 0.75, k, 40 + i))); return g }
+  const B = { 'keep': () => keep({ floors: 3, r: 0.9, floorH: 1.0, lit: [1] }), 'keep-square': sq, 'keep-entry': entry, 'library': () => library({}), 'library-skill': skill,
+    'workshop': workshop, 'house': house, 'crate': crate, 'dock': dock, 'gate': () => gate(C.green), 'guildhall': () => guildhall({}), 'office': blueprintOffice, 'vault': vault,
+    'windmill': windmill, 'theatre': theatre, 'dyeworks': dyeworks, 'yard': () => trainingYard({}), 'bridge-rope': () => bridge([-4, 0], [4, 0], 'rope'), 'bridge-wood': () => bridge([-4, 0], [4, 0], 'wood'),
+    'bridge-stone': () => bridge([-4, 0], [4, 0], 'stone'), 'stones': step, 'pennant': flag, 'trees': trees, 'dragon': () => { const d = dragon(0.9, 2.2, 0, 1.15); return d } }
+  const obj = (B[A] ?? B.keep)()
+  if (A === 'dock') obj.position.x = -1.4
+  const big = { workshop: 1.7, house: 1.9, crate: 1.7, dock: 1.5, gate: 1.5, pennant: 1.6 }[A]
+  if (big) obj.scale.setScalar(big)
+  if (A?.startsWith('bridge')) obj.position.y = 0.3
+  if (A === 'dragon') obj.rotation.y = FRONT + (Number(Q.get('rot') ?? 0) * Math.PI) / 180
+  else if (!A?.startsWith('bridge') && A !== 'stones') obj.rotation.y = FRONT
+  else obj.rotation.y = FRONT - Math.PI / 2 + 0.6
+  scene.add(obj)
+  const tall = { 'keep-entry': 1, 'windmill': 1, 'keep': 1, 'theatre': 1, 'keep-square': 1 }[A]
+  controls.target.set(0, A === 'keep-entry' ? 3.0 : A === 'dragon' ? 3.2 : tall ? 2.0 : 1.0, 0)
+}
+
+if (SCENE === 'city') {  // opening a folder: its island becomes a small walled town that fills the island, no empty field
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const R0 = 8.6
+  scene.add(islandRich(0, 0, R0, 211, { falls: 1, vines: 12, trees: 0 }))
+  // ground: grass edge, a cobbled town inside the wall, a paved plaza in the middle
+  scene.add(mesh(new THREE.CylinderGeometry(R0 - 0.9, R0 - 0.9, 0.08, 48), mat(C.mid), 0, 0.04, 0))
+  scene.add(mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.1, 40), mat(C.light), 0, 0.06, 0))
+  // streets: a ring road and four spokes, sand
+  const ring = mesh(new THREE.TorusGeometry(3.4, 0.45, 4, 64), mat(C.sand), 0, 0.08, 0); ring.rotation.x = Math.PI / 2; ring.scale.z = 0.15; scene.add(ring)
+  for (let k = 0; k < 4; k++) { const a = FRONT + k * Math.PI / 2, sp = box(0.9, 0.06, R0 - 3.0, C.sand, Math.sin(a) * (R0 + 1.6) / 2, 0.09, Math.cos(a) * (R0 + 1.6) / 2); sp.rotation.y = a; scene.add(sp) }
+  // a town wall along the rim with towers and a gate at each spoke
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2, gateHere = [0, 1, 2, 3].some((k) => Math.abs(((a - FRONT - k * Math.PI / 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI) < 0.09)
+    if (gateHere) continue
+    const w = box(0.88, 0.55, 0.28, C.light, Math.sin(a) * (R0 - 0.7), 0.3, Math.cos(a) * (R0 - 0.7)); w.rotation.y = a; scene.add(w)
+    if (i % 2) scene.add(box(0.3, 0.18, 0.3, C.light, Math.sin(a) * (R0 - 0.7), 0.66, Math.cos(a) * (R0 - 0.7)))
+  }
+  for (let k = 0; k < 4; k++) for (const s of [-1, 1]) {  // gate towers
+    const a = FRONT + k * Math.PI / 2 + s * 0.12
+    scene.add(mesh(new THREE.CylinderGeometry(0.34, 0.38, 1.2, 8), mat(C.light), Math.sin(a) * (R0 - 0.7), 0.6, Math.cos(a) * (R0 - 0.7)))
+    scene.add(mesh(new THREE.ConeGeometry(0.42, 0.5, 8), mat(C.wine), Math.sin(a) * (R0 - 0.7), 1.45, Math.cos(a) * (R0 - 0.7)))
+  }
+  // the folder's entry file in the plaza, with a fountain in front
+  const entry = keep({ floors: 3, r: 0.85, floorH: 0.95, lit: [2] }); entry.scale.setScalar(0.95); scene.add(entry); spire(entry, 3.7)
+  const [fx, fz] = [Math.sin(FRONT) * 1.9, Math.cos(FRONT) * 1.9]
+  scene.add(mesh(new THREE.CylinderGeometry(0.6, 0.65, 0.3, 16), mat(C.light), fx, 0.2, fz), mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.05, 16), mat(C.sky, C.blue), fx, 0.36, fz))
+  scene.add(mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.5, 6), mat(C.light), fx, 0.55, fz))
+  // buildings in two rings along the streets, each facing the street in front of it; mixed jobs
+  const kinds = [() => keep({ floors: 2, r: 0.6, floorH: 0.9 }), () => guildhall({ stalls: 3, w: 2.2 }), blueprintOffice, () => keep({ floors: 1, r: 0.6, floorH: 0.9, lit: [0] }), dyeworks, () => library({ w: 1.7, d: 1.3 }),
+    () => keep({ floors: 3, r: 0.6, floorH: 0.9 }), vault, workshop, () => trainingYard({ dummies: 2 }), theatre, windmill]
+  let n = 0
+  const place = (r, count, start, scl) => { for (let i = 0; i < count; i++) {
+    const a = start + (i / count) * Math.PI * 2
+    if ([0, 1, 2, 3].some((k) => Math.abs(((a - FRONT - k * Math.PI / 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI) < 0.2)) continue  // keep the spokes clear
+    const b = kinds[n++ % kinds.length](); b.position.set(Math.sin(a) * r, 0.08, Math.cos(a) * r); b.rotation.y = a + Math.PI; b.scale.setScalar(scl); scene.add(b)
+  } }
+  place(4.55, 14, FRONT + Math.PI / 14, 0.6)
+  place(6.45, 22, FRONT + Math.PI / 22, 0.52)
+  // lamps on the ring road, trees in the plaza corners
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 + 0.13; const lx = Math.sin(a) * 2.85, lz = Math.cos(a) * 2.85
+    scene.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 5), mat(C.bg), lx, 0.45, lz), mesh(new THREE.SphereGeometry(0.11, 6, 4), mat(C.impact, C.impact), lx, 0.9, lz)) }
+  for (const a of [FRONT + Math.PI / 4, FRONT + 3 * Math.PI / 4, FRONT - Math.PI / 4, FRONT - 3 * Math.PI / 4]) scene.add(tree(Math.sin(a) * 2.2, Math.cos(a) * 2.2, 0.6))
+  for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2 + 0.09, r = i % 2 ? 7.55 : 5.55  // gardens: grass patches and small trees between buildings
+    scene.add(mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 10), mat(C.green), Math.sin(a) * r, 0.1, Math.cos(a) * r)); if (i % 3 === 0) scene.add(tree(Math.sin(a) * r, Math.cos(a) * r, 0.42)) }
+  controls.target.set(0, 0.8, 0)
+}
+
+if (SCENE === 'undersides') {  // the four underside styles side by side, seen from a little below
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const at = (u) => [u * Math.cos(FRONT), -u * Math.sin(FRONT)]
+  ;[['crystal', -10.5], ['ore', -3.5], ['roots', 3.5], ['moss', 10.5]].forEach(([st, u], i) => {
+    const [x, z] = at(u); scene.add(islandRich(x, z, 3.0, 300 + i, { vines: 6, trees: 2, style: st }))
+    mark(st, x, -9, z)
+  })
+  ;[[0, -14, 0, 2.2, 3], [-12, -15, 6, 2.0, 5], [12, -14.5, -6, 2.0, 7]].forEach(([x, y, z, s, k]) => scene.add(cloud(x, y, z, s, k, true)))
+  camera.position.set(34, 5, 34); controls.target.set(0, -3.5, 0); controls.autoRotate = false
+}
+
+if (SCENE === 'plate') {  // opening a folder: the island fades and its files stand on a clean square plate, like the first design
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const N = 11, S = 2  // 11 x 11 tiles of 2 units
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++)
+    scene.add(mesh(new THREE.BoxGeometry(1.92, 0.6, 1.92), mat((i + j) % 2 ? C.stone : C.mid), (i - (N - 1) / 2) * S, -0.3, (j - (N - 1) / 2) * S))
+  scene.add(mesh(new THREE.BoxGeometry(N * S + 0.4, 0.9, N * S + 0.4), mat(C.slate), 0, -0.75, 0))
+  // streets between the lots: two each way, in pale stone, with lamps where they cross
+  for (const c of [-3.9, 3.9]) { scene.add(box(N * S - 0.4, 0.05, 1.3, C.light, 0, 0.02, c)); scene.add(box(1.3, 0.05, N * S - 0.4, C.light, c, 0.025, 0)) }
+  for (const x of [-3.9, 3.9]) for (const z of [-3.9, 3.9]) scene.add(lamp(x + 0.9, z + 0.9))
+  // nine lots: the entry file in the middle, classes as keeps, functions-only files as guild halls
+  const lots = [
+    ['main.ts', 0, 0, () => { const k = keep({ floors: 4, r: 1.25, floorH: 1.15, lit: [3] }); spire(k, 5.6); return k }],
+    ['settings.ts', 0, -7.6, () => keep({ floors: 2, r: 1.0, floorH: 1.1 })],
+    ['chat.ts', 7.6, -7.6, () => keep({ floors: 3, r: 1.0, floorH: 1.1, lit: [1] })],
+    ['sounds.ts', -7.6, 0, () => keep({ floors: 1, r: 0.9, floorH: 1.1 })],
+    ['drag.ts', 7.6, 0, () => keep({ floors: 1, r: 0.85, floorH: 1.1, lit: [0] })],
+    ['mood.ts', -7.6, 7.6, () => keep({ floors: 2, r: 0.9, floorH: 1.1, lit: [0] })],
+    ['lifecycle.ts', 0, 7.6, () => guildhall({ stalls: 3, w: 2.8 })],
+    ['emotes.ts', 7.6, 7.6, () => guildhall({ stalls: 4, w: 3.2 })],
+  ]
+  for (const [name, x, z, make] of lots) {
+    const b = make(); b.position.set(x, 0, z); b.rotation.y = FRONT; scene.add(b)
+    const top = name === 'main.ts' ? 8.4 : (b.userData.height ?? 3) + (b.userData.flag ? 2.2 : 0.6)
+    mark(name, x, Math.max(top, 2.4), z)
+  }
+  // trees of mixed kinds and flower beds in the lot corners
+  let n = 0
+  for (const [x, z] of [[-9.6, -4.6], [-4.6, -9.6], [9.6, -4.6], [4.6, -9.4], [-9.6, 4.6], [9.6, 4.6], [-4.8, 9.6], [4.8, 9.6], [2.6, -2.6], [-2.6, 2.6]])
+    scene.add(tree(x, z, 0.62, TREE_KINDS[n++ % TREE_KINDS.length], 500 + n))
+  for (const [x, z] of [[-2.6, -2.6], [2.6, 2.6]]) { scene.add(box(1.2, 0.12, 1.2, C.green, x, 0.06, z)); for (let k = 0; k < 4; k++) scene.add(mesh(new THREE.SphereGeometry(0.1, 6, 4), mat([C.wine, C.impact, C.thread, C.cream][k]), x - 0.35 + k * 0.23, 0.2, z + (k % 2 ? 0.2 : -0.2))) }
+  // the lot straight behind the entry is always a park, so the entry never hides a building
+  scene.add(box(4.2, 0.12, 4.2, C.green, -7.6, 0.06, -7.6))
+  scene.add(mesh(new THREE.CylinderGeometry(1.0, 1.1, 0.4, 18), mat(C.light), -7.6, 0.3, -7.6), mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.06, 18), mat(C.sky, C.blue), -7.6, 0.5, -7.6))
+  scene.add(mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.9, 8), mat(C.light), -7.6, 0.8, -7.6), mesh(new THREE.SphereGeometry(0.22, 8, 6), mat(C.glow, C.sky), -7.6, 1.3, -7.6))
+  // Ariadne waits by the entry door
+  const g = ariadne({ ballR: 0.13 }); g.scale.setScalar(1.5); g.position.set(2.6, 0, 3.4); g.lookAt(0, 0, 0); scene.add(g)
+  controls.target.set(0, 1.2, 0); controls.autoRotate = false
+}
+
+// ---- Critters, for life: butterflies around trees, a flock of birds, a sky whale drifting far out ----
+function butterfly(x, y, z, color = C.impact, seed = 1) {
+  const R = rng(seed), g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+  for (const s of [-1, 1]) {
+    const wing = new THREE.Shape(); wing.moveTo(0, 0); wing.quadraticCurveTo(0.22 * s, 0.2, 0.18 * s, -0.02); wing.quadraticCurveTo(0.14 * s, -0.16, 0, -0.06)
+    const w = new THREE.Mesh(new THREE.ShapeGeometry(wing), m); w.rotation.y = s * 0.5; g.add(w)
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.16, 4), mat(C.bg), 0, -0.02, 0))
+  g.position.set(x, y, z); g.rotation.set(R() * 0.6, R() * 6, 0); g.scale.setScalar(3.2)
+  return g
+}
+function skyWhale(x, y, z, s = 1) {  // a big gentle whale swimming through the sky, far away; it never blocks anything
+  const g = new THREE.Group()
+  const body = mesh(new THREE.SphereGeometry(1, 20, 14), mat(C.dusk, C.plum), 0, 0, 0); body.scale.set(3.2, 1.0, 1.1); g.add(body)
+  const head = mesh(new THREE.SphereGeometry(1, 16, 12), mat(C.dusk, C.plum), 1.9, 0.05, 0); head.scale.set(1.3, 0.95, 1.05); g.add(head)
+  const belly = mesh(new THREE.SphereGeometry(1, 20, 14), mat(C.sand, C.sunset), 0.2, -0.35, 0); belly.scale.set(2.6, 0.6, 0.85); g.add(belly)
+  const tail = new THREE.Shape(); tail.moveTo(0.4, 0); tail.lineTo(-1.4, 1.3); tail.lineTo(-0.8, 0); tail.lineTo(-1.4, -1.3); tail.lineTo(0.4, 0)
+  const t = mesh(new THREE.ShapeGeometry(tail), new THREE.MeshLambertMaterial({ color: C.dusk, emissive: C.plum, side: THREE.DoubleSide }), -3.0, 0.1, 0); t.rotation.set(0, 0, 0.15); g.add(t)
+  for (const z2 of [-1, 1]) { const fin = mesh(new THREE.SphereGeometry(0.5, 8, 6), mat(C.dusk), 0.8, -0.5, z2 * 0.95); fin.scale.set(1.2, 0.2, 0.5); g.add(fin) }
+  g.add(mesh(new THREE.SphereGeometry(0.09, 6, 4), mat(C.cream, C.cream), 2.5, 0.15, 0.85))
+  for (let k = 0; k < 6; k++) g.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), mat(C.glow, C.glow), -1.4 + k * 0.6, 0.55 + Math.sin(k) * 0.1, 0.92))  // glowing spots
+  g.position.set(x, y, z); g.scale.setScalar(s)
+  return g
+}
+// A serpent dragon with wings: a long S-curved body that tapers to a spade tail, spine plates, a pale scaled belly,
+// a horned head with a jaw and frill, two bat wings (arm, wrist, four finger bones, membrane) and small clawed forelegs.
+function dragon(x, y, z, s = 1) {
+  const g = new THREE.Group()
+  const skin = mat(C.wine, C.plum), dark = mat(C.plum), bellyM = mat(C.impact, C.sunset), bone = mat(C.cream), horn = mat(C.light)
+  // the body: rings of spheres along an S-curve, thick at the chest, thin at the tail
+  const path = new THREE.CatmullRomCurve3([[3.2, 0.9, 0], [2.3, 0.4, 0.15], [1.2, 0, 0], [0, -0.1, -0.5], [-1.3, 0, -0.3], [-2.4, 0.2, 0.4], [-3.5, 0.5, 0.7], [-4.6, 0.9, 0.3], [-5.6, 1.2, -0.3]].map((p) => new THREE.Vector3(...p)), false, 'catmullrom', 0.4)
+  const radius = (t) => t < 0.12 ? 0.2 + t * 1.6 : 0.4 * Math.pow(1 - (t - 0.12) / 0.88, 0.8) + 0.04
+  const N = 70
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, p = path.getPoint(t), r = radius(t)
+    g.add(mesh(new THREE.SphereGeometry(r, 10, 8), skin, p.x, p.y, p.z))
+    if (i % 2 === 0 && t > 0.08) g.add(mesh(new THREE.SphereGeometry(r * 0.72, 8, 6), bellyM, p.x, p.y - r * 0.45, p.z))  // belly scales
+    if (i % 3 === 0 && t > 0.1 && t < 0.95) {  // spine plates along the top
+      const plate = mesh(new THREE.ConeGeometry(r * 0.45, r * 1.3, 4), dark, p.x, p.y + r * 1.05, p.z); plate.rotation.z = 0.35; g.add(plate)
+    }
+  }
+  // tail: a spade
+  const tp = path.getPoint(1), spade = new THREE.Shape(); spade.moveTo(0, 0); spade.lineTo(-0.35, 0.3); spade.lineTo(-0.75, 0); spade.lineTo(-0.35, -0.3); spade.lineTo(0, 0)
+  const sp = new THREE.Mesh(new THREE.ShapeGeometry(spade), new THREE.MeshLambertMaterial({ color: C.thread, emissive: C.wine, emissiveIntensity: 0.3, side: THREE.DoubleSide })); sp.position.copy(tp); sp.rotation.x = Math.PI / 2; g.add(sp)
+  // head: skull, long snout, lower jaw, horns swept back, a frill, glowing eyes, nostrils
+  const head = new THREE.Group(); head.position.set(3.55, 1.05, 0); head.rotation.z = -0.15
+  const skull = mesh(new THREE.SphereGeometry(0.42, 12, 10), skin, 0, 0.05, 0); skull.scale.set(1.2, 0.85, 0.9); head.add(skull)
+  const snout = mesh(new THREE.BoxGeometry(0.8, 0.28, 0.4), skin, 0.6, 0.0, 0); head.add(snout)
+  const jaw = mesh(new THREE.BoxGeometry(0.75, 0.12, 0.34), bellyM, 0.52, -0.2, 0); jaw.rotation.z = -0.18; head.add(jaw)
+  for (let k = 0; k < 4; k++) for (const zz of [-0.14, 0.14]) { const tooth = mesh(new THREE.ConeGeometry(0.03, 0.1, 4), bone, 0.3 + k * 0.15, -0.12, zz); tooth.rotation.x = Math.PI; head.add(tooth) }
+  for (const zz of [-1, 1]) {
+    const h1 = mesh(new THREE.ConeGeometry(0.08, 0.85, 6), horn, -0.35, 0.42, zz * 0.2); h1.rotation.set(zz * 0.25, 0, 1.2); head.add(h1)
+    const h2 = mesh(new THREE.ConeGeometry(0.05, 0.45, 5), horn, -0.15, 0.32, zz * 0.3); h2.rotation.set(zz * 0.5, 0, 1.0); head.add(h2)
+    head.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(C.impact, C.impact), 0.22, 0.17, zz * 0.24))  // eyes
+    head.add(mesh(new THREE.SphereGeometry(0.03, 4, 4), mat(C.bg), 0.98, 0.08, zz * 0.1))  // nostrils
+    const frill = new THREE.Shape(); frill.moveTo(0, 0); frill.lineTo(-0.5, 0.25); frill.lineTo(-0.35, 0); frill.lineTo(-0.55, -0.15); frill.lineTo(0, -0.1); frill.lineTo(0, 0)
+    const fr = new THREE.Mesh(new THREE.ShapeGeometry(frill), new THREE.MeshLambertMaterial({ color: C.thread, side: THREE.DoubleSide })); fr.position.set(-0.3, 0.0, zz * 0.32); fr.rotation.y = zz * 0.5; head.add(fr)
+  }
+  g.add(head)
+  // small forelegs with claws, just behind the chest
+  for (const zz of [-1, 1]) {
+    const leg = new THREE.Group(), p = path.getPoint(0.2); leg.position.set(p.x, p.y - 0.25, p.z + zz * 0.25)
+    const upper = mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.55, 6), skin, 0, -0.25, 0); upper.rotation.z = 0.5; leg.add(upper)
+    const lower = mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.45, 6), skin, 0.25, -0.6, 0); lower.rotation.z = -0.4; leg.add(lower)
+    for (let k = -1; k <= 1; k++) { const claw = mesh(new THREE.ConeGeometry(0.035, 0.16, 4), bone, 0.42, -0.82, k * 0.06); claw.rotation.z = -1.9; leg.add(claw) }
+    g.add(leg)
+  }
+  // wings: shoulder -> elbow -> wrist -> four fingers, membrane between fingers and back to the body
+  for (const side of [-1, 1]) {
+    const shoulder = path.getPoint(0.24), S = new THREE.Vector3(shoulder.x, shoulder.y + 0.3, shoulder.z + side * 0.3)
+    const E = S.clone().add(new THREE.Vector3(0.5, 1.0, side * 1.1)), W = S.clone().add(new THREE.Vector3(0.2, 1.7, side * 2.4))
+    const tips = [new THREE.Vector3(0.9, 2.5, side * 4.4), new THREE.Vector3(-0.6, 2.4, side * 4.6), new THREE.Vector3(-1.9, 1.8, side * 4.0), new THREE.Vector3(-2.8, 1.0, side * 2.9)].map((v) => S.clone().add(v))
+    const boneTube = (a2, b2, r) => g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(a2, b2), 1, r, 5), bone))
+    boneTube(S, E, 0.08); boneTube(E, W, 0.07); for (const t of tips) boneTube(W, t, 0.04)
+    g.add(mesh(new THREE.ConeGeometry(0.05, 0.25, 4), horn, W.x, W.y + 0.12, W.z))  // wrist claw
+    const back = [path.getPoint(0.45), path.getPoint(0.36), path.getPoint(0.3)].map((p) => new THREE.Vector3(p.x, p.y + 0.25, p.z + side * 0.2))
+    const pts = [W, ...tips, ...back]
+    const memb = new THREE.MeshLambertMaterial({ color: C.thread, emissive: C.wine, emissiveIntensity: 0.25, side: THREE.DoubleSide })
+    const geo = new THREE.BufferGeometry(), v = []
+    const tri = (a2, b2, c2) => v.push(a2.x, a2.y, a2.z, b2.x, b2.y, b2.z, c2.x, c2.y, c2.z)
+    const inset = (p, k) => W.clone().lerp(p, k)  // membrane edge scallops between finger tips
+    for (let i = 0; i < tips.length - 1; i++) { const mid = tips[i].clone().lerp(tips[i + 1], 0.5).lerp(W, 0.22); tri(W, tips[i], mid); tri(W, mid, tips[i + 1]) }
+    tri(W, tips[3], back[0]); tri(W, back[0], back[1]); tri(W, back[1], back[2]); tri(W, back[2], S); tri(W, S, E)
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); geo.computeVertexNormals()
+    g.add(new THREE.Mesh(geo, memb))
+  }
+  g.position.set(x, y, z); g.scale.setScalar(s)
+  return g
+}
+if (Q.get('critters')) {
+  const after = () => {
+    const spots = SCENE === 'plate' ? [[-9.0, 2.2, -3.8, C.impact], [-8.4, 2.8, -4.6, C.sky], [3.6, 2.4, -9.4, C.wine], [9.0, 2.0, 5.0, C.cream], [-3.4, 2.6, 9.2, C.lime], [4.0, 3.0, 3.0, C.thread]]
+      : [[-5.6, 2.4, 3.2, C.impact], [-5.1, 2.9, 3.8, C.sky], [4.2, 2.2, -5.4, C.wine], [5.0, 2.7, -4.6, C.cream], [9.0, 2.0, 2.0, C.lime], [-3.0, 2.6, 9.0, C.thread]]
+    spots.forEach(([x, y, z, c], i) => scene.add(butterfly(x, y, z, c, 70 + i)))
+    for (let i = 0; i < 7; i++) scene.add(bird(-12 + i * 1.4 + (i % 2) * 0.6, 11 + (i % 3) * 0.5 + Math.abs(i - 3) * 0.4, -12 + i * 0.9, 1.2))
+    const dr = dragon(SCENE === 'plate' ? 9 : 11, SCENE === 'plate' ? 12 : 6.5, SCENE === 'plate' ? -9 : -13, 1.2); dr.rotation.set(0.1, Math.PI / 4 + 0.5, -0.15); scene.add(dr); mark('dragon', dr.position.x, dr.position.y, dr.position.z)
+    const W = SCENE === 'plate' ? [-34, -6, -12] : [-33, -13, -17]
+    const w = skyWhale(...W, 1.1); w.rotation.set(0.35, Math.PI / 4 + 0.15, 0.12); scene.add(w); mark('whale', ...W)
+    if (SCENE === 'plate') for (let i = 0; i < 22; i++) { const a = i * 2.39996, d = 8 + 5 * Math.sqrt(i); scene.add(cloud(Math.sin(a) * d, -14 - (i % 3), Math.cos(a) * d, 1.8 + (i % 4) * 0.3, 200 + i, true)) }
+  }
+  globalThis.__critters = after
+}
+
+if (SCENE === 'plate-big') {  // a big folder (~60 files) opened: the plate grows, subfolders become districts with streets between
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const N = 17, S = 2
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++)
+    scene.add(mesh(new THREE.BoxGeometry(1.92, 0.6, 1.92), mat((i + j) % 2 ? C.stone : C.mid), (i - (N - 1) / 2) * S, -0.3, (j - (N - 1) / 2) * S))
+  scene.add(mesh(new THREE.BoxGeometry(N * S + 0.4, 0.9, N * S + 0.4), mat(C.slate), 0, -0.75, 0))
+  for (const c of [-1.6, 1.6]) { scene.add(box(N * S - 0.4, 0.05, 1.5, C.light, 0, 0.02, c)); scene.add(box(1.5, 0.05, N * S - 0.4, C.light, c, 0.025, 0)) }
+  const R = rng(9)
+  const district = (name, cx, cz, tint, make, n) => {
+    scene.add(box(13.6, 0.08, 13.6, tint, cx, 0.04, cz))
+    const curbs = [[0, -6.9, 13.8, 0.25], [0, 6.9, 13.8, 0.25], [-6.9, 0, 0.25, 13.8], [6.9, 0, 0.25, 13.8]]
+    for (const [dx, dz, w, d] of curbs) scene.add(box(w, 0.18, d, C.light, cx + dx, 0.1, cz + dz))
+    mark(name, cx, 3.2, cz)
+    let k = 0
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      if (k >= n) break
+      const x = cx - 4.8 + i * 3.2, z = cz - 4.8 + j * 3.2, b = make(k++)
+      b.position.set(x, 0.08, z); b.rotation.y = FRONT; b.scale.setScalar(0.62); scene.add(b)
+    }
+  }
+  district('components/  ·  16 files', -8.8, -8.8, C.navy, (k) => k % 3 ? keep({ floors: 1 + (k % 3), r: 0.9, floorH: 1.0 }) : guildhall({ stalls: 3, w: 2.6 }), 16)
+  district('routes/  ·  12 files', 8.8, -8.8, C.dusk, (k) => k % 2 ? guildhall({ stalls: 2 + (k % 3), w: 2.4 }) : keep({ floors: 2, r: 0.85, floorH: 1.0 }), 12)
+  district('lib/  ·  14 files', -8.8, 8.8, C.teal, (k) => k % 4 === 0 ? blueprintOffice() : k % 2 ? guildhall({ stalls: 3, w: 2.4 }) : keep({ floors: 1, r: 0.8, floorH: 1.0 }), 14)
+  district('tests/  ·  13 files', 8.8, 8.8, C.sand, () => trainingYard({ dummies: 2 + Math.floor(R() * 2) }), 13)
+  const entry = keep({ floors: 3, r: 1.1, floorH: 1.1, lit: [2] }); entry.rotation.y = FRONT; scene.add(entry); spire(entry, 4.4)
+  mark('index.ts', 0, 7.2, 0)
+  for (const [x, z] of [[-1.6, -1.6], [1.6, 1.6]]) scene.add(lamp(x, z))
+  controls.target.set(0, 0.6, 0); controls.autoRotate = false
+}
+if (SCENE === 'regions') {  // a huge repo from far out: top folders are regions, each a cluster of small, simple islands
+  for (const o of [...scene.children]) if (!o.isLight) scene.remove(o)
+  const R = rng(21)
+  const region = (name, cx, cz, n, seed) => {
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.39996, d = 2.2 * Math.sqrt(i + 0.3), r = 0.9 + R() * 0.9
+      const x = cx + Math.sin(a) * d * 1.25, z = cz + Math.cos(a) * d * 1.25
+      const g = new THREE.Group()  // far away: a simple island, a few roofs as plain blocks, no props
+      g.add(mesh(new THREE.CylinderGeometry(r, r * 0.92, 0.35, 14), mat(C.green), 0, -0.17, 0))
+      const under = mesh(new THREE.DodecahedronGeometry(r * 0.75, 0), mat(C.slate), 0, -r * 0.65, 0); under.scale.y = 1.1; g.add(under)
+      const roofs = 1 + Math.floor(R() * 4)
+      for (let k = 0; k < roofs; k++) { const h = 0.3 + R() * 0.9; g.add(box(0.45, h, 0.45, [C.terra, C.wine, C.light, C.sand][k % 4], (R() - 0.5) * r, h / 2, (R() - 0.5) * r)) }
+      g.position.set(x, (R() - 0.5) * 1.2, z); scene.add(g)
+    }
+    mark(name, cx, 4.5, cz)
+  }
+  region('packages/  ·  4,120 files', -19, -14, 14, 1)
+  region('apps/  ·  2,380 files', 18, -16, 11, 2)
+  region('docs/  ·  610 files', -16, 18, 7, 3)
+  region('tools/  ·  930 files', 19, 16, 9, 4)
+  for (const [cx, cz, n] of [[-19, -14, 14], [18, -16, 11], [-16, 18, 7], [19, 16, 9]])  // a cloud bank under each region
+    for (let k = 0; k < 4 + Math.floor(n / 3); k++) { const a = k * 2.39996, d = 3 + 2.2 * Math.sqrt(k); scene.add(cloud(cx + Math.sin(a) * d, -5 - (k % 2), cz + Math.cos(a) * d, 1.3, 400 + k + n * 10, true)) }
+  const dr = dragon(15, 16, -17, 2.2); dr.rotation.set(0.1, Math.PI / 4 + 0.5, -0.15); scene.add(dr); mark('dragon', 15, 16, -17)
+  const wh = skyWhale(-55, -10, -10, 2.4); wh.rotation.set(0.3, Math.PI / 4 + 0.2, 0.1); scene.add(wh); mark('whale', -55, -10, -10)
+  controls.target.set(0, 0, 0); controls.autoRotate = false
 }
 
 if (SCENE === 'leaf') {  // one folder up close: the plaza you liked, on its island, with bridge stubs and neighbours behind
@@ -1208,7 +1669,7 @@ const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
 // ---- Pixel size, resize, animation -----------------------------------------------------------------
 let pixel = 2
-const VIEW = WHO ? (WHO === 'minotaur' ? 4.4 : WHO === 'daedalus' ? 4.0 : 3.2) : SCENE === 'archipelago' ? 24 : SCENE === 'stack' ? 18.5 : SCENE === 'districts' ? 23 : SCENE === 'leaf' || SCENE === 'start' || SCENE === 'indexing' || SCENE === 'routes' ? 26 : SCENE === 'problem' ? 20 : SCENE ? 13 : 20  // world units visible top to bottom
+const VIEW = WHO ? (WHO === 'minotaur' ? 4.4 : WHO === 'daedalus' ? 4.0 : 3.2) : SCENE === 'archipelago' ? 24 : SCENE === 'stack' ? 18.5 : SCENE === 'plate-big' ? 40 : SCENE === 'regions' ? 60 : SCENE === 'plate' ? 27 : SCENE === 'undersides' ? 19 : SCENE === 'city' ? 17 : SCENE === 'asset' ? ((Q.get('a') ?? '').startsWith('bridge') || Q.get('a') === 'stones' || Q.get('a') === 'trees' ? 9 : Q.get('a') === 'keep-entry' ? 9.5 : Q.get('a') === 'dragon' ? 9 : ['windmill', 'keep', 'theatre', 'keep-square'].includes(Q.get('a')) ? 7.5 : 6.5) : SCENE === 'districts' ? 23 : SCENE === 'leaf' || SCENE === 'start' || SCENE === 'indexing' || SCENE === 'routes' ? 26 : SCENE === 'problem' ? 20 : SCENE ? 13 : 20  // world units visible top to bottom
 function resize() {
   const w = stage.clientWidth
   const h = stage.clientHeight
@@ -1230,6 +1691,12 @@ px.addEventListener('input', () => {
 document.getElementById('pass').addEventListener('change', (e) => { post.uniforms.on.value = e.target.checked })
 resize()
 
+if (globalThis.__critters) globalThis.__critters()
+if (skyQuad) {  // after every scene has set itself up
+  scene.add(skyQuad)
+  const bounce = new THREE.DirectionalLight(C.sunset, 1.1)  // warm light bouncing up off the cloud sea, so undersides read
+  bounce.position.set(6, -20, 10); scene.add(bounce)
+}
 const clock = new THREE.Clock()
 function frame() {
   const t = clock.getElapsedTime()
@@ -1248,6 +1715,11 @@ function frame() {
     guide.position.y = Math.abs(Math.sin(t * 2)) * 0.05
   }
   controls.update()
+  if (skyMat) {  // the horizon sits lower on screen the higher the camera looks down from
+    const off = camera.position.clone().sub(controls.target), pitch = Math.asin(off.y / off.length())
+    skyMat.uniforms.horizon.value = Math.min(1.15, 0.42 + Math.sin(pitch) * 0.95)
+    skyMat.uniforms.aspect.value = stage.clientWidth / stage.clientHeight
+  }
   renderer.setRenderTarget(target)
   renderer.render(scene, camera)
   renderer.setRenderTarget(null)

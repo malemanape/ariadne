@@ -43,6 +43,12 @@ def test_new_repo_starts_indexing(api):
     assert calls["tasks"] == [(ID, "https://github.com/o/r")]
 
 
+def test_one_folder_of_a_repo_is_its_own_city(api):
+    client, calls, _ = api
+    client.post("/repos", json={"url": "https://github.com/o/r/tree/HEAD/src/app"})
+    assert calls["tasks"] == [(ID, "https://github.com/o/r/tree/HEAD/src/app")]
+
+
 def test_existing_repo_is_returned_not_reindexed(api):
     client, calls, state = api
     state["existing"] = {"id": "old", "status": "ready"}

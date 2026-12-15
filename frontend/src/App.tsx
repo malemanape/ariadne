@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api } from './api'
+import { api, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
@@ -9,12 +9,13 @@ import NextSteps from './NextSteps'
 import Intro from './Intro'
 import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
+import { notForUs } from './moves'
 import NodePanel from './NodePanel'
 import StepList from './StepList'
 import { fileName } from './steps'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
-import { Indexing, Problem, Start, type Progress } from './Screens'
+import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Source = ThreadStep & { start_line: number; end_line?: number }
@@ -242,6 +243,38 @@ export default function App() {
   const ready = repo?.status === 'ready'
   const playable = mode === 'thread' && !tour && thread.length > 1
 
+  // Presenter mode (P): the 3D scene and the yarn ribbon, nothing else. It starts at the first step.
+  const [presenting, setPresenting] = useState(false)
+  const present = (on: boolean) => {
+    setPresenting(on)
+    if (!on) return
+    setView('3D')
+    if (playable && step === undefined) onStep(1)
+  }
+  useEffect(() => {
+    if (!ready) return
+    const onKey = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'p' && !notForUs(e)) present(!presenting) }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  })
+  useEffect(() => {  // the cursor hides after 2 s without moving
+    if (!presenting) return
+    const root = document.documentElement
+    let t = 0
+    const wake = () => {
+      root.classList.remove('idle')
+      clearTimeout(t)
+      t = window.setTimeout(() => root.classList.add('idle'), 2000)
+    }
+    wake()
+    addEventListener('pointermove', wake)
+    return () => {
+      removeEventListener('pointermove', wake)
+      clearTimeout(t)
+      root.classList.remove('idle')
+    }
+  }, [presenting])
+
   const answers = (
     <>
       {tour ? (
@@ -307,9 +340,9 @@ export default function App() {
 
   return (
     <main className="flex min-h-dvh flex-col md:h-dvh">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-slate px-4 py-2">
+      <header hidden={presenting && ready} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-slate px-4 py-2">
         <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
-        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repo.url.replace('https://github.com/', '')}</span>}
+        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repoName(repo.url)}</span>}
         {ready && (
           <div role="group" aria-label="Mode" className="flex border-2 border-stone">
             {MODES.map(([id, name, color]) => (
@@ -323,7 +356,7 @@ export default function App() {
         {ready && (
           <button className="btn flex min-h-11 items-center gap-2 normal-case md:ml-auto" onClick={() => setJumping(true)} aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
             <span aria-hidden>⌕</span> Search files and functions
-            <kbd className="border border-stone px-1 font-mono text-[11px] text-light">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
+            <kbd className="border border-stone px-1 font-mono text-sm text-light">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
           </button>
         )}
         {ready && (
@@ -342,7 +375,9 @@ export default function App() {
 
       {jumping && ready && <JumpTo map={repoMap} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
-      {(repoError || repo?.status === 'failed') && (
+      {repo?.status === 'failed' && !repoError && progress?.parts?.length ? (
+        <PickPart url={repo.url} error={repo.error ?? ''} parts={progress.parts} onPick={build} onRetry={reset} />
+      ) : (repoError || repo?.status === 'failed') && (
         <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
       )}
       {busy && !repoError && <Indexing repo={repo.url} progress={progress} />}
@@ -350,18 +385,21 @@ export default function App() {
       {ready && (
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <section aria-label="Code graph" className="relative flex h-[70dvh] min-w-0 flex-col md:h-auto md:flex-1">
-            {intro && <Intro onClose={() => setIntro(false)} />}
+            {presenting && <button autoFocus className="btn absolute top-3 right-3 z-30 min-h-11" onClick={() => present(false)} aria-keyshortcuts="P">Exit presenter mode <kbd aria-hidden className="ml-1 font-mono">P</kbd></button>}
+            {intro && !presenting && <Intro onClose={() => setIntro(false)} />}
             <div className="min-h-0 flex-1">
               <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
                 selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                 thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
                 impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
                 map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
+                presenting={presenting} onPresent={() => present(true)}
                 focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
             </div>
-            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} />}
+            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} arrows={view !== '3D'} />}
+            {presenting && tour && <ThreadPlayer steps={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s ?? tour.stops.length })} arrows={false} />}
           </section>
-          {!panel && (
+          {!panel && !presenting && (
             <nav aria-label="Side panel" className="flex shrink-0 items-center gap-1.5 border-stone bg-navy p-0.5 max-md:border-t-2 md:w-12 md:flex-col md:border-l-2 md:py-1.5">
               <button className="btn grid size-11 place-items-center bg-bg p-0" aria-label="Open the side panel" title="Open the side panel ( ] )" onClick={() => togglePanel(true)}>
                 <span aria-hidden className="md:hidden">⌃</span><span aria-hidden className="max-md:hidden">‹</span>
@@ -375,17 +413,17 @@ export default function App() {
                   onClick={() => { go(); togglePanel(true) }}>
                   <span aria-hidden>{icon}</span>
                   {name === 'Steps' && thread.length > 0 && (
-                    <span aria-hidden className="absolute -top-0.5 -right-0.5 bg-thread px-1 font-display text-[11px] font-bold text-bg">{step ?? thread.length}/{thread.length}</span>
+                    <span aria-hidden className="absolute -top-0.5 -right-0.5 bg-thread px-1 font-display text-sm font-bold text-bg">{step ?? thread.length}/{thread.length}</span>
                   )}
                 </button>
               ))}
             </nav>
           )}
-          <aside aria-label={selected ? 'Code' : 'Ask and answers'} hidden={!panel}
+          <aside aria-label={selected ? 'Code' : 'Ask and answers'} hidden={!panel || presenting}
             className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out]">
             <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
             {selected ? (
-              <NodePanel key={selected} repoId={repo.id} repoUrl={repo.url} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
             ) : (
               <>

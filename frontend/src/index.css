@@ -58,9 +58,9 @@
 @utility panel {
   @apply border-2 border-ink bg-navy shadow-[4px_4px_0_var(--color-bg)];
 }
-/* Labels, chips and small headings: Space Grotesk 13 px uppercase, 1.2 px tracking. */
+/* Labels, chips and small headings: Space Grotesk 14 px uppercase, 1.2 px tracking. */
 @utility label {
-  @apply font-display text-[13px] font-semibold tracking-[1.2px] uppercase;
+  @apply font-display text-sm font-semibold tracking-[1.2px] uppercase;
 }
 @utility btn {
   @apply label border-2 border-stone bg-slate px-2 py-1 text-ink hover:border-ink disabled:opacity-40;
@@ -112,6 +112,9 @@
 
 /* The side column slides in when it opens (App.tsx; only with motion allowed). */
 @keyframes panel-in { from { transform: translateX(32px); opacity: 0; } }
+
+/* Presenter mode, 2 s without moving the pointer (App.tsx). */
+.idle, .idle * { cursor: none !important; }
 
 /* The thread's knots: the current one pulses a ring; hover or focus grows a knot. */
 .knot {

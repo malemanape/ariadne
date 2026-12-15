@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opening a folder: the city plate</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>body{margin:0} .fade{transition:opacity .4s ease-out} @media (prefers-reduced-motion: reduce){.fade{transition:none}}
+button:focus-visible{outline:3px solid #41a6f6; outline-offset:2px}</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<button onClick="{{play}}" aria-label="Play: open the src folder" style="position: absolute; inset: 0; padding: 0; border: 0; background: #1a1c2c; cursor: pointer">
+<img src="/_blob/{{img}}" alt="{{cap}}" style="width: 1280px; height: 800px; image-rendering: pixelated; display: block"></button>
+<div class="fade" style="opacity: {{lab}}; pointer-events: none"><div  style="position: absolute; left: 640px; top: 208px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">main.ts</span><span style="font-size: 11px; color: #333c57">entry file · 4 classes</span></div>
+<div  style="position: absolute; left: 799px; top: 146px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">settings.ts</span><span style="font-size: 11px; color: #333c57">class</span></div>
+<div  style="position: absolute; left: 958px; top: 187px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">chat.ts</span><span style="font-size: 11px; color: #333c57">3 classes</span></div>
+<div  style="position: absolute; left: 481px; top: 178px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">sounds.ts</span><span style="font-size: 11px; color: #333c57">class</span></div>
+<div  style="position: absolute; left: 799px; top: 320px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">drag.ts</span><span style="font-size: 11px; color: #333c57">class</span></div>
+<div  style="position: absolute; left: 322px; top: 219px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">mood.ts</span><span style="font-size: 11px; color: #333c57">2 classes</span></div>
+<div  style="position: absolute; left: 481px; top: 433px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">lifecycle.ts</span><span style="font-size: 11px; color: #333c57">functions only</span></div>
+<div  style="position: absolute; left: 640px; top: 503px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">emotes.ts</span><span style="font-size: 11px; color: #333c57">functions only</span></div>
+</div>
+<div style="position: absolute; left: 32px; top: 26px; max-width: 760px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; color: #ffcd75">Opening a folder</div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.15">Click, the camera flies in, the island fades, the city comes up</h1>
+</div>
+<div style="position: absolute; left: 32px; bottom: 24px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: rgba(26,28,44,.92); border: 2px solid #566c86">
+<sc-for list="{{dots}}" as="d" hint-placeholder-count="4"><span style="width: 12px; height: 12px; background: {{d.c}}; border: 2px solid #1a1c2c"></span></sc-for>
+<span style="font-size: 14px; color: #e6edf3">{{cap}}</span></div>
+<div style="position: absolute; right: 24px; bottom: 24px; width: 400px; padding: 12px 14px; background: rgba(26,28,44,.92); border: 2px solid #566c86; font-size: 13px; line-height: 1.55; color: #e6edf3">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; margin-bottom: 6px">Rules</div>The plate is the folder's real layout: the entry file in the middle, other files on lots along two streets, tall buildings on the side corners, low ones front and back. The lot straight behind the entry is always a park, so nothing hides. Names sit on top, always readable. Esc or Back flies out, and the island comes back.</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { i: 3 }; }
+  componentWillUnmount() { clearInterval(this.t); }
+  renderVals() {
+    const FR = ["1be10716e8b440101fbc909f26ac1928", "4d6e2dd5c9c2d7b0ce26eaf423a487fd", "ed70bd82aa9d2768eb3f4d54bc049808", "7879d408ae259215a49ca781ec9db901"], CAP = ["The archipelago. Click an island.", "The camera flies in to the island (600 ms).", "The island fades as its city plate rises into place (400 ms).", "The city: every file a building, names on top, Ariadne at the entry."], i = this.state.i;
+    return { img: FR[i], cap: CAP[i], lab: i === 3 ? 1 : 0,
+      dots: FR.map((_, k) => ({ c: k <= i ? '#ef7d57' : '#333c57' })),
+      play: () => { clearInterval(this.t); this.setState({ i: 0 }); let k = 0;
+        this.t = setInterval(() => { k += 1; if (k > 3) { clearInterval(this.t); return; } this.setState({ i: k }); }, 700); } };
+  }
+}
+</script>
+</body>
+</html>

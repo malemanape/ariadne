@@ -121,7 +121,7 @@ const EDGE_TYPES = { thread: ThreadEdge }
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
@@ -134,6 +134,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   map?: RepoMap | null  // the city's map, when the parent already has it
   jump?: { id: string; n: number } | null  // Jump to: go to this file, class or function
   lit?: string[]  // file paths to light up: what an answer was based on
+  presenting?: boolean; onPresent?: () => void  // presenter mode (3D)
 }) {
   const [line, setLine] = useState(false)  // the pointer is on the thread: it thickens
   const [graph, setGraph] = useState<Arranged | null>(null)
@@ -329,13 +330,13 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     <div className="flex flex-wrap items-center gap-2 border-b-2 border-slate px-3 py-2">
       {toggle}
       {heat && (
-        <span className="flex items-center gap-1 bg-bg px-2 py-1 text-[13px] text-soft">
+        <span className="flex items-center gap-1 bg-bg px-2 py-1 text-sm text-soft">
           Commits, few to many
           {HEAT.map((c) => <i key={c} aria-hidden className="inline-block size-3 border border-light" style={{ background: c }} />)}
         </span>
       )}
       {level === 'function' && view?.edges.length === 0 && (
-        <span className="bg-bg px-2 py-1 text-[13px] text-soft">No call edges stored for this repo yet; re-index it.</span>
+        <span className="bg-bg px-2 py-1 text-sm text-soft">No call edges stored for this repo yet; re-index it.</span>
       )}
     </div>
   )
@@ -349,7 +350,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       </div>
     )
   }
-  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} />
+  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} />
   if (error || !view || view.nodes.length === 0) {
     return (
       <div>
@@ -407,7 +408,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
             lines={hovered.end_line - hovered.start_line + 1} onOpen={() => { setHover(null); onSelect(hovered.id) }} />
         </Panel>
       )}
-      <Panel position="bottom-left" aria-label="Legend" className="space-y-1 border-2 border-slate bg-bg/90 px-3 py-2 text-[12px] text-soft">
+      <Panel position="bottom-left" aria-label="Legend" className="space-y-1 border-2 border-slate bg-bg/90 px-3 py-2 text-sm text-soft">
         <p className="label text-light">Key</p>
         <p className="flex items-center gap-2"><PixelIcon kind="keep" size={12} color="var(--color-ink)" /> a code file</p>
         <p className="flex items-center gap-2"><PixelIcon kind="library" size={12} color="var(--color-ink)" /> a doc</p>

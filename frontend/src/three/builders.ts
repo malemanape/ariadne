@@ -104,15 +104,6 @@ export function keep({ floors, r = KEEP_R, floorH = KEEP_FLOOR, wall = C.mid, en
   return { group: g, windows, flag, height: tip }
 }
 
-export function tree(x: number, z: number, s = 1) {
-  const g = new THREE.Group()
-  g.add(mesh(new THREE.CylinderGeometry(0.15 * s, 0.22 * s, 1.2 * s, 8), mat(C.brown), 0, 0.6 * s, 0))
-  g.add(mesh(new THREE.IcosahedronGeometry(0.9 * s, 1), mat(C.green), 0, 1.7 * s, 0))
-  g.add(mesh(new THREE.IcosahedronGeometry(0.55 * s, 1), mat(C.lime), 0.25 * s, 2.25 * s, 0.2 * s))
-  g.position.set(x, 0, z)
-  return g
-}
-
 export type Section = { class: { id: string; name: string } | null; functions: { id: string; name: string }[] }
 
 // A seeded random source (mulberry32): the same seed always gives the same island.
@@ -125,88 +116,6 @@ export function rng(seed: number) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
-}
-
-// An island: the tiled plaza on top, a grassy rim, an uneven rock underneath, and its own mix of vines, waterfalls,
-// bushes, trees, boulders and flowers from `seed`. Decoration only: none of it carries meaning.
-// Returns the rock (always shown), the decoration (hidden when zoomed far out) and `move`, which sways the vines
-// and runs the water at time t. `grass` lights up with the island (hotspots, blast radius).
-export function island(r: number, seed: number) {
-  const R = rng(seed)
-  const g = new THREE.Group(), decor = new THREE.Group()
-  const tile = r > 6 ? 1.6 : 1.0, n = Math.ceil(r / tile)
-  const spots: [number, number, boolean][] = []
-  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
-    const cx = (i + 0.5) * tile, cz = (j + 0.5) * tile
-    if (Math.hypot(cx, cz) <= r - 0.55) spots.push([cx, cz, (i + j) % 2 !== 0])
-  }
-  const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(tile * 0.95, 0.3, tile * 0.95), own('#ffffff'), spots.length)
-  const m4 = new THREE.Matrix4(), dark = new THREE.Color(C.stone), lightTile = new THREE.Color(C.mid)
-  spots.forEach(([x, z, odd], k) => {
-    tiles.setMatrixAt(k, m4.makeTranslation(x, -0.15, z))
-    tiles.setColorAt(k, odd ? dark : lightTile)
-  })
-  tiles.receiveShadow = true
-  g.add(tiles)
-  const grass = own(C.green)
-  g.add(mesh(new THREE.CylinderGeometry(r, r + 0.1, 0.4, 40), grass, 0, -0.22, 0))
-  g.add(mesh(new THREE.CylinderGeometry(r + 0.1, r * 0.9, 1.2, 14), mat(C.stone), 0, -1.0, 0))
-  const underH = r * (0.8 + R() * 0.6)  // its base stays under the plaza
-  const under = mesh(new THREE.ConeGeometry(r * 0.9, underH, 9), mat(C.slate), 0, -1.5 - underH / 2, 0)
-  under.rotation.set(Math.PI, R() * 3, 0)
-  g.add(under)
-  for (let k = 0; k < 4; k++) {  // lumps of rock, so the underside isn't a perfect cone
-    const a = R() * Math.PI * 2, d = r * (0.3 + R() * 0.45), size = r * (0.22 + R() * 0.18)
-    g.add(mesh(new THREE.DodecahedronGeometry(size), mat(R() > 0.5 ? C.stone : C.slate), Math.sin(a) * d, -1.5 - size - R() * r * 0.3, Math.cos(a) * d))
-  }
-  const rim = (a: number, inset = 0.25): [number, number] => [Math.sin(a) * (r - inset), Math.cos(a) * (r - inset)]
-  const vines = Math.floor(2 + R() * (r + 2)), falls = R() > 0.45 ? 1 + Math.floor(R() * 1.6) : 0, trees = Math.floor(R() * 3)
-  const vineAt: THREE.Group[] = [], streaks: { m: THREE.Mesh; len: number; at: number }[] = []
-  for (let k = 0; k < vines; k++) {  // vines hanging over the edge, with leaves
-    const a = R() * Math.PI * 2, len = 0.8 + R() * 1.8, [vx, vz] = rim(a, -0.05)
-    const vine = new THREE.Group()  // hung from its top, so it swings there
-    vine.position.set(vx, -0.4, vz)
-    vine.add(box(0.09, len, 0.09, mat(R() > 0.4 ? C.green : C.teal), 0, -len / 2, 0))
-    for (let l = 0; l < 3; l++) vine.add(mesh(new THREE.SphereGeometry(0.11, 6, 4), mat(C.lime), 0.06, -0.1 - R() * len, 0))
-    vineAt.push(vine)
-    decor.add(vine)
-  }
-  for (let k = 0; k < falls; k++) {  // a waterfall: a lip across the rim, a long fall, mist at the bottom
-    const a = Math.PI * (0.15 + R() * 0.7) + k * Math.PI, [fx, fz] = rim(a, -0.12), len = r * 1.4 + R() * 2
-    const fall = box(0.95, len, 0.16, mat(C.sky, C.blue), fx, -0.25 - len / 2, fz)
-    fall.rotation.y = a
-    decor.add(fall)
-    for (let s = 0; s < 4; s++) {  // foam sliding down the fall
-      const m = box(0.16, 0.7, 0.18, mat(C.glow, C.sky), ((s * 37) % 70) / 100 - 0.35, 0, 0.02)
-      fall.add(m)
-      streaks.push({ m, len, at: s / 4 })
-    }
-    const [lx, lz] = rim(a, 0.3)
-    const lip = box(1.0, 0.12, 0.9, mat(C.glow, C.sky), lx, -0.02, lz)
-    lip.rotation.y = a
-    decor.add(lip)
-    for (let k2 = 0; k2 < 4; k2++) decor.add(mesh(new THREE.SphereGeometry(0.25 + R() * 0.2, 8, 6), mat(C.cream, C.light), fx + (R() - 0.5) * 0.8, -0.3 - len, fz + (R() - 0.5) * 0.8))
-  }
-  for (let k = 0; k < 5 + Math.floor(R() * 5); k++) {  // bushes and flowers along the rim
-    const [bx, bz] = rim(R() * Math.PI * 2, 0.35)
-    decor.add(mesh(new THREE.IcosahedronGeometry(0.28 + R() * 0.25, 0), mat(R() > 0.5 ? C.green : C.lime), bx, 0.15, bz))
-    if (R() > 0.5) decor.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), mat(R() > 0.5 ? C.wine : C.impact), bx + 0.25, 0.1, bz))
-  }
-  for (let k = 0; k < trees; k++) {
-    const [tx, tz] = rim(R() * Math.PI * 2, 0.6)
-    decor.add(tree(tx, tz, 0.55 + R() * 0.4))
-  }
-  if (R() > 0.4) {
-    const [rx, rz] = rim(R() * Math.PI * 2, 0.5)
-    decor.add(mesh(new THREE.DodecahedronGeometry(0.35), mat(C.light), rx, 0.2, rz))
-  }
-  g.add(decor)
-  const move = (t: number) => {
-    vineAt.forEach((v, i) => { v.rotation.x = v.rotation.z = Math.sin(t * 1.1 + i) * 0.09 })
-    for (const s of streaks) s.m.position.y = s.len * (0.5 - ((s.at + (t * 2.4) / s.len) % 1)) * 0.9
-  }
-  move(0)
-  return { group: g, decor, grass, move }
 }
 
 // A walled district: a ring of wall blocks with a gap for the gate, facing the camera.
@@ -236,12 +145,14 @@ function way(points: [number, number][]) {
 const walkPath = (at: (t: number) => { p: THREE.Vector3 }, y: (t: number) => number, n = 24) =>
   Array.from({ length: n + 1 }, (_, i) => at(i / n).p.setY(y(i / n)))
 
-// A district on a big island: a round patch of its own ground colour, a pale curb, and a name plate at the front
-// (its name is an HTML label over the plate). From `scene === 'districts'` in the prototype.
-export const DISTRICT_GROUNDS = [C.navy, C.terra, C.slate, C.teal, C.plum, C.deep]
+// A district on a big island: a low round terrace of its own ground colour, a pale curb, and a name plate at the front
+// (its name is an HTML label over the plate). From `scene === 'districts'` in the prototype. No near-black grounds:
+// those read as a pit in the plaza.
+export const DISTRICT_GROUNDS = [C.terra, C.teal, C.dusk, C.blue, C.brown, C.green]
+export const DISTRICT_H = 0.08  // how far the terrace rises above the plaza: its buildings stand on it
 export function district(r: number, ground: string) {
   const g = new THREE.Group()
-  g.add(mesh(new THREE.CylinderGeometry(r, r, 0.06, 36), mat(ground), 0, 0.03, 0))
+  g.add(mesh(new THREE.CylinderGeometry(r, r, DISTRICT_H, 36), mat(ground), 0, DISTRICT_H / 2, 0))
   const curb = mesh(new THREE.TorusGeometry(r + 0.05, 0.13, 6, 40), mat(C.light), 0, 0.08, 0)
   curb.rotation.x = Math.PI / 2
   const [px, pz] = around(r + 0.1, FRONT + 0.6)
@@ -287,19 +198,39 @@ export function bridge(points: [number, number][], kind: 'rope' | 'wood' | 'ston
   return { group: g, deck, path: walkPath(at, (t) => sagAt(kind, t)) }
 }
 
-// Stepping stones: small floating slabs, in a slight arc, from one island's rim to another's (an island with no
-// import to its parent folder still has a way home). Returns the group and the path over their tops.
-export const stoneRise = (t: number) => Math.sin(t * Math.PI) * 0.5
+// Stepping stones: wide flat slabs at plaza height, close together like a footpath, from one island's rim to another's
+// (an island with no import to its parent folder still has a way home). Returns the group and the path over their tops.
+export const STONE_R = 0.6, STONE_STEP = 1.35
 export function stones(points: [number, number][]) {
   const g = new THREE.Group()
-  const { at, len } = way(points), n = Math.max(3, Math.round(len / 1.1))
+  const { at, len } = way(points), n = Math.max(3, Math.round(len / STONE_STEP))
   for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n, { p } = at(t)
-    const st = mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.22, 7), mat(i % 2 ? C.light : C.mid), p.x, -0.12 + stoneRise(t) + (i % 2) * 0.08, p.z)
+    const { p } = at((i + 0.5) / n)
+    const st = mesh(new THREE.CylinderGeometry(STONE_R, STONE_R * 0.85, 0.24, 8), mat(i % 2 ? C.light : C.mid), p.x, -0.12, p.z)
     st.rotation.y = i
     g.add(st)
   }
-  return { group: g, path: walkPath(at, stoneRise) }
+  return { group: g, path: walkPath(at, () => 0) }
+}
+
+// The mist over a folder you haven't opened: puffs in three tones (lit top, warm middle, cool shadow), as the clouds.
+// Each child is one puff around the middle (userData: its angle, distance and height), so they can push outwards.
+export function mist(r: number, seed: number) {
+  const R = rng(seed), group = new THREE.Group()
+  const tone = (color: string, emissive: string, k: number) => new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: k, transparent: true })
+  const top = tone(C.cream, C.sunset, 0.15), mid = tone(C.skin, C.dusk, 0.25), low = tone(C.dusk, C.plum, 0.3), n = 11
+  for (let k = 0; k < n; k++) {
+    const puff = new THREE.Group(), s = r * (0.26 + R() * 0.12) + 0.4
+    for (const [m, size, y, flat] of [[low, 1, -0.2, 0.5], [mid, 0.96, 0.1, 0.7], [top, 0.72, 0.45, 0.8]] as const) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(s * size, 12, 8), m)
+      ball.position.set(m === top ? -s * 0.12 : 0, y * s, m === top ? s * 0.12 : 0)
+      ball.scale.y = flat
+      puff.add(ball)
+    }
+    puff.userData = k ? { a: k * 2.399963 + R() * 0.5, d: r * (0.35 + 0.6 * Math.sqrt(k / n)), y: 0.5 + R() * 1.2 } : { a: 0, d: 0, y: 1.6 }
+    group.add(puff)
+  }
+  return { group, mats: [top, mid, low] }
 }
 
 // The deck's height along a bridge (t from 0 to 1): rope sags, stone arches, wood runs flat.
@@ -337,42 +268,72 @@ export function library({ floors = 1, banner = null as string | null } = {}): Ke
   return { group: g, windows: [glass], flag, height: 0.3 + h + 0.8 }
 }
 
-// A config file: a low workshop with a slanted roof and a chimney.
+// A ring of iron around a barrel.
+function hoop(r: number, thick: number, x: number, y: number, z: number) {
+  const h = mesh(new THREE.TorusGeometry(r, thick, 4, 14), mat(C.slate), x, y, z)
+  h.rotation.x = Math.PI / 2
+  return h
+}
+
+// A config file: a workshop. Stone footing, plank walls, a lean-to over a bench with an anvil, a smoking chimney, a
+// barrel, a gear for a sign. This, `house` and `crate` are the prototype's.
 export function workshop(): Keep {
-  const g = new THREE.Group()
-  g.add(box(1.5, 1.0, 1.2, mat(C.terra), 0, 0.5, 0))
-  const roof = box(1.7, 0.12, 1.4, mat(C.brown), 0, 1.15, 0)
-  roof.rotation.z = 0.25
-  g.add(roof)
-  g.add(mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.9, 8), mat(C.slate), 0.45, 1.45, -0.25))
-  const glass = own(C.bg)
-  g.add(box(0.4, 0.35, 0.05, glass, -0.3, 0.6, 0.61))
-  g.add(box(0.4, 0.65, 0.05, mat(C.brown), 0.35, 0.33, 0.61))
-  g.rotation.y = FRONT
-  return { group: g, windows: [glass], height: 1.9 }
+  const g = new THREE.Group(), glass = own(C.bg)
+  g.add(box(1.7, 0.18, 1.4, mat(C.light), 0, 0.09, 0), box(1.5, 0.95, 1.2, mat(C.terra), 0, 0.65, 0))
+  for (let k = 0; k < 5; k++) g.add(box(1.52, 0.04, 1.22, mat(C.brown), 0, 0.3 + k * 0.18, 0))  // plank lines
+  const roof = gable(1.8, 1.5, 0.6, C.brown), lean = box(1.0, 0.06, 0.6, mat(C.sand), 0.95, 0.95, 0.2)
+  roof.position.y = 1.13
+  lean.rotation.z = -0.35
+  g.add(roof, lean, box(0.32, 0.9, 0.32, mat(C.stone), 0.45, 1.5, -0.25))
+  for (let k = 0; k < 3; k++) g.add(mesh(new THREE.SphereGeometry(0.14 + k * 0.05, 8, 6), mat(C.light), 0.45 + k * 0.12, 2.05 + k * 0.28, -0.25 - k * 0.05))  // smoke
+  g.add(box(0.45, 0.62, 0.06, mat(C.brown), -0.35, 0.49, 0.62), box(0.35, 0.3, 0.06, glass, 0.35, 0.72, 0.62))
+  g.add(box(0.6, 0.35, 0.4, mat(C.brown), 0.95, 0.35, 0.25), box(0.28, 0.16, 0.14, mat(C.slate), 0.95, 0.6, 0.25), box(0.1, 0.2, 0.1, mat(C.slate), 0.95, 0.44, 0.25))  // bench, anvil
+  g.add(mesh(new THREE.TorusGeometry(0.2, 0.06, 6, 8), mat(C.impact), -0.35, 1.0, 0.68))  // the gear
+  g.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.4, 10), mat(C.brown), -0.9, 0.38, 0.4), hoop(0.17, 0.02, -0.9, 0.45, 0.4))
+  return facing(g, [glass], 1.8)
 }
 
-// Any other text file: a plain house.
-export function house(): Keep {
-  const g = new THREE.Group()
-  g.add(box(1.0, 0.8, 1.0, mat(C.light), 0, 0.4, 0))
-  const roof = mesh(new THREE.ConeGeometry(0.9, 0.7, 4), mat(C.plum), 0, 1.15, 0)
-  roof.rotation.y = Math.PI / 4
-  g.add(roof)
-  const glass = own(C.bg)
-  g.add(box(0.3, 0.3, 0.05, glass, -0.22, 0.45, 0.51))
-  g.add(box(0.3, 0.5, 0.05, mat(C.brown), 0.22, 0.25, 0.51))
-  g.rotation.y = FRONT
-  return { group: g, windows: [glass], height: 1.5 }
+// Any other text file: a timber-frame cottage, with a shuttered window, a flower box and a chimney. Its seed picks the
+// roof's colour.
+export const HOUSE_ROOFS = [C.plum, C.wine, C.terra, C.teal]
+export function house(seed = 0): Keep {
+  const g = new THREE.Group(), glass = own(C.bg)
+  g.add(box(1.2, 0.15, 1.1, mat(C.light), 0, 0.07, 0), box(1.0, 0.85, 0.9, mat(C.cream), 0, 0.57, 0))
+  for (const x of [-0.48, 0, 0.48]) g.add(box(0.07, 0.85, 0.06, mat(C.brown), x, 0.57, 0.46))
+  g.add(box(1.02, 0.07, 0.06, mat(C.brown), 0, 0.62, 0.46))
+  const roof = gable(1.3, 1.1, 0.75, HOUSE_ROOFS[Math.floor(rng(seed)() * HOUSE_ROOFS.length)])
+  roof.position.y = 1.0
+  g.add(roof, box(0.2, 0.5, 0.2, mat(C.stone), -0.3, 1.45, -0.15), box(0.28, 0.45, 0.05, mat(C.brown), 0.22, 0.37, 0.47), box(0.22, 0.2, 0.05, glass, -0.25, 0.75, 0.47))
+  for (const s of [-1, 1]) g.add(box(0.08, 0.22, 0.05, mat(C.teal), -0.25 + s * 0.15, 0.75, 0.48))  // shutters
+  g.add(box(0.3, 0.08, 0.1, mat(C.brown), -0.25, 0.6, 0.52))
+  ;[C.wine, C.impact, C.thread].forEach((c, k) => g.add(mesh(new THREE.SphereGeometry(0.05, 6, 4), mat(c), -0.35 + k * 0.1, 0.67, 0.52)))
+  return facing(g, [glass], 1.75)
 }
 
-// A binary file: a sealed crate. Nothing inside to read.
-export function crate(): Keep {
-  const g = new THREE.Group()
-  g.add(box(0.8, 0.8, 0.8, mat(C.brown), 0, 0.4, 0))
-  for (const y of [0.15, 0.65]) g.add(box(0.84, 0.08, 0.84, mat(C.sand), 0, y, 0))
-  g.rotation.y = FRONT
-  return { group: g, windows: [], height: 0.8 }
+// One crate with its rope bands and a brace across the front.
+function oneCrate(x: number, y: number, z: number, s: number, turn: number) {
+  const c = new THREE.Group()
+  c.add(box(0.7, 0.7, 0.7, mat(C.brown), 0, 0.35, 0))
+  for (const y2 of [0.05, 0.65]) c.add(box(0.74, 0.07, 0.74, mat(C.sand), 0, y2, 0))
+  for (const x2 of [-0.33, 0.33]) c.add(box(0.07, 0.7, 0.74, mat(C.sand), x2, 0.35, 0))
+  const brace = box(0.06, 0.9, 0.03, mat(C.sand), 0, 0.35, 0.37)
+  brace.rotation.z = Math.PI / 4
+  c.add(brace)
+  c.position.set(x, y, z)
+  c.rotation.y = turn
+  c.scale.setScalar(s)
+  return c
+}
+
+// A binary file: a roped stack of sealed crates, a barrel and a sack. Nothing inside to read.
+export function crate(seed = 0): Keep {
+  const g = new THREE.Group(), R = rng(seed), askew = () => (R() - 0.5) * 0.4
+  g.add(oneCrate(0, 0, 0, 1, askew()), oneCrate(0.75, 0, 0.1, 0.85, askew()), oneCrate(0.3, 0.7, 0.05, 0.75, askew()))
+  g.add(mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.6, 12), mat(C.terra), -0.75, 0.3, 0.2), hoop(0.25, 0.025, -0.75, 0.12, 0.2), hoop(0.25, 0.025, -0.75, 0.48, 0.2))
+  const sack = mesh(new THREE.SphereGeometry(0.28, 10, 8), mat(C.sand), -0.3, 0.22, 0.55)
+  sack.scale.y = 0.8
+  g.add(sack)
+  return facing(g, [], 1.25)
 }
 
 // A git submodule: a ferry dock with a boat. Not fetched: the code lives in another repo.
@@ -491,11 +452,7 @@ export function vault(): Keep {
     g.add(spoke)
   }
   for (let k = 0; k < 3; k++) g.add(box(0.9 - k * 0.1, 0.12, 0.3, mat(C.light), 0, 0.06, 1.55 + k * 0.28))
-  const c1 = crate().group, c2 = crate().group
-  c1.position.set(-1.4, 0, 0.7)
-  c2.position.set(-1.1, 0, 1.25)
-  c2.scale.setScalar(0.7)
-  g.add(c1, c2)
+  g.add(oneCrate(-1.4, 0, 0.7, 1, 0.1), oneCrate(-1.1, 0, 1.25, 0.7, -0.15))
   return facing(g, [], 1.1)
 }
 

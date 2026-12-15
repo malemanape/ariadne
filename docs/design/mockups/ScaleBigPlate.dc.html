@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scaling: a big folder</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<img src="/_blob/f16800b459587ed359c611fa393f5b6f" alt="A big folder opened as a city plate: the entry file's keep in the middle, two streets crossing, and four districts with their own ground colour: components and routes full of keeps and guild halls, lib with a drawing office, tests with training yards" style="position: absolute; inset: 0; width: 1280px; height: 800px; image-rendering: pixelated">
+<div style="position: absolute; left: 32px; top: 26px; max-width: 760px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; color: #ffcd75">Scaling · a big folder</div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.15">The plate grows. Subfolders become districts.</h1>
+</div>
+<div style="position: absolute; left: 640px; top: 226px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">components/</span><span style="font-size: 11px; color: #333c57">16 files</span></div>
+<div style="position: absolute; left: 889px; top: 340px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">routes/</span><span style="font-size: 11px; color: #333c57">12 files</span></div>
+<div style="position: absolute; left: 391px; top: 340px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">lib/</span><span style="font-size: 11px; color: #333c57">14 files</span></div>
+<div style="position: absolute; left: 640px; top: 452px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">tests/</span><span style="font-size: 11px; color: #333c57">13 files</span></div>
+<div style="position: absolute; left: 640px; top: 262px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">index.ts</span><span style="font-size: 11px; color: #333c57">entry file</span></div>
+<div style="position: absolute; right: 24px; bottom: 24px; width: 440px; padding: 12px 14px; background: rgba(26,28,44,.92); border: 2px solid #566c86; font-size: 13px; line-height: 1.55; color: #e6edf3">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; margin-bottom: 6px">Rules</div>Up to 25 files: one plain plate. 26–120: the plate grows and each subfolder (or each building type, if the folder is flat) gets a district with its own ground colour, a curb and a sign. Over 120: a subfolder shows as one walled block with its name and file count, and opens as its own plate. Buildings never shrink below a readable size; the camera fits the plate instead.</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@ export type Fade = { set: (opacity: number) => void; opacity: number }
 // The mist over a folder you just opened, `seconds` after it began to clear (spec: about 900 ms; with reduced
 // motion it just fades in 200 ms). push: how far the puffs have pushed out, grown and lifted (0..1, eased out);
 // sparks: whether the ring of `impact` sparks rides the edge of the push.
-export const CLEAR_S = 0.9, CLEAR_REDUCED_S = 0.2, MIST = 0.62
+export const CLEAR_S = 0.9, CLEAR_REDUCED_S = 0.2, MIST = 1  // solid puffs: see-through ones read as flat discs
 export function clearing(seconds: number, reduced: boolean) {
   const T = Math.min(1, Math.max(0, seconds / (reduced ? CLEAR_REDUCED_S : CLEAR_S)))
   return {

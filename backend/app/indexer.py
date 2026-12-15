@@ -7,7 +7,7 @@ import httpx
 from app import db
 from app.config import settings
 from app.embeddings import embed
-from app.github import fetch_repo
+from app.github import TooBig, fetch_repo
 from app.lang import spec_for
 from app.lang.base import SECTION_SEP
 from app.parser import Node, parse_file
@@ -74,7 +74,8 @@ def index_repo(repo_id: str, url: str) -> None:
     except Exception as e:
         log.exception("Indexing %s failed", url)
         error = str(e) or type(e).__name__
-        PROGRESS[repo_id] = {"stage": "failed", "error": error}  # first, so the stream ends even if the DB is down
+        parts = {"parts": e.parts} if isinstance(e, TooBig) else {}  # the folders to choose from
+        PROGRESS[repo_id] = {"stage": "failed", "error": error} | parts  # first, so the stream ends even if the DB is down
         db.set_status(repo_id, "failed", error)
 
 

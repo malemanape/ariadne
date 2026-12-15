@@ -1,11 +1,13 @@
 // The live scenes behind the first screens (docs/design/screens/start, indexing, problem): an empty island where
 // Daedalus waits, the city he raises while a repo is indexing, and an empty plaza with a sealed crate.
 import * as THREE from 'three'
-import { around, box, crate, island, keep, mat, mesh } from './builders'
+import { around, box, crate, keep, mat, mesh } from './builders'
 import { ariadne, bird, daedalus, scaffold } from './characters'
-import { LIGHTS, sky } from './mood'
+import { island } from './island'
+import { LIGHTS } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
+import { createSky } from './sky'
 
 export type StageKind = 'start' | 'indexing' | 'problem'
 export type Stage = { setBuilt: (share: number) => void; dispose: () => void }
@@ -21,7 +23,8 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
   const px = createPixelRenderer(container)
   const scene = new THREE.Scene()
   const light = LIGHTS.golden
-  scene.background = sky('golden')
+  const R = kind === 'problem' ? 4.5 : 7.5, sky = createSky(scene, [{ x: 0, z: 0, r: R }], R * 2)
+  sky.setMood('golden')
   scene.add(new THREE.HemisphereLight(light.sky, C.slate, light.fill))
   const sun = new THREE.DirectionalLight(light.sun, light.sunPower)
   sun.position.set(-8, 14, 22)
@@ -32,8 +35,9 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
   rim.position.set(14, 6, -16)
   scene.add(sun, rim)
 
-  const land = island(kind === 'problem' ? 4.5 : 7.5, kind === 'problem' ? 67 : 101)
+  const land = island(R, kind === 'problem' ? 67 : 101)
   scene.add(land.group)
+  sky.catchFalls(land.fallsAt)
   const birds = [bird(1.2), bird(0.9)]
   scene.add(...birds.map((b) => b.group))
 
@@ -77,6 +81,8 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
     const side = wide ? (view * w) / h * 0.3 : 0, up = wide ? 0 : view * 0.5
     Object.assign(camera, { left: (-view * w) / h + side, right: (view * w) / h + side, top: view - up, bottom: -view - up, near: 0.1, far: 200 })
     camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    sky.follow(camera)
   }
   const observer = new ResizeObserver(resize)
   observer.observe(container)
@@ -114,6 +120,7 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
     if (share - shown < 0.002) shown = share
     build(t)
     land.move(t)
+    sky.drift(t)
     birds.forEach((b, i) => {
       const a = t * 0.12 + i * 2
       b.group.position.set(Math.sin(a) * 9, 7 + i, Math.cos(a) * 9)
@@ -134,7 +141,6 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
         o.geometry.dispose()
         o.material.dispose()
       })
-      ;(scene.background as THREE.Texture).dispose()
       px.dispose()
     },
   }

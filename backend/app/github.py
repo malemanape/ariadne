@@ -17,6 +17,7 @@ TEST_FILE = re.compile(r"^test_|_test\.go$|\.(test|spec)\.[cm]?[jt]sx?$")
 MAX_FILE_BYTES = 200_000
 MARKERS = ("binary", "submodule")  # listed as nodes, never downloaded
 MAX_FILES = 300
+TOO_MANY_FILES = 20_000  # over this, one city can't show the repo: ask which folder to build first
 DOWNLOAD_WORKERS = 8  # parallel raw-file downloads; raw.githubusercontent.com isn't API rate-limited
 # Each commit's file list costs one API request, so hotspots look at the latest commits only (not a date
 # window: quiet, stable repos would show nothing): ~30 requests per repo, well under GitHub's 60/hour
@@ -26,6 +27,15 @@ HOTSPOT_COMMITS = 30
 _client = httpx.Client(timeout=30, follow_redirects=True)
 
 _URL_RE = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/.*)?$")
+PART = "/tree/HEAD/"  # one folder of a repo, as the "which part first" screen asks for it
+
+
+class TooBig(ValueError):
+    """More files than one city holds. parts: its folders, biggest first, as {path, files}."""
+
+    def __init__(self, files: int, parts: list[dict]):
+        super().__init__(f"Too big for one city: {files:,} files. Pick a folder to build first.")
+        self.parts = parts
 
 
 def parse_repo_url(url: str) -> tuple[str, str]:
@@ -34,6 +44,11 @@ def parse_repo_url(url: str) -> tuple[str, str]:
     if not m:
         raise ValueError(f"Not a GitHub repo URL: {url!r}")
     return m.group(1), m.group(2)
+
+
+def part_of(url: str) -> str:
+    """'https://github.com/owner/repo/tree/HEAD/src/app' -> 'src/app'; '' for a whole repo (or any other link into it)."""
+    return url.strip().partition(PART)[2].strip("/")
 
 
 def _get(url: str) -> httpx.Response:
@@ -51,11 +66,25 @@ def get_default_branch(owner: str, repo: str) -> str:
     return _get(f"{API}/repos/{owner}/{repo}").json()["default_branch"]
 
 
-def list_files(owner: str, repo: str, branch: str) -> list[str]:
-    """Paths of indexable files (languages.py), filtered and capped; Python first and binaries last, so code wins
-    the cap."""
-    # shortcut: if GitHub truncates the tree (very large repos) we index what came back; fine under the 300-file cap.
-    tree = _get(f"{API}/repos/{owner}/{repo}/git/trees/{quote(branch, safe='')}?recursive=1").json()["tree"]
+def _tree(owner: str, repo: str, ref: str, query: str = "") -> list[dict]:
+    # shortcut: GitHub cuts a listing off past ~100,000 entries and we use what came back; folders it left out can't be
+    # picked on the "which part first" screen. List the top level apart if that matters.
+    return _get(f"{API}/repos/{owner}/{repo}/git/trees/{quote(ref, safe='')}{query}").json()["tree"]
+
+
+def list_files(owner: str, repo: str, branch: str, part: str = "") -> list[str]:
+    """Paths of indexable files (languages.py) in the repo, or in one folder of it (`part`), filtered and capped;
+    Python first and binaries last, so code wins the cap. Raises TooBig over TOO_MANY_FILES."""
+    ref = branch
+    for name in part.split("/") if part else ():  # down to the folder, one listing per level
+        ref = next((i["sha"] for i in _tree(owner, repo, ref) if i["path"] == name and i["type"] == "tree"), None)
+        if not ref:
+            raise ValueError(f"Folder not found in this repo: {part}")
+    prefix = f"{part}/" if part else ""
+    tree = [item | {"path": prefix + item["path"]} for item in _tree(owner, repo, ref, "?recursive=1")]
+    files = sum(item["type"] == "blob" for item in tree)
+    if files > TOO_MANY_FILES and (parts := _parts(tree, prefix)):  # no folders to pick from: index it, capped
+        raise TooBig(files, parts)
     paths = sorted(
         (item["path"] + ("/" if item["type"] == "commit" else "")  # a submodule: a marker, never fetched
         for item in tree
@@ -69,16 +98,23 @@ def list_files(owner: str, repo: str, branch: str) -> list[str]:
     return paths[:MAX_FILES]
 
 
+def _parts(tree: list[dict], prefix: str) -> list[dict]:
+    """The folders right under `prefix` and how many files each holds, biggest first."""
+    inside = (item["path"][len(prefix) :].partition("/") for item in tree if item["type"] == "blob")
+    count = Counter(folder for folder, slash, _ in inside if slash and folder not in SKIP_DIRS)
+    return [{"path": prefix + folder, "files": n} for folder, n in count.most_common()]
+
+
 def download_file(owner: str, repo: str, branch: str, path: str) -> str:
     r = _get(f"{RAW}/{owner}/{repo}/{quote(branch)}/{quote(path)}")
     return r.content.decode("utf-8", errors="replace")
 
 
 def fetch_repo(url: str) -> tuple[str, dict[str, str]]:
-    """URL -> (default branch, {path: source}) for every indexable text file."""
+    """URL -> (default branch, {path: source}) for every indexable text file in the repo, or in the folder it names."""
     owner, repo = parse_repo_url(url)
     branch = get_default_branch(owner, repo)
-    paths = list_files(owner, repo, branch)
+    paths = list_files(owner, repo, branch, part_of(url))
     with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:  # httpx.Client is safe to share across threads
         # Binaries and submodules are markers only: listed, never downloaded.
         sources = pool.map(lambda p: "" if language_of(p) in MARKERS else download_file(owner, repo, branch, p), paths)

@@ -9,3 +9,8 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   if (!res.ok) throw new Error(typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : `${res.status} ${res.statusText}`)
   return data as T
 }
+
+// A repo too big for one city is built a folder at a time, as "<repo>/tree/HEAD/<path>".
+export const PART = '/tree/HEAD/'
+export const repoOf = (url: string) => url.split(PART)[0]
+export const repoName = (url: string) => url.replace('https://github.com/', '').replace(PART, ' › ')
