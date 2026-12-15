@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The dragon</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 780px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<div style="position: absolute; left: 32px; top: 26px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; color: #ffcd75">Character · critter</div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 28px">The dragon: a serpent with wings</h1></div>
+<figure style="position: absolute; left: 32px; top: 130px; width: 400px; margin: 0">
+<img src="/_blob/9e0e8c36b85a5ebf42388e00100af3b6" alt="The dragon, side view" style="width: 400px; height: 308px; object-fit: cover; image-rendering: pixelated; border: 2px solid #333c57; display: block; background: #29366f">
+<figcaption style="margin-top: 8px; display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px">Side</span><span style="font-size: 12px; color: #94b0c2">The S-curve of the body and the spade tail</span></figcaption></figure>
+<figure style="position: absolute; left: 448px; top: 130px; width: 400px; margin: 0">
+<img src="/_blob/6bd8f4acc55d58588b1edefa2a91c66b" alt="The dragon, three-quarter view" style="width: 400px; height: 308px; object-fit: cover; image-rendering: pixelated; border: 2px solid #333c57; display: block; background: #29366f">
+<figcaption style="margin-top: 8px; display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px">Three-quarter</span><span style="font-size: 12px; color: #94b0c2">How it reads in the sky: head, wing, long tail</span></figcaption></figure>
+<figure style="position: absolute; left: 864px; top: 130px; width: 400px; margin: 0">
+<img src="/_blob/660189504314c8bff88f1d23dd80af1d" alt="The dragon, from behind view" style="width: 400px; height: 308px; object-fit: cover; image-rendering: pixelated; border: 2px solid #333c57; display: block; background: #29366f">
+<figcaption style="margin-top: 8px; display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px">From behind</span><span style="font-size: 12px; color: #94b0c2">Wing bones fan out from the wrist</span></figcaption></figure>
+
+<ul style="position: absolute; left: 32px; top: 500px; width: 1216px; margin: 0; padding: 14px 16px; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 24px; background: #29366f; border: 2px solid #566c86; font-size: 13px; line-height: 1.5; color: #e6edf3"><li style="display: flex; flex-direction: column; gap: 2px"><b style="font-family: 'Space Grotesk', sans-serif; font-size: 14px; color: #ffcd75">Body</b><span>A long serpent body in an S-curve, thick at the chest and tapering all the way to a spade-shaped tail.</span></li><li style="display: flex; flex-direction: column; gap: 2px"><b style="font-family: 'Space Grotesk', sans-serif; font-size: 14px; color: #ffcd75">Spine and belly</b><span>A row of spine plates along the back; pale, scaled belly underneath.</span></li><li style="display: flex; flex-direction: column; gap: 2px"><b style="font-family: 'Space Grotesk', sans-serif; font-size: 14px; color: #ffcd75">Head</b><span>A long snout with a lower jaw and small teeth, two pairs of swept-back horns, a frill on each cheek, glowing eyes, nostrils.</span></li><li style="display: flex; flex-direction: column; gap: 2px"><b style="font-family: 'Space Grotesk', sans-serif; font-size: 14px; color: #ffcd75">Wings</b><span>Bat wings: shoulder, elbow, wrist with a claw, then four finger bones fanning out; the membrane scallops between the fingers and joins the back.</span></li><li style="display: flex; flex-direction: column; gap: 2px"><b style="font-family: 'Space Grotesk', sans-serif; font-size: 14px; color: #ffcd75">Legs</b><span>Small clawed forelegs under the chest, tucked while gliding.</span></li><li style="display: flex; flex-direction: column; gap: 2px"><b style="font-family: 'Space Grotesk', sans-serif; font-size: 14px; color: #ffcd75">Colours</b><span>Wine body, plum plates, gold belly, cream bones and horns, sunset-orange wings, gold eyes.</span></li></ul>
+<p style="position: absolute; left: 32px; top: 712px; width: 1216px; margin: 0; font-size: 13px; line-height: 1.5; color: #c9d6e0">In the app it glides across the sky now and then, high and far, wings beating slowly and the body rippling. It never crosses labels or the thread, and stays away with reduced motion or in presenter mode. Built in code from spheres along a curve, bone tubes and a membrane mesh, so it goes through the same pixel pass as everything else.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

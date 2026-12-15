@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Controls: simple, on screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>body{margin:0} .fade{transition:opacity .4s ease-out} @media (prefers-reduced-motion: reduce){.fade{transition:none}}
+button:focus-visible{outline:3px solid #41a6f6; outline-offset:2px}</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<img src="/_blob/cb685694afc35e11da8cc4cadfeec57f" alt="The src city plate at golden hour" style="position: absolute; inset: 0; width: 1280px; height: 800px; image-rendering: pixelated">
+<div  style="position: absolute; left: 640px; top: 208px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">main.ts</span></div>
+<div  style="position: absolute; left: 799px; top: 146px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">settings.ts</span></div>
+<div  style="position: absolute; left: 958px; top: 187px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">chat.ts</span></div>
+<div  style="position: absolute; left: 481px; top: 178px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">sounds.ts</span></div>
+<div  style="position: absolute; left: 799px; top: 320px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">drag.ts</span></div>
+<div  style="position: absolute; left: 322px; top: 219px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">mood.ts</span></div>
+<div  style="position: absolute; left: 481px; top: 433px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">lifecycle.ts</span></div>
+<div  style="position: absolute; left: 640px; top: 503px; transform: translate(-50%, -100%); padding: 4px 9px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 3px 3px 0 #1a1c2c; white-space: nowrap; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 13px">emotes.ts</span></div>
+<div style="position: absolute; left: 32px; top: 26px; max-width: 760px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; color: #ffcd75">Controls</div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.15">Five things to learn, all on screen</h1>
+</div>
+<div role="toolbar" aria-label="View controls" style="position: absolute; right: 24px; bottom: 24px; display: flex; flex-direction: column; gap: 6px; padding: 6px; background: rgba(26,28,44,.92); border: 2px solid #566c86">
+<button aria-label="Zoom in" title="Zoom in (+)" style="width: 44px; height: 44px; display: grid; place-items: center; background: #29366f; color: #f4f4f4; border: 2px solid #566c86; font: 700 18px 'Space Grotesk', sans-serif; cursor: pointer">+</button><button aria-label="Zoom out" title="Zoom out (−)" style="width: 44px; height: 44px; display: grid; place-items: center; background: #29366f; color: #f4f4f4; border: 2px solid #566c86; font: 700 18px 'Space Grotesk', sans-serif; cursor: pointer">−</button><button aria-label="Turn left" title="Turn left (Q)" style="width: 44px; height: 44px; display: grid; place-items: center; background: #29366f; color: #f4f4f4; border: 2px solid #566c86; font: 700 18px 'Space Grotesk', sans-serif; cursor: pointer">⟲</button><button aria-label="Turn right" title="Turn right (E)" style="width: 44px; height: 44px; display: grid; place-items: center; background: #29366f; color: #f4f4f4; border: 2px solid #566c86; font: 700 18px 'Space Grotesk', sans-serif; cursor: pointer">⟳</button><button aria-label="Show everything" title="Show everything (Home)" style="width: 44px; height: 44px; display: grid; place-items: center; background: #29366f; color: #f4f4f4; border: 2px solid #566c86; font: 700 18px 'Space Grotesk', sans-serif; cursor: pointer">⌂</button></div>
+<div style="position: absolute; right: 88px; bottom: 24px; width: 300px; padding: 12px 14px; background: #f4f4f4; color: #1a1c2c; border: 2px solid #1a1c2c; box-shadow: 4px 4px 0 #1a1c2c">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #b13e53; margin-bottom: 8px">How to move</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.4">
+<li><b>Drag</b> to move around</li><li><b>Scroll</b> or pinch to zoom</li><li><b>Click</b> a building or island to open it</li><li><b>Esc</b> or Back to go up a level</li><li><b>⟲ ⟳</b> to turn the view</li></ul></div>
+<button style="position: absolute; left: 32px; bottom: 24px; min-height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 10px; background: #ffcd75; color: #1a1c2c; border: 2px solid #1a1c2c; font: 700 14px 'Space Grotesk', sans-serif; cursor: pointer">▶ Presenter mode <span style="padding: 0 5px; border: 1px solid #1a1c2c; font: 600 11px 'JetBrains Mono', monospace">P</span></button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

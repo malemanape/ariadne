@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>As built Dec 15: what looked wrong</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 1280px; height: 800px; overflow: hidden; background: #1a1c2c; font-family: Inter, sans-serif; color: #f4f4f4">
+<div style="position: absolute; left: 32px; top: 26px; max-width: 900px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; color: #ffcd75">As built · Dec 15</div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.15">What looked wrong, and why</h1>
+</div>
+<figure style="position: absolute; left: 32px; top: 130px; width: 384px; margin: 0"><img src="/_blob/068c150334119b65b6c0c09dc969bd7a" alt="Screenshot: Huge empty island" style="width: 384px; height: 220px; object-fit: cover; border: 2px solid #b13e53; display: block">
+<figcaption style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 17px">Huge empty island</span><span style="font-size: 13px; line-height: 1.55; color: #c9d6e0">The island's size comes from the old spiral packing plus districts, so a few small buildings sit in a giant field. One district is drawn below the ground and reads as a pit.</span></figcaption></figure>
+<figure style="position: absolute; left: 448px; top: 130px; width: 384px; margin: 0"><img src="/_blob/0e5c70c104ba86357f421efb3a0f3d42" alt="Screenshot: Bridges look like dotted lines" style="width: 384px; height: 220px; object-fit: cover; border: 2px solid #b13e53; display: block">
+<figcaption style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 17px">Bridges look like dotted lines</span><span style="font-size: 13px; line-height: 1.55; color: #c9d6e0">This repo has few imports across folders, so almost every link is stepping stones, and the stones are small for the distance. Tiny folders like .vscode get their own island, which adds more links.</span></figcaption></figure>
+<figure style="position: absolute; left: 864px; top: 130px; width: 384px; margin: 0"><img src="/_blob/cef57e2d1356db946e3fa6d43f9e9fa2" alt="Screenshot: Banded horizon" style="width: 384px; height: 220px; object-fit: cover; border: 2px solid #b13e53; display: block">
+<figcaption style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 17px">Banded horizon</span><span style="font-size: 13px; line-height: 1.55; color: #c9d6e0">The sky is a flat picture behind the camera, so its bands don't move with the view, and nothing fills the space under the islands.</span></figcaption></figure>
+<div style="position: absolute; left: 32px; top: 560px; width: 1216px; padding: 14px 16px; background: #29366f; border: 2px solid #566c86; font-size: 14px; line-height: 1.6; color: #e6edf3">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94b0c2; margin-bottom: 6px; color: #ffcd75">Fixes</div>
+1. An island's radius hugs its buildings; districts sit on the ground, not under it. A folder opens as a walled town (see "Opening a folder").<br>
+2. Small folders with only config or a few files (.vscode, .github/workflows, icons) become a district or dock on their parent island, not their own island. Stepping stones get bigger, closer together and flatter, like a real footpath.<br>
+3. A sky that follows the horizon, with a sea of clouds under the islands (see "Horizon and clouds").</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

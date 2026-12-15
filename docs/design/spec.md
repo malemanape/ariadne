@@ -335,3 +335,113 @@ the hover card says "Guild hall · functions only · Go".
   puffs push outwards and grow (ease out), lift and fade; a ring of small `impact` sparks rides the edge of the push.
 - Then details come in: banners rise on its buildings, a few birds lift off, labels fade in.
 - Reduced motion: the mist just fades in 200 ms.
+
+## Design pass 4 (Dec 15): the city plate, a living sky, simple controls, scaling
+
+The five checks every screen must pass: 1. pretty, 2. accessible and simple, 3. no learning curve for the controls,
+4. breathtaking, 5. a healthy place to learn (gentle progress, plain encouraging words, Back always works, no scores
+or streaks). Mockups in `mockups/` (OpenFolder, Controls, Review, ScaleLadder, ScaleBigPlate, ScaleRegions, LivingSky,
+Undersides, CharDragon, BuiltIssues, SkyHorizon); renders in `screens/`; 3D code in `pixel-smooth-scenes.html`
+(see its header for `?scene=plate`, `plate-big`, `regions`, `undersides`, `asset&a=...`, `&sky=dome`, `&clouds=1`,
+`&critters=1`). Screenshots of the problems: `screens/as-built-dec15-*.png`.
+
+### Fixes from the app as built (`mockups/BuiltIssues.dc.html`)
+
+- An island's radius hugs its buildings plus a small rim, never a big empty field. Districts sit on the ground (the
+  "classes" district was drawn below the plaza and read as a pit).
+- Small folders that hold only config or a handful of files (`.vscode`, `.github/workflows`, icon folders, under ~4
+  files and nothing imports them) become a corner or a dock on their parent island, not their own island.
+- Stepping stones: bigger (about 0.8 across), closer together, flat, at plaza height, like a real footpath.
+- The island you start on (the repo root, or the biggest island) starts clear of mist; mist is soft three-tone puffs,
+  never flat see-through discs.
+
+### Sky, clouds, horizon (`screens/horizon-*.png`, `mockups/SkyHorizon.dc.html`)
+
+- The sky is drawn by the camera, not a flat picture: one smooth gradient whose horizon line moves with the camera's
+  tilt (navy → plum → wine → thread → a warm glow at the horizon, then down into the cloud sea). See `skyMat` in the
+  prototype.
+- A sea of clouds far below the islands (`cloud(..., far = true)`), and a few detailed clouds between islands: flat
+  bottoms, three tones (lit top, warm middle, cool shadow).
+- Warm light bounces up from the cloud sea (a second, low directional light) so island undersides read.
+- Night (Hotspots) and dusk (Blast radius) use the same sky and sea with their own ramps: night navy → blue → teal
+  with stars and a moonlit sea; dusk deep → plum → wine → terra with a red sun.
+- Waterfalls fall all the way down and disappear into the cloud sea.
+
+### Islands: undersides and trees (`screens/undersides.png`, `screens/asset-trees.png`)
+
+- No cone under an island: a stack of rock lumps that shrink and wander as they go down (`islandRich` in the
+  prototype). Deep islands stay chunky.
+- Each island gets one underside style from a hash of its folder path, so it never changes: crystals (glowing
+  blue-cyan), ore (gold and copper glints), roots (thick hanging roots with leaves), moss (moss curtains and glowing
+  mushrooms).
+- Trees: six kinds (oak, pine, birch, autumn, willow, fruit), picked and varied (size, lean, blobs) by a seed from the
+  island, so the same repo always grows the same trees.
+
+### Assets with detail (`screens/asset-*.png`, `mockups/` asset sheet on the canvas)
+
+- Workshop: stone footing, plank walls, a lean-to bench with an anvil, a smoking chimney, a barrel, a gear sign.
+- House: timber-frame cottage, shuttered lit window, flower box, chimney; roof colour from the seed.
+- Crate: a roped stack of three crates with braces, a barrel and a sack.
+- Use the prototype's builders (`workshop`, `house`, `crate`, `tree`, `TREE_KINDS`). The other buildings keep their
+  current models for now; a remodel pass comes later.
+
+### Opening a folder: the city plate (`screens/city-plate.png`, `mockups/OpenFolder.dc.html`)
+
+- Click an island (or open a folder from Jump to, the breadcrumb or a thread): the camera flies in (600 ms), the
+  island fades while its city plate rises into place (400 ms). Esc or Back reverses it.
+- The plate is the first design's look: a square board of checker tiles with a thick edge, floating over the cloud
+  sea. Every file is a building with its name on top, always readable. The entry file stands in the middle; the other
+  files sit on lots along two streets each way, with lamps where streets cross, trees of mixed kinds and flower beds.
+- Lot order: tall buildings on the side corners, low ones front and back; the lot straight behind the entry is always
+  a park with a fountain, so nothing is ever hidden. Ariadne waits by the entry.
+- Leaving a plate: each edge facing a neighbouring folder has a gate with a signpost ("→ src-tauri"). Click it to fly
+  across to that folder's plate without going back out.
+- Up to 25 files: one plain plate. 26–120: the plate grows and each subfolder (or each building type, if the folder is
+  flat) gets a district with its own ground colour, a curb and a sign (`screens/city-plate-big.png`). Over 120: a
+  subfolder shows as one walled block with its name and file count that opens as its own plate. Buildings never
+  shrink below a readable size; the camera fits the plate.
+
+### Threads across folders
+
+- On a plate, the thread walks building to building as now (thick, outlined, knots on top).
+- When the next step is in another folder, the camera pulls back to the islands for a moment, the thread draws as an
+  arc from island to island, then it flies into the next folder's plate. One arc per jump; the step list never changes.
+- At the region level a thread that spans regions shows as one arc per jump between regions with a step count.
+
+### Scaling (`mockups/ScaleLadder.dc.html`, `screens/regions.png`)
+
+- Four levels, one at a time: regions → islands → a folder's city plate → inside a building. Small repos skip levels
+  they don't need (a 20-file repo starts at islands).
+- Over about 1,500 files, top folders become regions: a cluster of simple islands on its own cloud bank, one label
+  with a file count. Far islands draw as a few plain roofs, no props.
+- Performance: same-type buildings drawn as one instanced batch; at most ~40 labels on screen, picked by hovered, on
+  the thread, landmarks, then biggest. On a slow device, drop in this order: critters, cloud sea density, underside
+  detail, far islands. Repos over ~20,000 files: Ariadne asks which part to build first.
+- Ctrl K and the breadcrumb work at every level.
+
+### A living sky (`screens/living-sky.png`, `screens/dragon-*.png`, `mockups/CharDragon.dc.html`)
+
+- Butterflies near trees, a small flock of birds, fireflies at night.
+- A sky whale swimming slowly far behind the islands, now and then (`skyWhale`).
+- A dragon gliding over now and then (`dragon`): a serpent with wings: S-curved body tapering to a spade tail, spine
+  plates, a gold scaled belly, a horned head with a jaw and frills, bat wings on four finger bones, small clawed
+  forelegs. Wings beat slowly, the body ripples.
+- Critters never pass in front of labels or the thread, never take clicks, and are off with reduced motion, in
+  presenter mode and on slow devices.
+
+### Controls and accessibility (`mockups/Controls.dc.html`, `mockups/Review.dc.html`)
+
+- Five controls, shown in a small "How to move" card the first time and behind a `?` after: drag to move (pan, like a
+  map), scroll or pinch to zoom toward the pointer, click to open, Esc or Back to go up, turn buttons.
+- The view starts still: no auto-rotate. Tilt limited to about 25°–60° so the camera never flips under the islands.
+  Rotation only from the turn buttons or Q / E (45° steps), or right-drag.
+- On-screen dock, bottom right: zoom in, zoom out, turn left, turn right, Home (show everything). 44 px targets.
+- Keyboard: arrows or WASD pan, + / − zoom, Q / E turn, Home or 0 show everything, Tab moves between islands and
+  buildings with a visible focus ring and its label, Enter opens, Esc goes back. Thread steps move to , and . and
+  Page Up / Page Down (clickers send those); ← → keep working when the camera keys aren't in use.
+- Presenter mode (P, and a button): no auto-rotate, no drag, labels 1.25×, panels hidden except the plaque and yarn
+  ribbon, critters off, the camera frames each step smoothly, the cursor hides after 2 s idle.
+- Less scenery toggle (for experts): hides critters, clouds between islands and props.
+- Accessibility: text at least 14 px with 4.5:1 contrast, focus rings everywhere, colour never alone (icons, shapes,
+  letters too), aria-live announces what opened ("Opened src: 17 files"), reduced motion turns flights into fades,
+  and everything stays reachable in the List view.
