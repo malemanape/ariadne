@@ -1,6 +1,8 @@
 import logging
 import posixpath
 from collections import Counter
+from queue import SimpleQueue
+from threading import Thread
 
 import httpx
 
@@ -25,19 +27,57 @@ OPTIONAL_EDGES = {
 
 
 # Live stage per repo id, for GET /repos/{id}/events: fetching -> parsing -> embedding (done/total) -> linking -> ready | failed.
-# shortcut: in-process memory, so it only works with one backend worker (the API falls back to the DB's coarse status).
+# Also saved in repos.progress, which the API reads for a repo this process isn't indexing.
 PROGRESS: dict[str, dict] = {}
+
+# One repo at a time, to keep memory low. shortcut: the queue is in memory, so run one backend worker; what a restart
+# drops is marked failed by recover(), with a retry.
+_jobs: SimpleQueue[tuple[str, str]] = SimpleQueue()
+RESTARTED = "The server restarted while this city was waiting or being built. Try again: it starts from the beginning."
+
+
+def enqueue(repo_id: str, url: str) -> None:
+    _jobs.put((repo_id, url))
+
+
+def start_worker() -> None:
+    Thread(target=_work, name="indexer", daemon=True).start()  # daemon: a restart doesn't wait for a long job
+
+
+def _work() -> None:
+    while True:
+        job = _jobs.get()
+        try:
+            index_repo(*job)
+        except Exception:  # only when the DB is down while saving "failed"; the next job still gets its turn
+            log.exception("Couldn't save the result of indexing %s", job[0])
+
+
+def recover() -> None:
+    """At startup: repos left unfinished by a process that died can't finish, so let people retry them."""
+    try:
+        db.fail_unfinished(RESTARTED)
+    except httpx.HTTPError as e:  # DB paused or unreachable: still start, so /health answers
+        log.warning("Couldn't check for unfinished repos: %s", e)
+
+
+def _progress(repo_id: str, progress: dict) -> None:
+    PROGRESS[repo_id] = progress  # first, so the stream goes on even if the DB is down
+    try:
+        db.set_progress(repo_id, progress)
+    except httpx.HTTPError as e:
+        log.warning("Couldn't save progress (run migrations/009_ship.sql?): %s", e)
 
 
 def index_repo(repo_id: str, url: str) -> None:
-    """fetch -> parse -> embed -> store nodes and edges. Ends in `ready` or `failed`; never raises (background task)."""
+    """fetch -> parse -> embed -> store nodes and edges. Ends in `ready` or `failed`."""
     try:
         db.set_status(repo_id, "indexing")
-        PROGRESS[repo_id] = {"stage": "fetching"}
+        _progress(repo_id, {"stage": "fetching"})
         _, files = fetch_repo(url)
         if not files:  # else it ends "ready" with an empty graph and nothing to ask about
             raise ValueError("No readable text files found in this repo")
-        PROGRESS[repo_id] = {"stage": "parsing", "files": len(files)}
+        _progress(repo_id, {"stage": "parsing", "files": len(files)})
         parsed = [n for path, src in files.items() for n in parse_file(path, src)]
         nodes = [n for n in parsed if n.kind not in OPTIONAL_KINDS]
         ids = _store(repo_id, nodes, 0, len(parsed), len(files))
@@ -53,7 +93,7 @@ def index_repo(repo_id: str, url: str) -> None:
                 done += len(extra)
             if kind != "chunk":  # chunks are for retrieval only: no edges
                 nodes, ids = nodes + extra, ids + extra_ids
-        PROGRESS[repo_id] = {"stage": "linking", "files": len(files)}
+        _progress(repo_id, {"stage": "linking", "files": len(files)})
         routes, route_ids = route_nodes(nodes), []
         if routes:
             try:  # one batch: a repo has far fewer routes than functions
@@ -75,7 +115,7 @@ def index_repo(repo_id: str, url: str) -> None:
         log.exception("Indexing %s failed", url)
         error = str(e) or type(e).__name__
         parts = {"parts": e.parts} if isinstance(e, TooBig) else {}  # the folders to choose from
-        PROGRESS[repo_id] = {"stage": "failed", "error": error} | parts  # first, so the stream ends even if the DB is down
+        _progress(repo_id, {"stage": "failed", "error": error} | parts)
         db.set_status(repo_id, "failed", error)
 
 
@@ -84,7 +124,7 @@ def _store(repo_id: str, nodes: list[Node], done: int, total: int, files: int) -
     ids = []
     size = settings.embedding_batch_size
     for i in range(0, len(nodes), size):
-        PROGRESS[repo_id] = {"stage": "embedding", "done": done + i, "total": total, "files": files}
+        _progress(repo_id, {"stage": "embedding", "done": done + i, "total": total, "files": files})
         batch = nodes[i : i + size]
         ids += db.insert_nodes(repo_id, batch, embed(_texts(batch)))
     return ids

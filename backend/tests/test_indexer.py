@@ -1,3 +1,6 @@
+import threading
+import time
+
 import httpx
 
 from app import indexer
@@ -11,6 +14,7 @@ def fake(monkeypatch, fetch):
     monkeypatch.setattr(indexer.settings, "embedding_batch_size", 2)
     monkeypatch.setattr(indexer, "embed", lambda texts: [[0.1] * 768 for _ in texts])
     monkeypatch.setattr(indexer.db, "set_status", lambda rid, s, err=None: statuses.append((s, err)))
+    monkeypatch.setattr(indexer.db, "set_progress", lambda rid, p: None)
 
     def insert_nodes(rid, nodes, embs):
         inserted.append((nodes, embs))
@@ -32,6 +36,52 @@ def test_index_repo_ends_ready(monkeypatch):
     assert [len(c) for c, _ in inserted] == [2, 2]  # batched
     assert all(len(c) == len(e) for c, e in inserted)
     assert edges == [("C", "C.m", "contains"), ("a.py", "C", "contains"), ("a.py", "f", "contains")]
+
+
+def test_progress_is_saved_and_a_db_without_the_column_still_indexes(monkeypatch):
+    statuses, _, _ = fake(monkeypatch, lambda url: ("main", {"a.py": "x = 1\n"}))
+    saved = []
+    monkeypatch.setattr(indexer.db, "set_progress", lambda rid, p: saved.append(p["stage"]))
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert saved == ["fetching", "parsing", "embedding", "linking"]
+
+    def no_column(rid, p):
+        raise httpx.HTTPStatusError("400", request=httpx.Request("PATCH", "http://sb"), response=httpx.Response(400))
+
+    monkeypatch.setattr(indexer.db, "set_progress", no_column)
+    indexer.index_repo("r1", "https://github.com/o/r")
+    assert statuses[-1] == ("ready", None)
+
+
+def test_the_queue_runs_one_job_at_a_time_and_survives_a_crash(monkeypatch):
+    log, done = [], threading.Event()
+
+    def job(repo_id, url):
+        log.append(f"start {repo_id}")
+        if repo_id == "a":
+            time.sleep(0.05)
+            log.append("end a")
+            raise httpx.ConnectError("db down")
+        done.set()
+
+    monkeypatch.setattr(indexer, "index_repo", job)
+    indexer.enqueue("a", "u")
+    indexer.enqueue("b", "u")
+    indexer.start_worker()
+    assert done.wait(5) and log == ["start a", "end a", "start b"]
+
+
+def test_recover_fails_unfinished_repos_and_survives_a_db_that_is_down(monkeypatch):
+    seen = []
+    monkeypatch.setattr(indexer.db, "fail_unfinished", seen.append)
+    indexer.recover()
+    assert seen == [indexer.RESTARTED] and "Try again" in seen[0]
+
+    def down(error):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(indexer.db, "fail_unfinished", down)
+    indexer.recover()  # no raise: the server must still start
 
 
 def test_index_repo_failure_sets_failed(monkeypatch):

@@ -1,3 +1,4 @@
+import json
 from collections import OrderedDict, defaultdict, deque
 
 import httpx
@@ -13,7 +14,7 @@ ID = "11111111-1111-1111-1111-111111111111"
 def api(monkeypatch):
     calls = {"tasks": [], "deleted": [], "created": []}
     state = {"existing": None}
-    monkeypatch.setattr(main, "index_repo", lambda rid, url: calls["tasks"].append((rid, url)))
+    monkeypatch.setattr(main.indexer, "enqueue", lambda rid, url: calls["tasks"].append((rid, url)))
     monkeypatch.setattr(main.db, "find_repo", lambda url: state["existing"])
     monkeypatch.setattr(main.db, "delete_repo", lambda rid: calls["deleted"].append(rid))
 
@@ -94,6 +95,23 @@ def test_events_fall_back_to_db_status(api, monkeypatch):
     client, _, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "failed", "error": "boom"})
     assert client.get(f"/repos/{ID}/events").text == 'data: {"stage": "failed", "error": "boom"}\n\n'
+
+
+def test_events_read_progress_saved_by_another_process(api, monkeypatch):
+    client, _, _ = api
+    parts = [{"path": "src", "files": 30_000}]
+    rows = iter([
+        {"id": ID, "status": "indexing", "error": None, "progress": None},  # the 404 check
+        {"id": ID, "status": "indexing", "error": None, "progress": {"stage": "embedding", "done": 20, "total": 80}},
+        {"id": ID, "status": "failed", "error": "Too big", "progress": {"stage": "failed", "error": "Too big", "parts": parts}},
+    ])
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: next(rows))
+
+    async def tick(_): ...
+
+    monkeypatch.setattr(main.asyncio, "sleep", tick)
+    events = [json.loads(line.removeprefix("data: ")) for line in client.get(f"/repos/{ID}/events").text.split("\n\n") if line]
+    assert events == [{"stage": "embedding", "done": 20, "total": 80}, {"stage": "failed", "error": "Too big", "parts": parts}]
 
 
 def test_ask(api, monkeypatch):

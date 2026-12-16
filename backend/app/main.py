@@ -2,12 +2,12 @@ import asyncio
 import json
 import logging
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -26,11 +26,19 @@ from app import (
 )
 from app.config import settings
 from app.github import PART, parse_repo_url, part_of
-from app.indexer import index_repo
 from app.lang.base import SECTION_SEP
 
 log = logging.getLogger(__name__)
-app = FastAPI(title="Ariadne")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await run_in_threadpool(indexer.recover)  # before any request can queue a new job
+    indexer.start_worker()
+    yield
+
+
+app = FastAPI(title="Ariadne", lifespan=lifespan)
 if settings.frontend_origin:
     app.add_middleware(
         CORSMiddleware, allow_origins=[settings.frontend_origin], allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
@@ -62,7 +70,7 @@ def health():
 
 
 @app.post("/repos", status_code=202)
-def add_repo(body: RepoIn, tasks: BackgroundTasks, request: Request):
+def add_repo(body: RepoIn, request: Request):
     try:
         owner, name = parse_repo_url(body.url)
     except ValueError as e:
@@ -77,7 +85,7 @@ def add_repo(body: RepoIn, tasks: BackgroundTasks, request: Request):
     if existing:
         db.delete_repo(existing["id"])  # retry a failed index from scratch
     repo = db.create_repo(url, owner, name)
-    tasks.add_task(index_repo, repo["id"], url)
+    indexer.enqueue(repo["id"], url)
     return repo
 
 
@@ -101,9 +109,14 @@ async def repo_events(repo_id: UUID):
     async def stream():
         last = None
         while True:
-            if (p := indexer.PROGRESS.get(repo["id"])) is None:  # not indexed by this process: use the DB's status
+            if (p := indexer.PROGRESS.get(repo["id"])) is None:  # not indexed by this process: use what the DB has
                 r = await run_in_threadpool(db.get_repo, repo["id"]) or {"status": "failed", "error": "Repo was deleted"}
+                saved = r.get("progress") or {}
                 p = {"stage": r["status"]} | ({"error": r["error"]} if r.get("error") else {})
+                if r["status"] == "indexing":
+                    p = saved or p
+                elif r["status"] == "failed" and "parts" in saved:
+                    p["parts"] = saved["parts"]
             if p != last:
                 yield f"data: {json.dumps(p)}\n\n"
                 last = p

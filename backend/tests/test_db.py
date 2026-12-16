@@ -52,6 +52,13 @@ def test_get_node(monkeypatch):
     assert "embedding" not in seen[0].url.params["select"]
 
 
+def test_fail_unfinished_leaves_ready_repos_alone(monkeypatch):
+    seen = mock(monkeypatch, [])
+    db.fail_unfinished("restarted")
+    assert seen[0].method == "PATCH" and seen[0].url.params["status"] == "in.(pending,indexing)"
+    assert json.loads(seen[0].content) == {"status": "failed", "error": "restarted"}
+
+
 def test_node_links_joins_both_ends(monkeypatch):
     seen = mock(monkeypatch, [])
     db.node_links("n7")

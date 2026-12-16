@@ -115,6 +115,7 @@ export function Indexing({ repo, progress }: { repo: string; progress: Progress 
     <Scene image="indexing" built={builtShare(progress)} bare>
       <h2 className="text-2xl">Building the city</h2>
       <p className="font-mono text-sm break-all text-soft">{repo}</p>
+      {progress?.stage === 'pending' && <p role="status">Waiting for its turn: Ariadne builds one city at a time.</p>}
       <ol aria-label="Indexing steps">
         {STEPS.map(([stage, name, waiting, now, done], i) => {
           const state = i < current ? 'Done' : i === current ? 'Now' : 'Waiting'
@@ -165,26 +166,27 @@ const PROBLEMS: [RegExp, string][] = [
   [/too many requests/i, "Too many new repos just now. Wait a little and try again, or open an example."],
 ]
 
-function problemSentence(error: string) {
-  return PROBLEMS.find(([re]) => re.test(error))?.[1] ?? "Ariadne couldn't build this city."
-}
-
-export function Problem({ error, onRetry, onExample }: { error: string; onRetry: () => void; onExample: (url: string) => void }) {
+export function Problem({ error, onAgain, onRetry, onExample }: { error: string; onAgain: () => void; onRetry: () => void; onExample: (url: string) => void }) {
+  const passing = /try again/i.test(error)  // nothing wrong with the repo: the message says what happened
+  const sentence = PROBLEMS.find(([re]) => re.test(error))?.[1] ?? (passing ? error : "Ariadne couldn't build this city.")
   return (
     <Scene image="problem">
-      <h2 className="text-2xl">This city can't be built</h2>
-      <p role="alert">{problemSentence(error)}</p>
-      <div className="text-sm text-light">
-        <p className="label mb-1">Other common reasons</p>
-        <ul className="list-disc space-y-0.5 pl-5">
-          <li>The repo is private (Ariadne reads public repos only)</li>
-          <li>The owner or repo name has a typo</li>
-          <li>The repo holds only binaries (images, archives, builds)</li>
-        </ul>
-        <p className="mt-2 font-mono break-all">Details: {error}</p>
-      </div>
+      <h2 className="text-2xl">{passing ? "This city isn't built yet" : "This city can't be built"}</h2>
+      <p role="alert">{sentence}</p>
+      {!passing && (
+        <div className="text-sm text-light">
+          <p className="label mb-1">Other common reasons</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            <li>The repo is private (Ariadne reads public repos only)</li>
+            <li>The owner or repo name has a typo</li>
+            <li>The repo holds only binaries (images, archives, builds)</li>
+          </ul>
+          <p className="mt-2 font-mono break-all">Details: {error}</p>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button className="btn-primary min-h-11" onClick={onRetry}>Try another link</button>
+        {passing && <button className="btn-primary min-h-11" onClick={onAgain}>Try again</button>}
+        <button className={`${passing ? 'btn' : 'btn-primary'} min-h-11`} onClick={onRetry}>Try another link</button>
         <button className="btn min-h-11" onClick={() => onExample(`https://github.com/${EXAMPLES[0]}`)}>Open an example</button>
       </div>
     </Scene>

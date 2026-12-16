@@ -125,19 +125,27 @@ export default function App() {
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
     if (!repoId || !busy) return
-    const events = new EventSource(`${API}/repos/${repoId}/events`)
-    events.onmessage = (e) => {
-      const p: Progress = JSON.parse(e.data)
-      setProgress(p)
-      if (p.stage === 'ready' || p.stage === 'failed') {
-        events.close()  // else the browser reconnects when the server ends the stream
-        setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
+    let events: EventSource, timer = 0, tries = 0
+    const follow = () => {
+      events = new EventSource(`${API}/repos/${repoId}/events`)
+      events.onmessage = (e) => {
+        tries = 0
+        const p: Progress = JSON.parse(e.data)
+        setProgress(p)
+        if (p.stage === 'ready' || p.stage === 'failed') {
+          events.close()  // else the browser reconnects when the server ends the stream
+          setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
+        }
+      }
+      events.onerror = () => {
+        if (events.readyState !== EventSource.CLOSED) return  // the browser reconnects by itself
+        // Refused: the server may be restarting, which takes about a minute.
+        if (++tries <= 24) timer = window.setTimeout(follow, 5000)
+        else setRepoError('Lost touch with the server while it was building this city. Try again in a minute.')
       }
     }
-    events.onerror = () => {
-      if (events.readyState === EventSource.CLOSED) setRepoError('Lost the indexing progress stream; reload to retry.')
-    }
-    return () => events.close()
+    follow()
+    return () => { clearTimeout(timer); events.close() }
   }, [repoId, busy])
 
   async function build(target: string) {
@@ -378,7 +386,7 @@ export default function App() {
       {repo?.status === 'failed' && !repoError && progress?.parts?.length ? (
         <PickPart url={repo.url} error={repo.error ?? ''} parts={progress.parts} onPick={build} onRetry={reset} />
       ) : (repoError || repo?.status === 'failed') && (
-        <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
+        <Problem error={repoError || repo?.error || 'Indexing failed.'} onAgain={() => build(url)} onRetry={reset} onExample={build} />
       )}
       {busy && !repoError && <Indexing repo={repo.url} progress={progress} />}
 

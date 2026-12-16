@@ -40,6 +40,17 @@ def set_status(repo_id: str, status: str, error: str | None = None) -> None:
     _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"status": status, "error": error}).raise_for_status()
 
 
+def set_progress(repo_id: str, progress: dict) -> None:
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"progress": progress}).raise_for_status()
+
+
+def fail_unfinished(error: str) -> None:
+    """Every repo still waiting or indexing -> failed."""
+    _client.patch(
+        "/repos", params={"status": "in.(pending,indexing)"}, json={"status": "failed", "error": error},
+    ).raise_for_status()
+
+
 def delete_repo(repo_id: str) -> None:
     """Nodes and edges go with it (on delete cascade)."""
     _client.delete("/repos", params={"id": f"eq.{repo_id}"}).raise_for_status()
