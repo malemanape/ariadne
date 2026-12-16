@@ -1,0 +1,45 @@
+# Deploying Ariadne
+
+Frontend on Vercel, backend on Render's free plan (`render.yaml`), database on Supabase. No paid services.
+
+## Steps
+
+1. **Supabase:** run every file in `backend/migrations/` that you haven't run yet, in number order, in the SQL Editor.
+2. **Render:** New → Blueprint → pick this repo. It reads `render.yaml` and asks for the secret values below.
+   `FRONTEND_ORIGIN` isn't known yet: enter `http://localhost:5173` for now.
+3. **Vercel:** import the repo with root directory `frontend`, and set `VITE_API_URL` to the Render URL
+   (`https://ariadne-api….onrender.com`). Vite bakes it in at build time, so redeploy after changing it.
+4. **Render:** set `FRONTEND_ORIGIN` to the Vercel URL, with no slash at the end.
+5. Open `https://<render url>/health`: it should say `{"status": "ok"}`.
+
+## Backend variables (Render, or `.env` at the repo root for local runs)
+
+Never commit `.env`. An empty value means "use the default".
+
+| Variable | Needed | What it's for |
+|---|---|---|
+| `LLM_PROVIDER` | yes | `gemini`, `groq` or `ollama`. Production uses `gemini`. |
+| `LLM_MODEL` | yes | Chat model for answers, summaries and tours. Must be one your Gemini key can use. |
+| `SUPABASE_URL` | yes, secret | Supabase project URL. |
+| `SUPABASE_KEY` | yes, secret | Supabase secret / service_role key. Full database access: backend only. |
+| `GEMINI_API_KEY` | yes, secret | The owner's Gemini key. |
+| `GITHUB_TOKEN` | recommended, secret | Raises GitHub's limit from 60 to 5,000 requests an hour. A token with no scopes is enough. |
+| `FRONTEND_ORIGIN` | in production | The one browser origin allowed to call the API, e.g. `https://ariadne.vercel.app`. Exact: no wildcard, path or trailing slash. |
+| `CLIENT_IP_HEADER` | behind a proxy | Header holding the visitor's IP, for limits per visitor. `CF-Connecting-IP` on Render. Leave empty locally. |
+| `MALLOC_ARENA_MAX` | no | Read by Linux, not Ariadne: `2` keeps memory low with threads. |
+| `LLM_MAX_RETRIES` | no (3) | Retries when the LLM is busy. |
+| `EMBEDDING_PROVIDER` | no (`gemini`) | `gemini` or `ollama`. |
+| `EMBEDDING_MODEL` | no (`gemini-embedding-001`) | Must give 768 dimensions. |
+| `EMBEDDING_BATCH_SIZE` | no (100) | Texts per embedding request. |
+| `EMBEDDING_BATCH_CHARS` | no (60000) | Characters per embedding request. |
+| `EMBEDDING_BATCH_DELAY` | no (0) | Seconds between embedding requests. Leave at 0 in production: it would hold up questions too. |
+| `EMBEDDING_MAX_RETRIES` | no (5) | Retries when embeddings are rate-limited. |
+| `GROQ_API_KEY`, `OLLAMA_URL` | no | Only for those providers. |
+
+Render sets `PORT` itself.
+
+## Frontend variables (Vercel)
+
+| Variable | Needed | What it's for |
+|---|---|---|
+| `VITE_API_URL` | yes | The Render URL. Unset in dev, where Vite proxies `/api` to the local backend. Public: it ends up in the page. |

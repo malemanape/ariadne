@@ -9,6 +9,7 @@ from uuid import UUID
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -23,13 +24,17 @@ from app import (
     summaries,
     tour,
 )
-from app.config import settings  # noqa: F401  (fail fast at startup)
+from app.config import settings
 from app.github import PART, parse_repo_url, part_of
 from app.indexer import index_repo
 from app.lang.base import SECTION_SEP
 
 log = logging.getLogger(__name__)
 app = FastAPI(title="Ariadne")
+if settings.frontend_origin:
+    app.add_middleware(
+        CORSMiddleware, allow_origins=[settings.frontend_origin], allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+    )
 EVENTS_POLL_SECONDS = 0.5
 # Per client IP, (calls, seconds): protect the free-tier LLM and embedding quotas.
 INDEX_LIMIT = (5, 3600)

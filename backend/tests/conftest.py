@@ -6,6 +6,7 @@ for key, value in {
     "LLM_MODEL": "test-model",
     "SUPABASE_URL": "http://localhost",
     "SUPABASE_KEY": "test-key",
+    "FRONTEND_ORIGIN": "https://ariadne.test",
 }.items():
     os.environ.setdefault(key, value)
 

@@ -1,7 +1,24 @@
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+from app import ratelimit
 from app.main import app
 
 
 def test_health():
     assert TestClient(app).get("/health").json() == {"status": "ok"}
+
+
+def test_only_the_frontend_origin_may_call_from_a_browser():
+    def allowed(origin: str) -> str | None:
+        return TestClient(app).get("/health", headers={"Origin": origin}).headers.get("access-control-allow-origin")
+
+    assert allowed("https://ariadne.test") == "https://ariadne.test"
+    assert allowed("https://evil.test") is None
+
+
+def test_client_ip_comes_from_the_proxy_header_only_when_configured(monkeypatch):
+    request = Request({"type": "http", "client": ("10.0.0.1", 1), "headers": [(b"cf-connecting-ip", b"203.0.113.9")]})
+    assert ratelimit.client_ip(request) == "10.0.0.1"
+    monkeypatch.setattr(ratelimit.settings, "client_ip_header", "CF-Connecting-IP")
+    assert ratelimit.client_ip(request) == "203.0.113.9"

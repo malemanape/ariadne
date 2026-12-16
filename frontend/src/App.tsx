@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, repoName, repoOf } from './api'
+import { API, api, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
@@ -125,7 +125,7 @@ export default function App() {
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
     if (!repoId || !busy) return
-    const events = new EventSource(`/api/repos/${repoId}/events`)
+    const events = new EventSource(`${API}/repos/${repoId}/events`)
     events.onmessage = (e) => {
       const p: Progress = JSON.parse(e.data)
       setProgress(p)

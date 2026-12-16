@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     github_token: str | None = None
     ollama_url: str = "http://localhost:11434"
 
+    # Production (docs/deploy.md). The one browser origin allowed to call the API; unset in dev, where Vite proxies.
+    frontend_origin: str | None = Field(None, pattern=r"^https?://[^/*\s]+$")
+    # Behind a proxy, the header it puts the visitor's IP in. Only set one the proxy overwrites: visitors can send any header.
+    client_ip_header: str | None = None
+
 
 def load_settings(**kwargs) -> Settings:
     try:

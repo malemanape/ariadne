@@ -1,5 +1,8 @@
+// The backend: VITE_API_URL in production (set at build time); in dev, /api goes through the Vite proxy.
+export const API = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+
 export async function api<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${API}${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

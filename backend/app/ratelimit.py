@@ -4,13 +4,17 @@ from collections import defaultdict, deque
 
 from fastapi import HTTPException, Request
 
+from app.config import settings
+
 # shortcut: in-process sliding windows, so limits are per worker and reset on restart; move to Redis/Postgres for multi-instance.
 _hits: dict[str, deque[float]] = defaultdict(deque)
 _lock = threading.Lock()  # sync routes run in a thread pool
 
 
 def client_ip(request: Request) -> str:
-    # shortcut: behind a proxy (Render, Railway) this is the proxy's IP; trust X-Forwarded-For from it when deploying.
+    """The visitor's IP: from CLIENT_IP_HEADER behind a proxy, else the connection's."""
+    if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
+        return ip
     return request.client.host if request.client else "unknown"
 
 
