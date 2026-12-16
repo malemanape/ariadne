@@ -66,7 +66,7 @@ export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: strin
   }
   return (
     <Scene image="start">
-      <h2 className="text-2xl">Understand any codebase</h2>
+      <h2 className="flex items-center gap-3 text-2xl"><img src="/favicon.svg" alt="" className="size-12" />Understand any codebase</h2>
       <p className="text-soft">Paste a public repo on GitHub: code, docs or skills. Ariadne builds it into a city you can explore, then answers questions by lighting up the thread through the code.</p>
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="url" className="sr-only">GitHub repo link</label>

@@ -341,7 +341,7 @@ export default function App() {
   return (
     <main className="flex min-h-dvh flex-col md:h-dvh">
       <header hidden={presenting && ready} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-slate px-4 py-2">
-        <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
+        <h1 className="flex items-center gap-2 font-pixel text-2xl font-normal"><img src="/favicon.svg" alt="" className="size-8" />Ariadne</h1>
         {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repoName(repo.url)}</span>}
         {ready && (
           <div role="group" aria-label="Mode" className="flex border-2 border-stone">
