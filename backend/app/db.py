@@ -1,4 +1,5 @@
 from dataclasses import asdict
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
@@ -40,9 +41,62 @@ def set_status(repo_id: str, status: str, error: str | None = None) -> None:
     _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"status": status, "error": error}).raise_for_status()
 
 
+def set_progress(repo_id: str, progress: dict) -> None:
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"progress": progress}).raise_for_status()
+
+
+def fail_unfinished(error: str) -> None:
+    """Every repo still waiting or indexing -> failed."""
+    _client.patch(
+        "/repos", params={"status": "in.(pending,indexing)"}, json={"status": "failed", "error": error},
+    ).raise_for_status()
+
+
 def delete_repo(repo_id: str) -> None:
     """Nodes and edges go with it (on delete cascade)."""
     _client.delete("/repos", params={"id": f"eq.{repo_id}"}).raise_for_status()
+
+
+def mark_example(repo_id: str) -> None:
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"is_example": True}).raise_for_status()
+
+
+def touch_repo(repo_id: str) -> None:
+    """Opened just now, so the clean-up keeps it."""
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"opened_at": _iso(datetime.now(UTC))}).raise_for_status()
+
+
+def delete_unopened(before: datetime) -> int:
+    """Delete repos last opened before then, except the examples. Returns how many."""
+    stale = {"is_example": "is.false", "opened_at": f"lt.{_iso(before)}"}
+    repos = _send("GET", "/repos", params=stale | {"select": "id"})
+    for repo in repos:  # one at a time, each a short statement; the filters again, in case it was opened meanwhile
+        _client.delete("/repos", params=stale | {"id": f"eq.{repo['id']}"}).raise_for_status()
+    return len(repos)
+
+
+def delete_usage(before: datetime) -> None:
+    _client.delete("/daily_usage", params={"day": f"lt.{before.date()}"}).raise_for_status()
+
+
+def _iso(t: datetime) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def get_cached(repo_id: str, key: str) -> dict | None:
+    rows = _send("GET", "/repo_cache", params={"repo_id": f"eq.{repo_id}", "key": f"eq.{key}", "select": "value"})
+    return rows[0]["value"] if rows else None
+
+
+def set_cached(repo_id: str, key: str, value: dict) -> None:
+    _client.post(
+        "/repo_cache", json={"repo_id": repo_id, "key": key, "value": value}, headers={"Prefer": "resolution=merge-duplicates"},
+    ).raise_for_status()
+
+
+def take_quota(bucket: str, visitor: str, limit: int) -> bool:
+    """Take one from today's allowance (UTC); False when it's used up."""
+    return _send("POST", "/rpc/take_quota", json={"p_bucket": bucket, "p_visitor": visitor, "p_limit": limit})
 
 
 def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]]) -> list[str]:

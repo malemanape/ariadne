@@ -1,0 +1,33 @@
+# Render blueprint for the backend: New -> Blueprint -> pick this repo. Every variable is explained in docs/deploy.md.
+services:
+  - type: web
+    name: ariadne-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: uv sync --locked --no-dev
+    # One worker: the indexing queue, live progress and short rate limits live in this process.
+    startCommand: uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.8-flash
+      - key: PUBLIC_SITE
+        value: "true"
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      - key: MALLOC_ARENA_MAX # fewer malloc pools, so threads don't hold on to memory (512 MB instance)
+        value: "2"
+      # Secrets and per-deploy values: Render asks for these, they never live in the repo.
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false

@@ -1,4 +1,5 @@
-from collections import OrderedDict, defaultdict, deque
+import json
+from collections import defaultdict, deque
 
 import httpx
 import pytest
@@ -13,20 +14,22 @@ ID = "11111111-1111-1111-1111-111111111111"
 def api(monkeypatch):
     calls = {"tasks": [], "deleted": [], "created": []}
     state = {"existing": None}
-    monkeypatch.setattr(main, "index_repo", lambda rid, url: calls["tasks"].append((rid, url)))
+    monkeypatch.setattr(main.indexer, "enqueue", lambda rid, url: calls["tasks"].append((rid, url)))
     monkeypatch.setattr(main.db, "find_repo", lambda url: state["existing"])
     monkeypatch.setattr(main.db, "delete_repo", lambda rid: calls["deleted"].append(rid))
+    calls["opened"] = []
+    monkeypatch.setattr(main.db, "touch_repo", calls["opened"].append)
 
     def create(url, owner, name):
         calls["created"].append(url)
         return {"id": ID, "url": url, "owner": owner, "name": name, "status": "pending"}
 
     monkeypatch.setattr(main.db, "create_repo", create)
-    # Fresh limiter and answer cache per test.
+    # Fresh limiter and cache per test.
     monkeypatch.setattr(main.ratelimit, "_hits", defaultdict(deque))
-    monkeypatch.setattr(main, "ANSWERS", OrderedDict())
-    monkeypatch.setattr(main, "TOURS", {})
-    monkeypatch.setattr(main, "HOTSPOTS", {})
+    cache = calls["cache"] = {}
+    monkeypatch.setattr(main.db, "get_cached", lambda rid, key: cache.get((rid, key)))
+    monkeypatch.setattr(main.db, "set_cached", lambda rid, key, value: cache.update({(rid, key): value}))
     return TestClient(main.app), calls, state
 
 
@@ -54,6 +57,7 @@ def test_existing_repo_is_returned_not_reindexed(api):
     state["existing"] = {"id": "old", "status": "ready"}
     assert client.post("/repos", json={"url": "https://github.com/o/r"}).json()["id"] == "old"
     assert calls["tasks"] == [] and calls["created"] == []
+    assert calls["opened"] == ["old"]  # so the clean-up keeps it
 
 
 def test_failed_repo_is_recreated(api):
@@ -94,6 +98,23 @@ def test_events_fall_back_to_db_status(api, monkeypatch):
     client, _, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "failed", "error": "boom"})
     assert client.get(f"/repos/{ID}/events").text == 'data: {"stage": "failed", "error": "boom"}\n\n'
+
+
+def test_events_read_progress_saved_by_another_process(api, monkeypatch):
+    client, _, _ = api
+    parts = [{"path": "src", "files": 30_000}]
+    rows = iter([
+        {"id": ID, "status": "indexing", "error": None, "progress": None},  # the 404 check
+        {"id": ID, "status": "indexing", "error": None, "progress": {"stage": "embedding", "done": 20, "total": 80}},
+        {"id": ID, "status": "failed", "error": "Too big", "progress": {"stage": "failed", "error": "Too big", "parts": parts}},
+    ])
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: next(rows))
+
+    async def tick(_): ...
+
+    monkeypatch.setattr(main.asyncio, "sleep", tick)
+    events = [json.loads(line.removeprefix("data: ")) for line in client.get(f"/repos/{ID}/events").text.split("\n\n") if line]
+    assert events == [{"stage": "embedding", "done": 20, "total": 80}, {"stage": "failed", "error": "Too big", "parts": parts}]
 
 
 def test_ask(api, monkeypatch):
@@ -188,11 +209,11 @@ def test_node_summary(api, monkeypatch):
     client, _, _ = api
     nid = "33333333-1111-1111-1111-111111111111"
     monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID} if n == nid else None)
-    monkeypatch.setattr(main.summaries, "summarize", lambda node: f"About {node['id']}")
+    monkeypatch.setattr(main.summaries, "summarize", lambda node, before_ai: f"About {node['id']}")
     assert client.get(f"/repos/{ID}/nodes/{nid}/summary").json() == {"summary": f"About {nid}"}
     assert client.get(f"/repos/{ID}/nodes/{ID}/summary").status_code == 404
 
-    def busy(node):
+    def busy(node, before_ai):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(main.summaries, "summarize", busy)
@@ -240,6 +261,7 @@ def test_node_impact_explain_adds_reasons(api, monkeypatch):
     client, _, _ = api
     nid = "33333333-1111-1111-1111-111111111111"
     monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID} if n == nid else None)
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
     affected = [{"id": "g", "hops": 1}, {"id": "h", "hops": 2}]
     monkeypatch.setattr(main.impact, "for_node", lambda r, n, h: {"node_id": n, "affected": [dict(a) for a in affected]})
     monkeypatch.setattr(main.impact, "explain", lambda node, aff: {"g": "Calls it."})
@@ -276,7 +298,8 @@ def test_tour_is_built_once_and_cached(api, monkeypatch):
 
 
 def test_tour_provider_failure_is_503_and_not_cached(api, monkeypatch):
-    client, _, _ = api
+    client, calls, _ = api
+    cached = calls["cache"]
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
     monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: [{"id": "f1", "path": "a.py", "start_line": 1}])
     monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: [])
@@ -287,11 +310,11 @@ def test_tour_provider_failure_is_503_and_not_cached(api, monkeypatch):
 
     monkeypatch.setattr(main.tour, "blurbs", busy)
     assert client.get(f"/repos/{ID}/tour").status_code == 503
-    assert main.TOURS == {}
+    assert cached == {}
 
 
 def test_hotspots_are_cached_and_failures_are_503(api, monkeypatch):
-    client, _, _ = api
+    client, fixture_calls, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "url": "u", "owner": "o", "name": "r", "status": "ready"})
     calls = []
     out = {"commits": 2, "since": "a", "until": "b", "files": {"x.py": 2}}
@@ -303,7 +326,7 @@ def test_hotspots_are_cached_and_failures_are_503(api, monkeypatch):
         req = httpx.Request("GET", "https://api.github.com")
         raise httpx.HTTPStatusError("403", request=req, response=httpx.Response(403, request=req))
 
-    main.HOTSPOTS.clear()
+    fixture_calls["cache"].clear()
     monkeypatch.setattr(main.github, "recent_changes", limited)
     r = client.get(f"/repos/{ID}/hotspots")
     assert r.status_code == 503 and "GitHub" in r.json()["detail"]

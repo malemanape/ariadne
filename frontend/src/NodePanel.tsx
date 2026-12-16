@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import ErrorNote from './ErrorNote'
 import type { ThreadStep } from './Graph'
 import { fileName } from './steps'
 
@@ -23,7 +24,7 @@ function Summary({ repoId, nodeId }: { repoId: string; nodeId: string }) {
   useEffect(() => {
     api<{ summary: string }>(`/repos/${repoId}/nodes/${nodeId}/summary`).then((r) => setSummary(r.summary), (e: Error) => setError(e.message))
   }, [repoId, nodeId])
-  if (error) return <p className="text-light">Summary unavailable: {error}</p>
+  if (error) return <ErrorNote text={`No summary yet. ${error}`} />
   return <p className={summary ? 'text-ink' : 'text-light'}>{summary ?? 'Summarizing…'}</p>
 }
 

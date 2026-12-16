@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, repoName, repoOf } from './api'
+import { API, api, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
+import ErrorNote from './ErrorNote'
+import KeyDialog from './KeyDialog'
+import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
@@ -125,19 +128,27 @@ export default function App() {
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
     if (!repoId || !busy) return
-    const events = new EventSource(`/api/repos/${repoId}/events`)
-    events.onmessage = (e) => {
-      const p: Progress = JSON.parse(e.data)
-      setProgress(p)
-      if (p.stage === 'ready' || p.stage === 'failed') {
-        events.close()  // else the browser reconnects when the server ends the stream
-        setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
+    let events: EventSource, timer = 0, tries = 0
+    const follow = () => {
+      events = new EventSource(`${API}/repos/${repoId}/events`)
+      events.onmessage = (e) => {
+        tries = 0
+        const p: Progress = JSON.parse(e.data)
+        setProgress(p)
+        if (p.stage === 'ready' || p.stage === 'failed') {
+          events.close()  // else the browser reconnects when the server ends the stream
+          setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
+        }
+      }
+      events.onerror = () => {
+        if (events.readyState !== EventSource.CLOSED) return  // the browser reconnects by itself
+        // Refused: the server may be restarting, which takes about a minute.
+        if (++tries <= 24) timer = window.setTimeout(follow, 5000)
+        else setRepoError('Lost touch with the server while it was building this city. Try again in a minute.')
       }
     }
-    events.onerror = () => {
-      if (events.readyState === EventSource.CLOSED) setRepoError('Lost the indexing progress stream; reload to retry.')
-    }
-    return () => events.close()
+    follow()
+    return () => { clearTimeout(timer); events.close() }
   }, [repoId, busy])
 
   async function build(target: string) {
@@ -160,6 +171,18 @@ export default function App() {
       setRepo(null)
       setRepoError((err as Error).message)
     }
+  }
+
+  // The Gemini key dialog: from the top bar, or any message a key would fix.
+  const [keying, setKeying] = useState(false)
+  useEffect(() => {
+    const open = () => setKeying(true)
+    addEventListener(OPEN_KEY, open)
+    return () => removeEventListener(OPEN_KEY, open)
+  }, [])
+  function keySaved() {
+    setKeying(false)
+    if (wantsKey(repoError || (repo?.status === 'failed' && repo.error) || '')) build(url)  // carry on with what needed it
   }
 
   // Back to the start screen; the link stays in the field to edit.
@@ -228,10 +251,14 @@ export default function App() {
 
   async function openFile(path: string) {
     if (!repo) return
-    const { nodes } = await api<{ nodes: { id: string; kind: string; path: string }[] }>(`/repos/${repo.id}/graph?level=file`)
-    const file = nodes.find((n) => n.kind === 'file' && n.path === path)
-    if (file) setSelected(file.id)
-    else setHeatError(`${path} isn't in the index (deleted since, or a file Ariadne skips).`)
+    try {
+      const { nodes } = await api<{ nodes: { id: string; kind: string; path: string }[] }>(`/repos/${repo.id}/graph?level=file`)
+      const file = nodes.find((n) => n.kind === 'file' && n.path === path)
+      if (file) setSelected(file.id)
+      else setHeatError(`${path} isn't in this city: it was deleted since, or it's a file Ariadne skips.`)
+    } catch (err) {
+      setHeatError((err as Error).message)
+    }
   }
 
   const goTo = (turn: number, s: number) => {
@@ -285,7 +312,7 @@ export default function App() {
           <button className="btn min-h-11" onClick={takeTour} disabled={touring}>
             {touring ? 'Preparing the tour…' : 'Take the tour'}
           </button>
-          {tourError && <p role="alert" className="text-sm text-error">{tourError}</p>}
+          {tourError && <ErrorNote text={tourError} />}
         </div>
       )}
       {turns.length === 0 && !tour && (
@@ -308,7 +335,7 @@ export default function App() {
               )}
             </div>
             {path.length > 0 && <StepList steps={path} current={shown === i ? step : undefined} onStep={(s) => goTo(i, s)} onOpen={setSelected} />}
-            {t.error && <p role="alert" className="text-sm text-error">{t.error}</p>}
+            {t.error && <ErrorNote text={t.error} />}
             {t.answer && (
               <details open>
                 <summary className="label cursor-pointer py-1 text-light">Answer</summary>
@@ -341,7 +368,7 @@ export default function App() {
   return (
     <main className="flex min-h-dvh flex-col md:h-dvh">
       <header hidden={presenting && ready} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-slate px-4 py-2">
-        <h1 className="font-pixel text-2xl font-normal">Ariadne</h1>
+        <h1 className="flex items-center gap-2 font-pixel text-2xl font-normal"><img src="/favicon.svg" alt="" className="size-8" />Ariadne</h1>
         {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repoName(repo.url)}</span>}
         {ready && (
           <div role="group" aria-label="Mode" className="flex border-2 border-stone">
@@ -370,15 +397,17 @@ export default function App() {
           </div>
         )}
         {ready && <button className="btn min-h-11 min-w-11" aria-label="How Ariadne works" title="How Ariadne works" aria-pressed={intro} onClick={() => setIntro(!intro)}>?</button>}
-        {(repo || repoError) && <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={reset}>New repo</button>}
+        <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={openKeyDialog}>Gemini key</button>
+        {(repo || repoError) && <button className="btn min-h-11" onClick={reset}>New repo</button>}
       </header>
 
+      {keying && <KeyDialog onSaved={keySaved} onClose={() => setKeying(false)} />}
       {jumping && ready && <JumpTo map={repoMap} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
       {repo?.status === 'failed' && !repoError && progress?.parts?.length ? (
         <PickPart url={repo.url} error={repo.error ?? ''} parts={progress.parts} onPick={build} onRetry={reset} />
       ) : (repoError || repo?.status === 'failed') && (
-        <Problem error={repoError || repo?.error || 'Indexing failed.'} onRetry={reset} onExample={build} />
+        <Problem error={repoError || repo?.error || 'Indexing failed.'} onAgain={() => build(url)} onRetry={reset} onExample={build} />
       )}
       {busy && !repoError && <Indexing repo={repo.url} progress={progress} />}
 
@@ -447,6 +476,7 @@ export default function App() {
                       id="q"
                       className="field min-h-11 min-w-0 flex-1 text-base"
                       placeholder="How does … work?"
+                      maxLength={500}
                       value={question}
                       onChange={(e) => setQuestion(e.target.value)}
                     />

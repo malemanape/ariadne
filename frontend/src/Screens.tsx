@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { PART, repoOf } from './api'
+import { openKeyDialog, wantsKey } from './key'
 import type { Stage, StageKind } from './three/stage'
 import { useReducedMotion } from './useReducedMotion'
+import { useWaking } from './useWaking'
 
 // Small, well-known Python repos: under 100 nodes each, so one embedding batch.
 const EXAMPLES = ['pallets/itsdangerous', 'pallets/markupsafe', 'pallets-eco/blinker']
@@ -46,12 +48,12 @@ function Scene({ image, built = 0, bare = false, children }: { image: StageKind;
   )
 }
 
-function Examples({ onPick }: { onPick: (repo: string) => void }) {
+function Examples({ disabled, onPick }: { disabled: boolean; onPick: (repo: string) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm text-light">
       <span className="label">Try</span>
       {EXAMPLES.map((e) => (
-        <button key={e} type="button" className="min-h-11 border-2 border-stone bg-slate px-2 font-mono text-sm hover:border-ink" onClick={() => onPick(e)}>
+        <button key={e} type="button" disabled={disabled} className="min-h-11 border-2 border-stone bg-slate px-2 font-mono text-sm hover:border-ink disabled:opacity-40" onClick={() => onPick(e)}>
           {e}
         </button>
       ))}
@@ -60,20 +62,32 @@ function Examples({ onPick }: { onPick: (repo: string) => void }) {
 }
 
 export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: string) => void; onBuild: (url: string) => void }) {
+  const server = useWaking()
   function submit(e: FormEvent) {
     e.preventDefault()
     onBuild(url)
   }
   return (
     <Scene image="start">
-      <h2 className="text-2xl">Understand any codebase</h2>
+      <h2 className="flex items-center gap-3 text-2xl"><img src="/favicon.svg" alt="" className="size-12" />Understand any codebase</h2>
       <p className="text-soft">Paste a public repo on GitHub: code, docs or skills. Ariadne builds it into a city you can explore, then answers questions by lighting up the thread through the code.</p>
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="url" className="sr-only">GitHub repo link</label>
-        <input id="url" className="field min-h-11 flex-1" placeholder="https://github.com/owner/repo" value={url} onChange={(e) => onUrl(e.target.value)} required />
-        <button className="btn-primary min-h-11">Build the city</button>
+        <input id="url" className="field min-h-11 flex-1" placeholder="https://github.com/owner/repo" maxLength={300} value={url} onChange={(e) => onUrl(e.target.value)} required />
+        <button className="btn-primary min-h-11" disabled={server !== 'up'}>Build the city</button>
       </form>
-      <Examples onPick={(r) => onBuild(`https://github.com/${r}`)} />
+      <Examples disabled={server !== 'up'} onPick={(r) => onBuild(`https://github.com/${r}`)} />
+      <div role="status">
+        {server !== 'up' && (
+          <div className="border-t-2 border-slate pt-4">
+            <Stepper label="Waking the server" current={1} steps={[
+              ['Knock', 'The server naps when nobody is visiting'],
+              ['Wake', server === 'waking' ? 'Waking up the server, about a minute' : 'This is taking longer than usual. Still trying; you can also come back later.'],
+              ['Ready', 'Then pick an example or build your own city'],
+            ]} />
+          </div>
+        )}
+      </div>
     </Scene>
   )
 }
@@ -102,7 +116,29 @@ function builtShare(p: Progress | null) {
   return p?.stage === 'parsing' ? 0.1 : p?.stage === 'linking' || p?.stage === 'ready' ? 1 : 0
 }
 
-// A vertical stepper down the left over a dark gradient, no card: a dot per phase on a line that fills as it goes.
+// A vertical stepper: a dot per [name, text] step on a line that fills as it goes.
+function Stepper({ label, steps, current }: { label: string; steps: [string, string][]; current: number }) {
+  return (
+    <ol aria-label={label}>
+      {steps.map(([name, text], i) => {
+        const state = i < current ? 'Done' : i === current ? 'Now' : 'Waiting'
+        return (
+          <li key={name} aria-current={state === 'Now' ? 'step' : undefined} className="relative flex gap-4 pb-5 last:pb-0">
+            {i < steps.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${i < current ? 'bg-thread' : 'bg-stone'}`} />}
+            <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${state === 'Done' ? 'border-thread bg-thread' : state === 'Now' ? 'knot-pulse border-impact bg-impact' : 'border-stone bg-bg'}`} />
+            <span className={state === 'Waiting' ? 'text-light' : 'text-ink'}>
+              <span className="sr-only">{state}: </span>
+              <strong className="font-display">{name}</strong>
+              <span className="block text-sm text-soft">{text}</span>
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+// Down the left over a dark gradient, no card.
 export function Indexing({ repo, progress }: { repo: string; progress: Progress | null }) {
   const current = STEPS.findIndex(([stage]) => stage === progress?.stage)  // -1 while pending: nothing started yet
   const [tip, setTip] = useState(0)
@@ -115,22 +151,9 @@ export function Indexing({ repo, progress }: { repo: string; progress: Progress 
     <Scene image="indexing" built={builtShare(progress)} bare>
       <h2 className="text-2xl">Building the city</h2>
       <p className="font-mono text-sm break-all text-soft">{repo}</p>
-      <ol aria-label="Indexing steps">
-        {STEPS.map(([stage, name, waiting, now, done], i) => {
-          const state = i < current ? 'Done' : i === current ? 'Now' : 'Waiting'
-          return (
-            <li key={stage} aria-current={state === 'Now' ? 'step' : undefined} className="relative flex gap-4 pb-5 last:pb-0">
-              {i < STEPS.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${i < current ? 'bg-thread' : 'bg-stone'}`} />}
-              <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${state === 'Done' ? 'border-thread bg-thread' : state === 'Now' ? 'knot-pulse border-impact bg-impact' : 'border-stone bg-bg'}`} />
-              <span className={state === 'Waiting' ? 'text-light' : 'text-ink'}>
-                <span className="sr-only">{state}: </span>
-                <strong className="font-display">{name}</strong>
-                <span className="block text-sm text-soft">{say(state === 'Done' ? done : state === 'Now' ? now : waiting)}</span>
-              </span>
-            </li>
-          )
-        })}
-      </ol>
+      {progress?.stage === 'pending' && <p role="status">Waiting for its turn: Ariadne builds one city at a time.</p>}
+      <Stepper label="Indexing steps" current={current}
+        steps={STEPS.map(([, name, waiting, now, done], i) => [name, say(i < current ? done : i === current ? now : waiting)])} />
       <p className="border-t-2 border-slate pt-3 text-sm text-soft" aria-live="polite"><span className="label mr-2 text-impact">Tip</span>{TIPS[tip]}</p>
     </Scene>
   )
@@ -159,32 +182,35 @@ export function PickPart({ url, error, parts, onPick, onRetry }: { url: string; 
 
 // One clear sentence per problem the backend reports; anything else falls through with its own message.
 const PROBLEMS: [RegExp, string][] = [
+  [/folder not found/i, "That folder isn't in this repo. It may have moved, or the link may have a typo."],
   [/not found|missing or private/i, "We couldn't find that repo on GitHub. It may be private, or the link may have a typo."],
   [/no readable text files/i, "There's nothing Ariadne can read here: this repo has no code or text files."],
   [/not a github repo url/i, "That doesn't look like a GitHub repo link."],
   [/too many requests/i, "Too many new repos just now. Wait a little and try again, or open an example."],
 ]
 
-function problemSentence(error: string) {
-  return PROBLEMS.find(([re]) => re.test(error))?.[1] ?? "Ariadne couldn't build this city."
-}
-
-export function Problem({ error, onRetry, onExample }: { error: string; onRetry: () => void; onExample: (url: string) => void }) {
+export function Problem({ error, onAgain, onRetry, onExample }: { error: string; onAgain: () => void; onRetry: () => void; onExample: (url: string) => void }) {
+  // Nothing wrong with the repo: the message says what happened and what to do.
+  const keyless = wantsKey(error), passing = /try again/i.test(error)
+  const sentence = PROBLEMS.find(([re]) => re.test(error))?.[1] ?? (keyless || passing ? error : "Ariadne couldn't build this city.")
   return (
     <Scene image="problem">
-      <h2 className="text-2xl">This city can't be built</h2>
-      <p role="alert">{problemSentence(error)}</p>
-      <div className="text-sm text-light">
-        <p className="label mb-1">Other common reasons</p>
-        <ul className="list-disc space-y-0.5 pl-5">
-          <li>The repo is private (Ariadne reads public repos only)</li>
-          <li>The owner or repo name has a typo</li>
-          <li>The repo holds only binaries (images, archives, builds)</li>
-        </ul>
-        <p className="mt-2 font-mono break-all">Details: {error}</p>
-      </div>
+      <h2 className="text-2xl">{keyless ? 'This city needs a Gemini key' : passing ? "This city isn't built yet" : "This city can't be built"}</h2>
+      <p role="alert">{sentence}</p>
+      {!passing && !keyless && (
+        <div className="text-sm text-light">
+          <p className="label mb-1">Other common reasons</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            <li>The repo is private (Ariadne reads public repos only)</li>
+            <li>The owner or repo name has a typo</li>
+            <li>The repo holds only binaries (images, archives, builds)</li>
+          </ul>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button className="btn-primary min-h-11" onClick={onRetry}>Try another link</button>
+        {keyless && <button className="btn-primary min-h-11" onClick={openKeyDialog}>Add your Gemini key</button>}
+        {passing && <button className={`${keyless ? 'btn' : 'btn-primary'} min-h-11`} onClick={onAgain}>Try again</button>}
+        <button className={`${passing || keyless ? 'btn' : 'btn-primary'} min-h-11`} onClick={onRetry}>Try another link</button>
         <button className="btn min-h-11" onClick={() => onExample(`https://github.com/${EXAMPLES[0]}`)}>Open an example</button>
       </div>
     </Scene>

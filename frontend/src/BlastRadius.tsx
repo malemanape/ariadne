@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
+import ErrorNote from './ErrorNote'
 import type { Impact } from './Graph'
 import { fileName } from './steps'
 
@@ -64,7 +65,7 @@ export default function BlastRadius({ repoId, rootId, onSelect, onShow }: {
       {result.affected.length > 0 && !explained && (
         <button className="btn min-h-11" onClick={explain} disabled={explaining}>{explaining ? 'Explaining…' : 'Explain why'}</button>
       )}
-      {error && <p role="alert" className="text-error">{error}</p>}
+      {error && <ErrorNote text={error} />}
       <ul className="space-y-2">
         {result.affected.map((a) => (
           <li key={a.id}>

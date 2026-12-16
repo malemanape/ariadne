@@ -8,6 +8,7 @@ import posixpath
 import re
 from collections import Counter, deque
 
+from app import db
 from app.languages import language_of
 from app.llm import ask_llm
 
@@ -63,6 +64,18 @@ def pick_stops(files: list[dict], imports: list[dict], max_stops: int = MAX_STOP
                 queue.append(nxt)
     far = len(files) + 1
     return sorted(picked, key=lambda f: (distance.get(f["id"], far), -score[f["id"]], f["path"]))
+
+
+def build(repo_id: str) -> dict:
+    """{stops: [{node_id, file_path, start_line, blurb}]} for an indexed repo. One LLM call."""
+    stops = pick_stops(db.list_nodes(repo_id, "file"), db.list_edges(repo_id, "imports"))
+    code = {n["id"]: n["code"] for n in db.get_nodes([s["id"] for s in stops])}
+    stops = [s | {"code": code[s["id"]]} for s in stops if s["id"] in code]
+    text = blurbs(stops)
+    return {"stops": [
+        {"node_id": s["id"], "file_path": s["path"], "start_line": s["start_line"], "blurb": text.get(s["id"])}
+        for s in stops
+    ]}
 
 
 def blurbs(stops: list[dict]) -> dict[str, str]:

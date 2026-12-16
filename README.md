@@ -91,8 +91,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, a Supabase project, a
    SUPABASE_KEY=<secret / service_role key>
    ```
    Embeddings default to Gemini `gemini-embedding-001` at 768 dimensions. On a free tier, `EMBEDDING_BATCH_SIZE=20` and `EMBEDDING_BATCH_DELAY=15` avoid 429s.
-2. **Create the tables.** In Supabase → SQL Editor, run these in order:
-   `backend/migrations/001_init.sql`, `002_call_edges.sql`, `003_node_summaries.sql`.
+2. **Create the tables.** In Supabase → SQL Editor, run every file in `backend/migrations/` in number order.
 3. **Start the backend** (http://127.0.0.1:8000):
    ```powershell
    cd backend; uv sync; uv run fastapi dev app/main.py
@@ -114,6 +113,10 @@ Tests mock every external call (GitHub, LLM, Supabase), so they need no keys.
 
 - Python only. Skips `venv`, `node_modules`, `migrations`, tests and files over 200 KB, and indexes at most 300 files.
 - Call edges are resolved without type inference: same-file calls, `self.method()` and functions from imported files. Inherited methods and `obj.method()` are missed.
-- Rate limits (5 new indexes per hour, 6 questions per minute per IP), the answer cache and live progress all live in process memory, so run one backend worker.
+- The indexing queue and the short rate limits (5 new indexes per hour, 6 questions per minute per IP) live in process memory, so run one backend worker.
+
+## Deploy it
+
+Vercel (frontend), Render's free plan (backend) and Supabase: steps and every environment variable are in [`docs/deploy.md`](docs/deploy.md). On a public site, visitors explore the example repos for free and bring their own Gemini key for anything else; the key stays in their browser.
 
 The plan and build order are in [`docs/plan.md`](docs/plan.md); the build log is in [`docs/progress.md`](docs/progress.md).

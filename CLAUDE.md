@@ -14,7 +14,7 @@ Full plan, task order and "Done when" criteria: `docs/plan.md`. Read the current
 ## Where we are
 
 Phases 0–5 are done and merged (tag `v1.0`), plus the voxel 3D view, routes, frontend tests and indexing fixes.
-Deployment (Phase 4) is postponed: Ariadne runs locally only. The work ahead runs in four stages, in this order:
+Deployment: the code is ready (`docs/ship.md`, steps in `docs/deploy.md`). The earlier work ran in four stages, in this order:
 
 - **Stage A, check and tidy:** run `backend/migrations/004_routes.sql`, re-index, try every feature with real keys, fix what breaks.
 - **Stage B, first impressions:** shared look, start / indexing / problem screens, the 2D graph restyle, hover card and code panel (plan 7.9, 7.12, 7.16).
@@ -62,8 +62,11 @@ backend/
     impact.py       # blast radius: parsed edges walked backwards, optional one-call LLM reasons
     repo_map.py     # files -> classes (floors) -> functions (rooms), for the 3D view
     tour.py         # guided tour: stops from the import graph, one-call LLM blurbs
-    ratelimit.py    # per-IP sliding-window limits
-  migrations/       # 001_init.sql, 002_call_edges.sql, 003_node_summaries.sql, 004_routes.sql
+    ratelimit.py    # per-IP sliding-window limits, request size limit
+    visitor.py      # bring your own key: the X-Gemini-Key header, per request, never stored or logged
+    errors.py       # failures -> plain words for visitors; raw errors go to the log only
+  scripts/          # run by hand: index_examples.py, touch_icon.py
+  migrations/       # 001_init.sql … 009_ship.sql, run in order
   tests/
 frontend/           # Vite + React + TS
 .env.example

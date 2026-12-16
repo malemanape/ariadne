@@ -17,6 +17,8 @@ def send_with_retry(send: Callable[[], httpx.Response], retries: int, what: str)
         r = send()
         if r.status_code not in RETRY_STATUSES or attempt == retries:
             break
+        if r.status_code == 429 and "PerDay" in r.text:  # Gemini's daily quota: waiting a minute won't help
+            break
         wait = _retry_after(r) or min(MAX_BACKOFF, 2.0**attempt)
         log.warning("%s got %d; retry %d in %.1fs", what, r.status_code, attempt + 1, wait)
         time.sleep(wait)

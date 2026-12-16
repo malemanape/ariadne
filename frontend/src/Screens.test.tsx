@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Indexing, PickPart, Problem, Start } from './Screens'
 
@@ -9,6 +9,37 @@ describe('Start', () => {
     fireEvent.click(screen.getByText('Build the city'))
     fireEvent.click(screen.getByText('pallets/itsdangerous'))
     expect(onBuild.mock.calls).toEqual([['https://github.com/o/r'], ['https://github.com/pallets/itsdangerous']])
+  })
+
+  it('says the server is waking up when it is slow, keeps trying, and opens by itself', async () => {
+    vi.useFakeTimers()
+    const answers = [
+      () => new Promise(() => {}),  // asleep: no answer yet
+      async () => ({ ok: true, json: async () => ({ status: 'ok' }) }),
+    ]
+    const fetched = vi.fn((_url: string, { signal }: { signal: AbortSignal }) => Promise.race([
+      answers[Math.min(fetched.mock.calls.length, answers.length) - 1](),
+      new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('timeout')))),
+    ]))
+    const timedOut = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timedOut.signal)
+    vi.stubGlobal('fetch', fetched)
+    try {
+      render(<Start url="" onUrl={() => {}} onBuild={() => {}} />)
+      expect(screen.queryByRole('list', { name: 'Waking the server' })).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect(screen.getByText('Waking up the server, about a minute')).toBeTruthy()
+      expect(screen.getByText('pallets/itsdangerous').closest('button')!.disabled).toBe(true)
+      timedOut.abort()
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect(fetched).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('Waking up the server, about a minute')).toBeNull()
+      expect(screen.getByText('pallets/itsdangerous').closest('button')!.disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
   })
 })
 
@@ -37,7 +68,7 @@ describe('PickPart', () => {
 describe('Problem', () => {
   it('says why in one sentence and offers a way forward', () => {
     const onRetry = vi.fn(), onExample = vi.fn()
-    render(<Problem error="Not found on GitHub (missing or private): x" onRetry={onRetry} onExample={onExample} />)
+    render(<Problem error="Not found on GitHub (missing or private): x" onAgain={() => {}} onRetry={onRetry} onExample={onExample} />)
     expect(screen.getByRole('alert').textContent).toMatch(/couldn't find that repo/)
     fireEvent.click(screen.getByText('Try another link'))
     fireEvent.click(screen.getByText('Open an example'))
@@ -46,12 +77,22 @@ describe('Problem', () => {
   })
 
   it('names a repo with nothing readable', () => {
-    render(<Problem error="No readable text files found in this repo" onRetry={() => {}} onExample={() => {}} />)
+    render(<Problem error="No readable text files found in this repo" onAgain={() => {}} onRetry={() => {}} onExample={() => {}} />)
     expect(screen.getByRole('alert').textContent).toMatch(/no code or text files/)
   })
 
   it('falls back to a general sentence for an unknown error', () => {
-    render(<Problem error="boom" onRetry={() => {}} onExample={() => {}} />)
+    render(<Problem error="boom" onAgain={() => {}} onRetry={() => {}} onExample={() => {}} />)
     expect(screen.getByRole('alert').textContent).toBe("Ariadne couldn't build this city.")
+    expect(screen.queryByText('Try again')).toBeNull()
+  })
+
+  it('offers to try again when a restart, not the repo, was the problem', () => {
+    const onAgain = vi.fn()
+    const error = 'The server restarted while this city was waiting or being built. Try again: it starts from the beginning.'
+    render(<Problem error={error} onAgain={onAgain} onRetry={() => {}} onExample={() => {}} />)
+    expect(screen.getByRole('alert').textContent).toBe(error)
+    fireEvent.click(screen.getByText('Try again'))
+    expect(onAgain).toHaveBeenCalled()
   })
 })

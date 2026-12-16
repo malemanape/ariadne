@@ -1,8 +1,12 @@
+import hmac
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
+
+from app.config import settings
 
 # shortcut: in-process sliding windows, so limits are per worker and reset on restart; move to Redis/Postgres for multi-instance.
 _hits: dict[str, deque[float]] = defaultdict(deque)
@@ -10,8 +14,36 @@ _lock = threading.Lock()  # sync routes run in a thread pool
 
 
 def client_ip(request: Request) -> str:
-    # shortcut: behind a proxy (Render, Railway) this is the proxy's IP; trust X-Forwarded-For from it when deploying.
+    """The visitor's IP: from CLIENT_IP_HEADER behind a proxy, else the connection's."""
+    if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
+        return ip
     return request.client.host if request.client else "unknown"
+
+
+def visitor_id(request: Request) -> str:
+    """Tells visitors apart for a day without storing their IP: a keyed hash that changes every day."""
+    day = datetime.now(UTC).date()
+    return hmac.new(settings.supabase_key.encode(), f"{day} {client_ip(request)}".encode(), "sha256").hexdigest()[:32]
+
+
+class BodyLimit:
+    """ASGI middleware: refuse a request body over `max_bytes`, counted as it arrives."""
+
+    def __init__(self, app, max_bytes: int):
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope, receive, send):
+        seen = 0
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > self.max_bytes:
+                raise HTTPException(413, "That request is too big.")
+            return message
+
+        await self.app(scope, counted if scope["type"] == "http" else receive, send)
 
 
 def check(request: Request, bucket: str, limit: int, window: float) -> None:
@@ -23,5 +55,6 @@ def check(request: Request, bucket: str, limit: int, window: float) -> None:
             hits.popleft()
         if len(hits) >= limit:
             wait = int(hits[0] + window - now) + 1
-            raise HTTPException(429, f"Too many requests; try again in {wait}s.", headers={"Retry-After": str(wait)})
+            when = f"{wait} seconds" if wait < 120 else f"{wait // 60 + 1} minutes"
+            raise HTTPException(429, f"Too many requests. Try again in {when}.", headers={"Retry-After": str(wait)})
         hits.append(now)
