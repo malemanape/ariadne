@@ -1,6 +1,7 @@
 import logging
 import posixpath
 from collections import Counter
+from contextvars import Context, copy_context
 from queue import SimpleQueue
 from threading import Thread
 
@@ -9,6 +10,7 @@ import httpx
 from app import db
 from app.config import settings
 from app.embeddings import embed
+from app.errors import from_gemini, indexing_problem
 from app.github import TooBig, fetch_repo
 from app.lang import spec_for
 from app.lang.base import SECTION_SEP
@@ -32,25 +34,26 @@ PROGRESS: dict[str, dict] = {}
 
 # One repo at a time, to keep memory low. shortcut: the queue is in memory, so run one backend worker; what a restart
 # drops is marked failed by recover(), with a retry.
-_jobs: SimpleQueue[tuple[str, str]] = SimpleQueue()
+_jobs: SimpleQueue[tuple[Context, str, str]] = SimpleQueue()
 RESTARTED = "The server restarted while this city was waiting or being built. Try again: it starts from the beginning."
 
 
 def enqueue(repo_id: str, url: str) -> None:
-    _jobs.put((repo_id, url))
+    _jobs.put((copy_context(), repo_id, url))  # the context carries the visitor's key (visitor.py), gone when the job is
 
 
 def start_worker() -> None:
-    Thread(target=_work, name="indexer", daemon=True).start()  # daemon: a restart doesn't wait for a long job
+    Thread(target=_work, args=(_jobs,), name="indexer", daemon=True).start()  # daemon: a restart doesn't wait for a long job
 
 
-def _work() -> None:
+def _work(jobs: SimpleQueue) -> None:
     while True:
-        job = _jobs.get()
+        context, repo_id, url = jobs.get()
         try:
-            index_repo(*job)
+            context.run(index_repo, repo_id, url)
         except Exception:  # only when the DB is down while saving "failed"; the next job still gets its turn
-            log.exception("Couldn't save the result of indexing %s", job[0])
+            log.exception("Couldn't save the result of indexing %s", repo_id)
+        del context  # don't hold the key while waiting for the next job
 
 
 def recover() -> None:
@@ -87,6 +90,8 @@ def index_repo(repo_id: str, url: str) -> None:
             try:
                 extra_ids = _store(repo_id, extra, done, len(parsed), len(files))
             except httpx.HTTPStatusError as e:  # files are still embedded from their start
+                if from_gemini(e):  # a key that ran out, not a missing migration: don't call half a city ready
+                    raise
                 log.warning("Skipped %s nodes (run migrations/%s.sql?): %s", kind, migration, e)
                 continue
             finally:
@@ -99,6 +104,8 @@ def index_repo(repo_id: str, url: str) -> None:
             try:  # one batch: a repo has far fewer routes than functions
                 route_ids = db.insert_nodes(repo_id, routes, embed(_texts(routes)))
             except httpx.HTTPStatusError as e:  # DB without migrations/004: index everything else
+                if from_gemini(e):
+                    raise
                 log.warning("Skipped routes (run migrations/004_routes.sql?): %s", e)
                 routes = []
         edges = build_edges(nodes + routes, ids + route_ids)
@@ -113,7 +120,7 @@ def index_repo(repo_id: str, url: str) -> None:
         PROGRESS[repo_id] = {"stage": "ready"}
     except Exception as e:
         log.exception("Indexing %s failed", url)
-        error = str(e) or type(e).__name__
+        error = indexing_problem(e)
         parts = {"parts": e.parts} if isinstance(e, TooBig) else {}  # the folders to choose from
         _progress(repo_id, {"stage": "failed", "error": error} | parts)
         db.set_status(repo_id, "failed", error)

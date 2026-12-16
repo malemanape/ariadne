@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -18,13 +18,16 @@ from app import (
     github,
     impact,
     indexer,
+    llm,
     ratelimit,
     repo_map,
     retrieval,
     summaries,
     tour,
+    visitor,
 )
 from app.config import settings
+from app.errors import ai_problem
 from app.github import PART, parse_repo_url, part_of
 from app.lang.base import SECTION_SEP
 
@@ -38,15 +41,20 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Ariadne", lifespan=lifespan)
+app = FastAPI(title="Ariadne", lifespan=lifespan, dependencies=[Depends(visitor.read_key)])
 if settings.frontend_origin:
     app.add_middleware(
-        CORSMiddleware, allow_origins=[settings.frontend_origin], allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+        CORSMiddleware, allow_origins=[settings.frontend_origin], allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", visitor.HEADER],
     )
 EVENTS_POLL_SECONDS = 0.5
 # Per client IP, (calls, seconds): protect the free-tier LLM and embedding quotas.
 INDEX_LIMIT = (5, 3600)
 ASK_LIMIT = (6, 60)
+SUMMARY_LIMIT = (30, 60)  # one per file or function opened for the first time
+KEY_CHECK_LIMIT = (10, 60)
+NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
+NEEDS_KEY_TO_ASK = "This city runs on your own free Gemini key. Add one to ask questions, or try an example repo without one."
 # shortcut: answer cache lives in process memory (lost on restart, per worker); a DB table would share it.
 ANSWERS: OrderedDict[tuple[str, str], dict] = OrderedDict()
 MAX_CACHED_ANSWERS = 500
@@ -69,6 +77,24 @@ def health():
     return {"status": "ok"}
 
 
+@app.post("/key/check")
+def check_key(request: Request):
+    """Does Gemini accept the key in the X-Gemini-Key header? Asked once, when a visitor adds it."""
+    ratelimit.check(request, "key", *KEY_CHECK_LIMIT)
+    if not visitor.has_key():
+        raise HTTPException(400, visitor.BAD_KEY)
+    with _ai_errors("Key check"):
+        llm.check_gemini_key()
+    return {"ok": True}
+
+
+def _allow_ai(request: Request, repo: dict, bucket: str = "ask", limit: tuple[int, int] | None = None) -> None:
+    """Before any AI call for a visitor. On the public site the owner's key pays for the example repos only."""
+    if settings.public_site and not visitor.has_key() and not repo.get("is_example"):
+        raise HTTPException(403, NEEDS_KEY_TO_ASK)
+    ratelimit.check(request, bucket, *(limit or ASK_LIMIT))
+
+
 @app.post("/repos", status_code=202)
 def add_repo(body: RepoIn, request: Request):
     try:
@@ -81,6 +107,8 @@ def add_repo(body: RepoIn, request: Request):
     existing = db.find_repo(url)
     if existing and existing["status"] != "failed":
         return existing
+    if settings.public_site and not visitor.has_key():
+        raise HTTPException(403, NEEDS_KEY_TO_BUILD)
     ratelimit.check(request, "index", *INDEX_LIMIT)  # only new indexing costs quota; known repos above are free
     if existing:
         db.delete_repo(existing["id"])  # retry a failed index from scratch
@@ -136,8 +164,8 @@ def ask(repo_id: UUID, body: AskIn, request: Request):
     key = (repo["id"], " ".join(body.question.lower().split()))
     if (cached := ANSWERS.get(key)) is not None:
         return cached
-    ratelimit.check(request, "ask", *ASK_LIMIT)
-    with _ai_errors_as_503("Ask"):
+    _allow_ai(request, repo)
+    with _ai_errors("Ask"):
         result = retrieval.answer(repo["id"], body.question)
     ANSWERS[key] = result
     if len(ANSWERS) > MAX_CACHED_ANSWERS:
@@ -146,19 +174,16 @@ def ask(repo_id: UUID, body: AskIn, request: Request):
 
 
 @contextmanager
-def _ai_errors_as_503(what: str):
-    """Provider HTTP / network failures -> a clear 503 the UI can show."""
+def _ai_errors(what: str):
+    """Provider failures -> a clear message the UI can show."""
     try:
         yield
-    except httpx.HTTPStatusError as e:
-        log.warning("%s failed: %s", what, e)
-        status = e.response.status_code
-        raise HTTPException(
-            503, f"AI provider returned {status}; it may be busy or rate-limited. Try again in a minute."
-        ) from None
-    except httpx.TransportError as e:
+    except (httpx.HTTPStatusError, httpx.TransportError) as e:
         log.warning("%s failed: %r", what, e)
-        raise HTTPException(503, "Can't reach the AI provider. Try again in a minute.") from None
+        raise HTTPException(*ai_problem(e)) from None
+    except (KeyError, IndexError) as e:  # a reply without text: Gemini filtered it, say
+        log.warning("%s: unexpected reply, %r", what, e)
+        raise HTTPException(503, "The AI gave no answer this time. Try again, or word it differently.") from None
 
 
 @app.get("/repos/{repo_id}/tour")
@@ -172,8 +197,8 @@ def repo_tour(repo_id: UUID, request: Request):
     stops = tour.pick_stops(db.list_nodes(repo["id"], "file"), db.list_edges(repo["id"], "imports"))
     code = {n["id"]: n for n in db.get_nodes([s["id"] for s in stops])}
     stops = [s | {"code": code[s["id"]]["code"]} for s in stops if s["id"] in code]
-    ratelimit.check(request, "ask", *ASK_LIMIT)
-    with _ai_errors_as_503("Tour"):
+    _allow_ai(request, repo)
+    with _ai_errors("Tour"):
         text = tour.blurbs(stops)
     result = {"stops": [
         {"node_id": s["id"], "file_path": s["path"], "start_line": s["start_line"], "blurb": text.get(s["id"])}
@@ -243,11 +268,11 @@ def _node_or_404(repo_id: UUID, node_id: UUID) -> dict:
 
 
 @app.get("/repos/{repo_id}/nodes/{node_id}/summary")
-def node_summary(repo_id: UUID, node_id: UUID):
+def node_summary(repo_id: UUID, node_id: UUID, request: Request):
     """LLM summary of one node: made the first time it's asked for, then served from the DB."""
     node = _node_or_404(repo_id, node_id)
-    with _ai_errors_as_503("Summary"):
-        return {"summary": summaries.summarize(node)}
+    with _ai_errors("Summary"):
+        return {"summary": summaries.summarize(node, lambda: _allow_ai(request, _repo_or_404(repo_id), "summary", SUMMARY_LIMIT))}
 
 
 @app.get("/repos/{repo_id}/nodes/{node_id}/impact")
@@ -262,8 +287,8 @@ def node_impact(
     node = _node_or_404(repo_id, node_id)
     result = impact.for_node(node["repo_id"], node["id"], hops)
     if explain and result["affected"]:
-        ratelimit.check(request, "ask", *ASK_LIMIT)
-        with _ai_errors_as_503("Impact"):
+        _allow_ai(request, _repo_or_404(repo_id))
+        with _ai_errors("Impact"):
             reasons = impact.explain(node, result["affected"])
         for a in result["affected"]:
             a["reason"] = reasons.get(a["id"])

@@ -1,5 +1,6 @@
 import threading
 import time
+from queue import SimpleQueue
 
 import httpx
 
@@ -65,6 +66,7 @@ def test_the_queue_runs_one_job_at_a_time_and_survives_a_crash(monkeypatch):
         done.set()
 
     monkeypatch.setattr(indexer, "index_repo", job)
+    monkeypatch.setattr(indexer, "_jobs", SimpleQueue())  # this worker outlives the test: keep it off the real queue
     indexer.enqueue("a", "u")
     indexer.enqueue("b", "u")
     indexer.start_worker()

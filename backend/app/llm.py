@@ -2,6 +2,7 @@ import httpx
 
 from app.config import settings
 from app.retry import send_with_retry
+from app.visitor import gemini_key
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -20,6 +21,11 @@ def _post(url: str, **kwargs) -> httpx.Response:
     return send_with_retry(lambda: _client.post(url, **kwargs), settings.llm_max_retries, "LLM")
 
 
+def check_gemini_key() -> None:
+    """Raises if Gemini refuses this request's key. Lists one model: free, and no prompt is sent."""
+    _client.get(GEMINI_URL, params={"pageSize": 1}, headers={"x-goog-api-key": gemini_key() or ""}).raise_for_status()
+
+
 def ask_llm(prompt: str, system: str = "") -> str:
     """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
     provider, model = settings.llm_provider, settings.llm_model
@@ -32,7 +38,7 @@ def ask_llm(prompt: str, system: str = "") -> str:
             body["systemInstruction"] = {"parts": [{"text": system}]}
         r = _post(
             f"{GEMINI_URL}/{model}:generateContent",
-            headers={"x-goog-api-key": _key("gemini")},
+            headers={"x-goog-api-key": gemini_key() or _key("gemini")},
             json=body,
         )
         return r.json()["candidates"][0]["content"]["parts"][0]["text"]

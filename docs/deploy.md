@@ -25,6 +25,7 @@ Never commit `.env`. An empty value means "use the default".
 | `GEMINI_API_KEY` | yes, secret | The owner's Gemini key. |
 | `GITHUB_TOKEN` | recommended, secret | Raises GitHub's limit from 60 to 5,000 requests an hour. A token with no scopes is enough. |
 | `FRONTEND_ORIGIN` | in production | The one browser origin allowed to call the API, e.g. `https://ariadne.vercel.app`. Exact: no wildcard, path or trailing slash. |
+| `PUBLIC_SITE` | in production | `true` turns on the rules for strangers: building a city, and asking about one that isn't an example, needs the visitor's own Gemini key. Off locally, where your key pays for everything. Needs `LLM_PROVIDER` and `EMBEDDING_PROVIDER` to be `gemini`, since visitors bring a Gemini key. |
 | `CLIENT_IP_HEADER` | behind a proxy | Header holding the visitor's IP, for limits per visitor. `CF-Connecting-IP` on Render. Leave empty locally. |
 | `MALLOC_ARENA_MAX` | no | Read by Linux, not Ariadne: `2` keeps memory low with threads. |
 | `LLM_MAX_RETRIES` | no (3) | Retries when the LLM is busy. |

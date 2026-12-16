@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 
 import httpx
 
@@ -12,8 +13,9 @@ MAX_CODE_CHARS = 6000
 SYSTEM = "You summarize code for a developer new to the codebase. Plain prose, 2-3 sentences, no preamble."
 
 
-def summarize(node: dict) -> str:
-    """The node's cached summary, or a new one from the LLM (then cached). Made on first open, never at index time."""
+def summarize(node: dict, before_ai: Callable[[], None] = lambda: None) -> str:
+    """The node's cached summary, or a new one from the LLM (then cached). Made on first open, never at index time.
+    before_ai: called only when the LLM is needed; raises to refuse."""
     cache = True
     try:
         if cached := db.get_summary(node["id"]):
@@ -21,6 +23,7 @@ def summarize(node: dict) -> str:
     except httpx.HTTPStatusError as e:  # DB without migrations/003: summarize anyway, just don't cache
         log.warning("Summary cache unavailable (run migrations/003_node_summaries.sql?): %s", e)
         cache = False
+    before_ai()
     text = ask_llm(
         f"What does this {node['kind']} ({node['path']}:{node['start_line']}) do?\n\n"
         f"```{language_of(node['path']) or ''}\n{node['code'][:MAX_CODE_CHARS]}\n```",

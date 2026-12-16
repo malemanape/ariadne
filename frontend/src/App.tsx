@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { API, api, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
+import ErrorNote from './ErrorNote'
+import KeyDialog from './KeyDialog'
+import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
 import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
@@ -170,6 +173,18 @@ export default function App() {
     }
   }
 
+  // The Gemini key dialog: from the top bar, or any message a key would fix.
+  const [keying, setKeying] = useState(false)
+  useEffect(() => {
+    const open = () => setKeying(true)
+    addEventListener(OPEN_KEY, open)
+    return () => removeEventListener(OPEN_KEY, open)
+  }, [])
+  function keySaved() {
+    setKeying(false)
+    if (wantsKey(repoError || (repo?.status === 'failed' && repo.error) || '')) build(url)  // carry on with what needed it
+  }
+
   // Back to the start screen; the link stays in the field to edit.
   function reset() {
     setRepo(null)
@@ -293,7 +308,7 @@ export default function App() {
           <button className="btn min-h-11" onClick={takeTour} disabled={touring}>
             {touring ? 'Preparing the tour…' : 'Take the tour'}
           </button>
-          {tourError && <p role="alert" className="text-sm text-error">{tourError}</p>}
+          {tourError && <ErrorNote text={tourError} />}
         </div>
       )}
       {turns.length === 0 && !tour && (
@@ -316,7 +331,7 @@ export default function App() {
               )}
             </div>
             {path.length > 0 && <StepList steps={path} current={shown === i ? step : undefined} onStep={(s) => goTo(i, s)} onOpen={setSelected} />}
-            {t.error && <p role="alert" className="text-sm text-error">{t.error}</p>}
+            {t.error && <ErrorNote text={t.error} />}
             {t.answer && (
               <details open>
                 <summary className="label cursor-pointer py-1 text-light">Answer</summary>
@@ -378,9 +393,11 @@ export default function App() {
           </div>
         )}
         {ready && <button className="btn min-h-11 min-w-11" aria-label="How Ariadne works" title="How Ariadne works" aria-pressed={intro} onClick={() => setIntro(!intro)}>?</button>}
-        {(repo || repoError) && <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={reset}>New repo</button>}
+        <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={openKeyDialog}>Gemini key</button>
+        {(repo || repoError) && <button className="btn min-h-11" onClick={reset}>New repo</button>}
       </header>
 
+      {keying && <KeyDialog onSaved={keySaved} onClose={() => setKeying(false)} />}
       {jumping && ready && <JumpTo map={repoMap} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
       {repo?.status === 'failed' && !repoError && progress?.parts?.length ? (

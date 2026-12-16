@@ -206,11 +206,11 @@ def test_node_summary(api, monkeypatch):
     client, _, _ = api
     nid = "33333333-1111-1111-1111-111111111111"
     monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID} if n == nid else None)
-    monkeypatch.setattr(main.summaries, "summarize", lambda node: f"About {node['id']}")
+    monkeypatch.setattr(main.summaries, "summarize", lambda node, before_ai: f"About {node['id']}")
     assert client.get(f"/repos/{ID}/nodes/{nid}/summary").json() == {"summary": f"About {nid}"}
     assert client.get(f"/repos/{ID}/nodes/{ID}/summary").status_code == 404
 
-    def busy(node):
+    def busy(node, before_ai):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(main.summaries, "summarize", busy)
@@ -258,6 +258,7 @@ def test_node_impact_explain_adds_reasons(api, monkeypatch):
     client, _, _ = api
     nid = "33333333-1111-1111-1111-111111111111"
     monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID} if n == nid else None)
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
     affected = [{"id": "g", "hops": 1}, {"id": "h", "hops": 2}]
     monkeypatch.setattr(main.impact, "for_node", lambda r, n, h: {"node_id": n, "affected": [dict(a) for a in affected]})
     monkeypatch.setattr(main.impact, "explain", lambda node, aff: {"g": "Calls it."})

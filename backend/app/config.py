@@ -34,6 +34,8 @@ class Settings(BaseSettings):
 
     # Production (docs/deploy.md). The one browser origin allowed to call the API; unset in dev, where Vite proxies.
     frontend_origin: str | None = Field(None, pattern=r"^https?://[^/*\s]+$")
+    # Open to strangers: indexing and non-example repos need the visitor's own Gemini key. Off locally: your key, no limits.
+    public_site: bool = False
     # Behind a proxy, the header it puts the visitor's IP in. Only set one the proxy overwrites: visitors can send any header.
     client_ip_header: str | None = None
 

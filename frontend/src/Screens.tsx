@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { PART, repoOf } from './api'
+import { openKeyDialog, wantsKey } from './key'
 import type { Stage, StageKind } from './three/stage'
 import { useReducedMotion } from './useReducedMotion'
 import { useWaking } from './useWaking'
@@ -188,13 +189,14 @@ const PROBLEMS: [RegExp, string][] = [
 ]
 
 export function Problem({ error, onAgain, onRetry, onExample }: { error: string; onAgain: () => void; onRetry: () => void; onExample: (url: string) => void }) {
-  const passing = /try again/i.test(error)  // nothing wrong with the repo: the message says what happened
-  const sentence = PROBLEMS.find(([re]) => re.test(error))?.[1] ?? (passing ? error : "Ariadne couldn't build this city.")
+  // Nothing wrong with the repo: the message says what happened and what to do.
+  const keyless = wantsKey(error), passing = /try again/i.test(error)
+  const sentence = PROBLEMS.find(([re]) => re.test(error))?.[1] ?? (keyless || passing ? error : "Ariadne couldn't build this city.")
   return (
     <Scene image="problem">
-      <h2 className="text-2xl">{passing ? "This city isn't built yet" : "This city can't be built"}</h2>
+      <h2 className="text-2xl">{keyless ? 'This city needs a Gemini key' : passing ? "This city isn't built yet" : "This city can't be built"}</h2>
       <p role="alert">{sentence}</p>
-      {!passing && (
+      {!passing && !keyless && (
         <div className="text-sm text-light">
           <p className="label mb-1">Other common reasons</p>
           <ul className="list-disc space-y-0.5 pl-5">
@@ -206,8 +208,9 @@ export function Problem({ error, onAgain, onRetry, onExample }: { error: string;
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {passing && <button className="btn-primary min-h-11" onClick={onAgain}>Try again</button>}
-        <button className={`${passing ? 'btn' : 'btn-primary'} min-h-11`} onClick={onRetry}>Try another link</button>
+        {keyless && <button className="btn-primary min-h-11" onClick={openKeyDialog}>Add your Gemini key</button>}
+        {passing && <button className={`${keyless ? 'btn' : 'btn-primary'} min-h-11`} onClick={onAgain}>Try again</button>}
+        <button className={`${passing || keyless ? 'btn' : 'btn-primary'} min-h-11`} onClick={onRetry}>Try another link</button>
         <button className="btn min-h-11" onClick={() => onExample(`https://github.com/${EXAMPLES[0]}`)}>Open an example</button>
       </div>
     </Scene>

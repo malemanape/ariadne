@@ -4,6 +4,7 @@ import httpx
 
 from app.config import settings
 from app.retry import send_with_retry
+from app.visitor import gemini_key
 
 # Locked: baked into nodes.embedding vector(768). Changing it needs a migration.
 # Gemini is asked for 768 dims; Ollama's nomic-embed-text is natively 768.
@@ -32,11 +33,11 @@ def _post(url: str, **kwargs) -> httpx.Response:
 def _embed_batch(texts: list[str]) -> list[list[float]]:
     model = settings.embedding_model
     if settings.embedding_provider == "gemini":
-        if not settings.gemini_api_key:
+        if not (key := gemini_key()):
             raise RuntimeError("EMBEDDING_PROVIDER=gemini needs GEMINI_API_KEY in .env")
         r = _post(
             f"{GEMINI_URL}/{model}:batchEmbedContents",
-            headers={"x-goog-api-key": settings.gemini_api_key},
+            headers={"x-goog-api-key": key},
             json={
                 "requests": [
                     {
