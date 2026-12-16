@@ -2,6 +2,7 @@ import logging
 import posixpath
 from collections import Counter
 from contextvars import Context, copy_context
+from datetime import UTC, datetime, timedelta
 from queue import SimpleQueue
 from threading import Thread
 
@@ -35,7 +36,8 @@ PROGRESS: dict[str, dict] = {}
 # One repo at a time, to keep memory low. shortcut: the queue is in memory, so run one backend worker; what a restart
 # drops is marked failed by recover(), with a retry.
 _jobs: SimpleQueue[tuple[Context, str, str]] = SimpleQueue()
-RESTARTED = "The server restarted while this city was waiting or being built. Try again: it starts from the beginning."
+KEEP_DAYS = 30
+RESTARTED ="The server restarted while this city was waiting or being built. Try again: it starts from the beginning."
 
 
 def enqueue(repo_id: str, url: str) -> None:
@@ -48,12 +50,26 @@ def start_worker() -> None:
 
 def _work(jobs: SimpleQueue) -> None:
     while True:
+        clean_up()  # at startup, which a server that sleeps does often, and after each new repo: no scheduler needed
         context, repo_id, url = jobs.get()
         try:
             context.run(index_repo, repo_id, url)
         except Exception:  # only when the DB is down while saving "failed"; the next job still gets its turn
             log.exception("Couldn't save the result of indexing %s", repo_id)
         del context  # don't hold the key while waiting for the next job
+
+
+def clean_up() -> None:
+    """On the public site, stay inside the database's free storage: delete repos nobody opened in KEEP_DAYS."""
+    if not settings.public_site:
+        return
+    now = datetime.now(UTC)
+    try:
+        if count := db.delete_unopened(now - timedelta(days=KEEP_DAYS)):
+            log.info("Deleted %d repos not opened in %d days", count, KEEP_DAYS)
+        db.delete_usage(now - timedelta(days=1))
+    except httpx.HTTPError as e:  # next time
+        log.warning("Clean-up failed (run migrations/009_ship.sql?): %s", e)
 
 
 def recover() -> None:

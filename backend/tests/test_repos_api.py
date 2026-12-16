@@ -17,6 +17,8 @@ def api(monkeypatch):
     monkeypatch.setattr(main.indexer, "enqueue", lambda rid, url: calls["tasks"].append((rid, url)))
     monkeypatch.setattr(main.db, "find_repo", lambda url: state["existing"])
     monkeypatch.setattr(main.db, "delete_repo", lambda rid: calls["deleted"].append(rid))
+    calls["opened"] = []
+    monkeypatch.setattr(main.db, "touch_repo", calls["opened"].append)
 
     def create(url, owner, name):
         calls["created"].append(url)
@@ -55,6 +57,7 @@ def test_existing_repo_is_returned_not_reindexed(api):
     state["existing"] = {"id": "old", "status": "ready"}
     assert client.post("/repos", json={"url": "https://github.com/o/r"}).json()["id"] == "old"
     assert calls["tasks"] == [] and calls["created"] == []
+    assert calls["opened"] == ["old"]  # so the clean-up keeps it
 
 
 def test_failed_repo_is_recreated(api):

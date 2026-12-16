@@ -3,8 +3,12 @@
 -- Live indexing progress, so it outlives the process: {"stage": "embedding", "done": 20, "total": 80, "files": 12}.
 alter table repos add column if not exists progress jsonb;
 
--- The Start screen's example repos: free to ask about without a key.
+-- The Start screen's example repos: free to ask about without a key, never cleaned up.
 alter table repos add column if not exists is_example boolean not null default false;
+-- Other repos not opened in 30 days are deleted. Existing ones count as opened today.
+alter table repos add column if not exists opened_at timestamptz not null default now();
+-- Deleting a repo looks up each node's incoming edges; without this it reads the whole table per node.
+create index if not exists edges_target_id_idx on edges (target_id);
 
 -- Answers, tours and hotspots, so a repeated question costs nothing and survives a restart.
 create table if not exists repo_cache (

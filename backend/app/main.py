@@ -153,6 +153,10 @@ def add_repo(body: RepoIn, request: Request):
         url += PART + part
     existing = db.find_repo(url)
     if existing and existing["status"] != "failed":
+        try:
+            db.touch_repo(existing["id"])
+        except httpx.HTTPError as e:  # opening it matters more
+            log.warning("Couldn't note that %s was opened (run migrations/009_ship.sql?): %s", url, e)
         return existing
     if settings.public_site and not visitor.has_key():
         raise HTTPException(403, NEEDS_KEY_TO_BUILD)
@@ -239,16 +243,9 @@ def repo_tour(repo_id: UUID, request: Request):
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
     if (cached := _cached(repo["id"], "tour")) is not None:
         return cached
-    stops = tour.pick_stops(db.list_nodes(repo["id"], "file"), db.list_edges(repo["id"], "imports"))
-    code = {n["id"]: n for n in db.get_nodes([s["id"] for s in stops])}
-    stops = [s | {"code": code[s["id"]]["code"]} for s in stops if s["id"] in code]
     _allow_ai(request, repo, "extra")
     with _ai_errors("Tour"):
-        text = tour.blurbs(stops)
-    result = {"stops": [
-        {"node_id": s["id"], "file_path": s["path"], "start_line": s["start_line"], "blurb": text.get(s["id"])}
-        for s in stops
-    ]}
+        result = tour.build(repo["id"])
     _remember(repo["id"], "tour", result)
     return result
 

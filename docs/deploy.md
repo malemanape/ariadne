@@ -11,6 +11,17 @@ Frontend on Vercel, backend on Render's free plan (`render.yaml`), database on S
    (`https://ariadne-api….onrender.com`). Vite bakes it in at build time, so redeploy after changing it.
 4. **Render:** set `FRONTEND_ORIGIN` to the Vercel URL, with no slash at the end.
 5. Open `https://<render url>/health`: it should say `{"status": "ok"}`.
+6. **Examples:** once, from your machine, with `.env` pointing at the production Supabase project:
+   `cd backend; uv run python -m scripts.index_examples`. It indexes the three Start screen repos with your key, makes
+   their tours and marks them as examples. Safe to run again.
+
+## Good to know
+
+- On the public site, repos nobody opened in 30 days are deleted at startup and after each new repo. Examples never
+  are. With `PUBLIC_SITE` off, nothing is deleted.
+- A backend that starts marks every unfinished repo as failed, with a retry. So don't start a local backend against the
+  production database while someone is building a city, and keep one worker.
+- Supabase may pause a free project after a quiet stretch: check the project's settings.
 
 ## Backend variables (Render, or `.env` at the repo root for local runs)
 

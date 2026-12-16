@@ -1,4 +1,5 @@
 from dataclasses import asdict
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
@@ -54,6 +55,32 @@ def fail_unfinished(error: str) -> None:
 def delete_repo(repo_id: str) -> None:
     """Nodes and edges go with it (on delete cascade)."""
     _client.delete("/repos", params={"id": f"eq.{repo_id}"}).raise_for_status()
+
+
+def mark_example(repo_id: str) -> None:
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"is_example": True}).raise_for_status()
+
+
+def touch_repo(repo_id: str) -> None:
+    """Opened just now, so the clean-up keeps it."""
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"opened_at": _iso(datetime.now(UTC))}).raise_for_status()
+
+
+def delete_unopened(before: datetime) -> int:
+    """Delete repos last opened before then, except the examples. Returns how many."""
+    stale = {"is_example": "is.false", "opened_at": f"lt.{_iso(before)}"}
+    repos = _send("GET", "/repos", params=stale | {"select": "id"})
+    for repo in repos:  # one at a time, each a short statement; the filters again, in case it was opened meanwhile
+        _client.delete("/repos", params=stale | {"id": f"eq.{repo['id']}"}).raise_for_status()
+    return len(repos)
+
+
+def delete_usage(before: datetime) -> None:
+    _client.delete("/daily_usage", params={"day": f"lt.{before.date()}"}).raise_for_status()
+
+
+def _iso(t: datetime) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def get_cached(repo_id: str, key: str) -> dict | None:
