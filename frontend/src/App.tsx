@@ -472,6 +472,7 @@ export default function App() {
                       id="q"
                       className="field min-h-11 min-w-0 flex-1 text-base"
                       placeholder="How does … work?"
+                      maxLength={500}
                       value={question}
                       onChange={(e) => setQuestion(e.target.value)}
                     />

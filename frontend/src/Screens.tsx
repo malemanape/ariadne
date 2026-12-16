@@ -73,7 +73,7 @@ export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: strin
       <p className="text-soft">Paste a public repo on GitHub: code, docs or skills. Ariadne builds it into a city you can explore, then answers questions by lighting up the thread through the code.</p>
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="url" className="sr-only">GitHub repo link</label>
-        <input id="url" className="field min-h-11 flex-1" placeholder="https://github.com/owner/repo" value={url} onChange={(e) => onUrl(e.target.value)} required />
+        <input id="url" className="field min-h-11 flex-1" placeholder="https://github.com/owner/repo" maxLength={300} value={url} onChange={(e) => onUrl(e.target.value)} required />
         <button className="btn-primary min-h-11" disabled={server !== 'up'}>Build the city</button>
       </form>
       <Examples disabled={server !== 'up'} onPick={(r) => onBuild(`https://github.com/${r}`)} />

@@ -56,6 +56,22 @@ def delete_repo(repo_id: str) -> None:
     _client.delete("/repos", params={"id": f"eq.{repo_id}"}).raise_for_status()
 
 
+def get_cached(repo_id: str, key: str) -> dict | None:
+    rows = _send("GET", "/repo_cache", params={"repo_id": f"eq.{repo_id}", "key": f"eq.{key}", "select": "value"})
+    return rows[0]["value"] if rows else None
+
+
+def set_cached(repo_id: str, key: str, value: dict) -> None:
+    _client.post(
+        "/repo_cache", json={"repo_id": repo_id, "key": key, "value": value}, headers={"Prefer": "resolution=merge-duplicates"},
+    ).raise_for_status()
+
+
+def take_quota(bucket: str, visitor: str, limit: int) -> bool:
+    """Take one from today's allowance (UTC); False when it's used up."""
+    return _send("POST", "/rpc/take_quota", json={"p_bucket": bucket, "p_visitor": visitor, "p_limit": limit})
+
+
 def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]]) -> list[str]:
     """Bulk insert; returns the new node ids in input order."""
     if len(nodes) != len(embeddings):

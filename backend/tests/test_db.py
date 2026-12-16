@@ -59,6 +59,17 @@ def test_fail_unfinished_leaves_ready_repos_alone(monkeypatch):
     assert json.loads(seen[0].content) == {"status": "failed", "error": "restarted"}
 
 
+def test_cache_and_quota_requests(monkeypatch):
+    seen = mock(monkeypatch, [{"value": {"answer": "A"}}])
+    assert db.get_cached("r1", "ask:abc") == {"answer": "A"}
+    db.set_cached("r1", "ask:abc", {"answer": "B"})
+    assert seen[0].url.params["key"] == "eq.ask:abc" and seen[0].url.params["repo_id"] == "eq.r1"
+    assert seen[1].headers["prefer"] == "resolution=merge-duplicates"  # two visitors may answer the same question at once
+    seen = mock(monkeypatch, False)
+    assert db.take_quota("site questions", "", 3) is False
+    assert json.loads(seen[0].content) == {"p_bucket": "site questions", "p_visitor": "", "p_limit": 3}
+
+
 def test_node_links_joins_both_ends(monkeypatch):
     seen = mock(monkeypatch, [])
     db.node_links("n7")

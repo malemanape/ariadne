@@ -1,5 +1,5 @@
 import json
-from collections import OrderedDict, defaultdict, deque
+from collections import defaultdict, deque
 
 import httpx
 import pytest
@@ -23,11 +23,11 @@ def api(monkeypatch):
         return {"id": ID, "url": url, "owner": owner, "name": name, "status": "pending"}
 
     monkeypatch.setattr(main.db, "create_repo", create)
-    # Fresh limiter and answer cache per test.
+    # Fresh limiter and cache per test.
     monkeypatch.setattr(main.ratelimit, "_hits", defaultdict(deque))
-    monkeypatch.setattr(main, "ANSWERS", OrderedDict())
-    monkeypatch.setattr(main, "TOURS", {})
-    monkeypatch.setattr(main, "HOTSPOTS", {})
+    cache = calls["cache"] = {}
+    monkeypatch.setattr(main.db, "get_cached", lambda rid, key: cache.get((rid, key)))
+    monkeypatch.setattr(main.db, "set_cached", lambda rid, key, value: cache.update({(rid, key): value}))
     return TestClient(main.app), calls, state
 
 
@@ -295,7 +295,8 @@ def test_tour_is_built_once_and_cached(api, monkeypatch):
 
 
 def test_tour_provider_failure_is_503_and_not_cached(api, monkeypatch):
-    client, _, _ = api
+    client, calls, _ = api
+    cached = calls["cache"]
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
     monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: [{"id": "f1", "path": "a.py", "start_line": 1}])
     monkeypatch.setattr(main.db, "list_edges", lambda rid, kind: [])
@@ -306,11 +307,11 @@ def test_tour_provider_failure_is_503_and_not_cached(api, monkeypatch):
 
     monkeypatch.setattr(main.tour, "blurbs", busy)
     assert client.get(f"/repos/{ID}/tour").status_code == 503
-    assert main.TOURS == {}
+    assert cached == {}
 
 
 def test_hotspots_are_cached_and_failures_are_503(api, monkeypatch):
-    client, _, _ = api
+    client, fixture_calls, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "url": "u", "owner": "o", "name": "r", "status": "ready"})
     calls = []
     out = {"commits": 2, "since": "a", "until": "b", "files": {"x.py": 2}}
@@ -322,7 +323,7 @@ def test_hotspots_are_cached_and_failures_are_503(api, monkeypatch):
         req = httpx.Request("GET", "https://api.github.com")
         raise httpx.HTTPStatusError("403", request=req, response=httpx.Response(403, request=req))
 
-    main.HOTSPOTS.clear()
+    fixture_calls["cache"].clear()
     monkeypatch.setattr(main.github, "recent_changes", limited)
     r = client.get(f"/repos/{ID}/hotspots")
     assert r.status_code == 503 and "GitHub" in r.json()["detail"]

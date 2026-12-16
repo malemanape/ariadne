@@ -2,7 +2,7 @@
 
 import json
 import logging
-from collections import OrderedDict, defaultdict, deque
+from collections import defaultdict, deque
 
 import httpx
 import pytest
@@ -25,7 +25,6 @@ def site(monkeypatch):
     monkeypatch.setattr(settings, "llm_max_retries", 0)
     monkeypatch.setattr(settings, "embedding_max_retries", 0)
     monkeypatch.setattr(main.ratelimit, "_hits", defaultdict(deque))
-    monkeypatch.setattr(main, "ANSWERS", OrderedDict())
     seen = {
         "repo": {"id": ID, "url": "https://github.com/o/r", "owner": "o", "name": "r", "status": "ready", "is_example": False},
         "gemini_keys": [], "db": [], "gemini": None,
@@ -42,6 +41,8 @@ def site(monkeypatch):
 
     def supabase(request: httpx.Request):
         seen["db"].append(f"{request.method} {request.url} {dict(request.headers)} {request.content.decode()}")
+        if request.url.path.endswith("/take_quota"):
+            return httpx.Response(200, json=True)
         if request.url.path.endswith("/repos") and request.method == "GET":
             return httpx.Response(200, json=[] if "url" in request.url.params else [seen["repo"]])
         return httpx.Response(200, json=[seen["repo"]] if request.url.path.endswith("/repos") else [])

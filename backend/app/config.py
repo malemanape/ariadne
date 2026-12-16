@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     frontend_origin: str | None = Field(None, pattern=r"^https?://[^/*\s]+$")
     # Open to strangers: indexing and non-example repos need the visitor's own Gemini key. Off locally: your key, no limits.
     public_site: bool = False
+    # What the owner's key pays for on the public site, per day (UTC); questions are on the examples only.
+    free_questions_per_day: int = Field(5, ge=0)  # per visitor without a key
+    daily_question_cap: int = Field(100, ge=0)  # all visitors together
+    daily_extras_cap: int = Field(200, ge=0)  # summaries, tours and blast radius reasons, all visitors together
     # Behind a proxy, the header it puts the visitor's IP in. Only set one the proxy overwrites: visitors can send any header.
     client_ip_header: str | None = None
 

@@ -1,6 +1,8 @@
+import hmac
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
 
@@ -16,6 +18,32 @@ def client_ip(request: Request) -> str:
     if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
         return ip
     return request.client.host if request.client else "unknown"
+
+
+def visitor_id(request: Request) -> str:
+    """Tells visitors apart for a day without storing their IP: a keyed hash that changes every day."""
+    day = datetime.now(UTC).date()
+    return hmac.new(settings.supabase_key.encode(), f"{day} {client_ip(request)}".encode(), "sha256").hexdigest()[:32]
+
+
+class BodyLimit:
+    """ASGI middleware: refuse a request body over `max_bytes`, counted as it arrives."""
+
+    def __init__(self, app, max_bytes: int):
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope, receive, send):
+        seen = 0
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > self.max_bytes:
+                raise HTTPException(413, "That request is too big.")
+            return message
+
+        await self.app(scope, counted if scope["type"] == "http" else receive, send)
 
 
 def check(request: Request, bucket: str, limit: int, window: float) -> None:

@@ -7,7 +7,8 @@ from app.github import TooBig
 from app.visitor import BAD_KEY, has_key
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
-KEY_USED_UP = "Your Gemini key has used up its allowance for now. Free keys refill every day: try again later, or use another Gemini key."
+DATABASE_DOWN = "Ariadne's database isn't answering. Try again in a minute."
+KEY_USED_UP ="Your Gemini key has used up its allowance for now. Free keys refill every day: try again later, or use another Gemini key."
 SHARED_USED_UP = "Ariadne's shared allowance is used up for now. Add your own free Gemini key to keep going, or come back later."
 
 
@@ -24,6 +25,8 @@ def from_gemini(e: Exception) -> bool:
 
 def ai_problem(e: httpx.HTTPError) -> tuple[int, str]:
     """An AI provider's failure -> (status, message) for our own response."""
+    if _host(e) == httpx.URL(settings.supabase_url).host:  # the database, read on the way to the AI
+        return 503, DATABASE_DOWN
     if not isinstance(e, httpx.HTTPStatusError):
         return 503, "Can't reach the AI provider. Try again in a minute."
     status = e.response.status_code

@@ -1,7 +1,7 @@
 import asyncio
+import hashlib
 import json
 import logging
-from collections import OrderedDict
 from contextlib import asynccontextmanager, contextmanager
 from typing import Literal
 from uuid import UUID
@@ -9,8 +9,9 @@ from uuid import UUID
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import (
@@ -27,7 +28,7 @@ from app import (
     visitor,
 )
 from app.config import settings
-from app.errors import ai_problem
+from app.errors import DATABASE_DOWN, SHARED_USED_UP, ai_problem
 from app.github import PART, parse_repo_url, part_of
 from app.lang.base import SECTION_SEP
 
@@ -42,6 +43,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Ariadne", lifespan=lifespan, dependencies=[Depends(visitor.read_key)])
+app.add_middleware(ratelimit.BodyLimit, max_bytes=10_000)  # the largest real request is a 500-character question
 if settings.frontend_origin:
     app.add_middleware(
         CORSMiddleware, allow_origins=[settings.frontend_origin], allow_methods=["GET", "POST"],
@@ -55,21 +57,51 @@ SUMMARY_LIMIT = (30, 60)  # one per file or function opened for the first time
 KEY_CHECK_LIMIT = (10, 60)
 NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
 NEEDS_KEY_TO_ASK = "This city runs on your own free Gemini key. Add one to ask questions, or try an example repo without one."
-# shortcut: answer cache lives in process memory (lost on restart, per worker); a DB table would share it.
-ANSWERS: OrderedDict[tuple[str, str], dict] = OrderedDict()
-MAX_CACHED_ANSWERS = 500
-# shortcut: one tour per repo, kept in process memory like the answer cache.
-TOURS: dict[str, dict] = {}
-# shortcut: hotspots too; they cost ~30 GitHub API calls per repo, so compute once per process.
-HOTSPOTS: dict[str, dict] = {}
+FREE_QUESTIONS_USED = "You've used today's free questions. Add your own free Gemini key to keep asking, or come back tomorrow."
+MAX_QUESTION = 500  # characters
 
 
 class RepoIn(BaseModel):
-    url: str
+    url: str = Field(max_length=300)
 
 
 class AskIn(BaseModel):
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=MAX_QUESTION)
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(_: Request, e: RequestValidationError):
+    """Plain words instead of pydantic's list, which would also repeat what was sent."""
+    fields = {err["loc"][-1] for err in e.errors()}
+    if "question" in fields:
+        message = f"Ask a question of up to {MAX_QUESTION} characters."
+    elif "url" in fields:
+        message = "Paste a GitHub repo link, like https://github.com/owner/repo."
+    else:
+        message = "Ariadne didn't understand that request."
+    return JSONResponse({"detail": message}, 422)
+
+
+@app.exception_handler(httpx.HTTPError)
+def database_down(_: Request, e: httpx.HTTPError):
+    """AI and GitHub failures are handled where they happen, so this is Supabase: paused, down or missing a migration."""
+    log.error("Database call failed: %r", e)
+    return JSONResponse({"detail": DATABASE_DOWN}, 503)
+
+
+def _cached(repo_id: str, key: str) -> dict | None:
+    try:
+        return db.get_cached(repo_id, key)
+    except httpx.HTTPError as e:  # make it again rather than fail
+        log.warning("Cache unavailable (run migrations/009_ship.sql?): %s", e)
+        return None
+
+
+def _remember(repo_id: str, key: str, value: dict) -> None:
+    try:
+        db.set_cached(repo_id, key, value)
+    except httpx.HTTPError as e:  # the visitor still gets what they waited for
+        log.warning("Couldn't cache %s: %s", key, e)
 
 
 @app.get("/health")
@@ -88,11 +120,26 @@ def check_key(request: Request):
     return {"ok": True}
 
 
-def _allow_ai(request: Request, repo: dict, bucket: str = "ask", limit: tuple[int, int] | None = None) -> None:
-    """Before any AI call for a visitor. On the public site the owner's key pays for the example repos only."""
-    if settings.public_site and not visitor.has_key() and not repo.get("is_example"):
+def _allow_ai(request: Request, repo: dict, kind: Literal["question", "summary", "extra"]) -> None:
+    """Before any AI call for a visitor. On the public site the owner's key pays for the example repos only, within a
+    few questions per visitor and a cap for the whole site."""
+    owner_pays = settings.public_site and not visitor.has_key()
+    if owner_pays and not repo.get("is_example"):
         raise HTTPException(403, NEEDS_KEY_TO_ASK)
-    ratelimit.check(request, bucket, *(limit or ASK_LIMIT))
+    if kind == "summary":
+        ratelimit.check(request, "summary", *SUMMARY_LIMIT)
+    else:
+        ratelimit.check(request, "ask", *ASK_LIMIT)
+    if not owner_pays:
+        return
+    if kind == "question":
+        if not db.take_quota("visitor questions", ratelimit.visitor_id(request), settings.free_questions_per_day):
+            raise HTTPException(429, FREE_QUESTIONS_USED)
+        within_cap = db.take_quota("site questions", "", settings.daily_question_cap)
+    else:
+        within_cap = db.take_quota("site extras", "", settings.daily_extras_cap)
+    if not within_cap:
+        raise HTTPException(429, SHARED_USED_UP)
 
 
 @app.post("/repos", status_code=202)
@@ -161,15 +208,13 @@ def ask(repo_id: UUID, body: AskIn, request: Request):
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
     # Same repo + same question (case and spacing ignored) -> the same answer, free and not rate-limited.
-    key = (repo["id"], " ".join(body.question.lower().split()))
-    if (cached := ANSWERS.get(key)) is not None:
+    key = "ask:" + hashlib.sha256(" ".join(body.question.lower().split()).encode()).hexdigest()
+    if (cached := _cached(repo["id"], key)) is not None:
         return cached
-    _allow_ai(request, repo)
+    _allow_ai(request, repo, "question")
     with _ai_errors("Ask"):
         result = retrieval.answer(repo["id"], body.question)
-    ANSWERS[key] = result
-    if len(ANSWERS) > MAX_CACHED_ANSWERS:
-        ANSWERS.popitem(last=False)  # oldest first
+    _remember(repo["id"], key, result)
     return result
 
 
@@ -192,19 +237,19 @@ def repo_tour(repo_id: UUID, request: Request):
     repo = _repo_or_404(repo_id)
     if repo["status"] != "ready":
         raise HTTPException(409, f"Repo is {repo['status']}, not ready")
-    if (cached := TOURS.get(repo["id"])) is not None:
+    if (cached := _cached(repo["id"], "tour")) is not None:
         return cached
     stops = tour.pick_stops(db.list_nodes(repo["id"], "file"), db.list_edges(repo["id"], "imports"))
     code = {n["id"]: n for n in db.get_nodes([s["id"] for s in stops])}
     stops = [s | {"code": code[s["id"]]["code"]} for s in stops if s["id"] in code]
-    _allow_ai(request, repo)
+    _allow_ai(request, repo, "extra")
     with _ai_errors("Tour"):
         text = tour.blurbs(stops)
     result = {"stops": [
         {"node_id": s["id"], "file_path": s["path"], "start_line": s["start_line"], "blurb": text.get(s["id"])}
         for s in stops
     ]}
-    TOURS[repo["id"]] = result
+    _remember(repo["id"], "tour", result)
     return result
 
 
@@ -212,14 +257,14 @@ def repo_tour(repo_id: UUID, request: Request):
 def repo_hotspots(repo_id: UUID):
     """How many of the latest commits touched each file (from the GitHub API). Cached per repo."""
     repo = _repo_or_404(repo_id)
-    if (cached := HOTSPOTS.get(repo["id"])) is not None:
+    if (cached := _cached(repo["id"], "hotspots")) is not None:
         return cached
     try:
         result = github.recent_changes(repo["owner"], repo["name"])
     except (httpx.HTTPError, ValueError) as e:
         log.warning("Hotspots for %s failed: %s", repo["url"], e)
         raise HTTPException(503, "Couldn't read commit history from GitHub; it may be rate-limiting. Try again later.") from None
-    HOTSPOTS[repo["id"]] = result
+    _remember(repo["id"], "hotspots", result)
     return result
 
 
@@ -272,7 +317,7 @@ def node_summary(repo_id: UUID, node_id: UUID, request: Request):
     """LLM summary of one node: made the first time it's asked for, then served from the DB."""
     node = _node_or_404(repo_id, node_id)
     with _ai_errors("Summary"):
-        return {"summary": summaries.summarize(node, lambda: _allow_ai(request, _repo_or_404(repo_id), "summary", SUMMARY_LIMIT))}
+        return {"summary": summaries.summarize(node, lambda: _allow_ai(request, _repo_or_404(repo_id), "summary"))}
 
 
 @app.get("/repos/{repo_id}/nodes/{node_id}/impact")
@@ -287,7 +332,7 @@ def node_impact(
     node = _node_or_404(repo_id, node_id)
     result = impact.for_node(node["repo_id"], node["id"], hops)
     if explain and result["affected"]:
-        _allow_ai(request, _repo_or_404(repo_id))
+        _allow_ai(request, _repo_or_404(repo_id), "extra")
         with _ai_errors("Impact"):
             reasons = impact.explain(node, result["affected"])
         for a in result["affected"]:

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import App from './App'
 import type { Mode } from './Graph'
@@ -47,6 +47,7 @@ it('presents with P: only the view stays, until P or the exit button', async () 
   fireEvent.keyDown(window, { key: 'p' })  // nothing to present yet
   fireEvent.click(screen.getByText('pallets/itsdangerous'))
   const asking = await screen.findByLabelText('Question')
+  await act(async () => {})  // the panel is in the page just before the key listener is
   fireEvent.keyDown(asking, { key: 'p' })  // typing
   expect(screen.queryByRole('button', { name: /Exit presenter mode/ })).toBeNull()
   fireEvent.keyDown(window, { key: 'p' })
