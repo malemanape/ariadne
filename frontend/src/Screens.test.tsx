@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Indexing, PickPart, Problem, Start } from './Screens'
 
@@ -9,6 +9,37 @@ describe('Start', () => {
     fireEvent.click(screen.getByText('Build the city'))
     fireEvent.click(screen.getByText('pallets/itsdangerous'))
     expect(onBuild.mock.calls).toEqual([['https://github.com/o/r'], ['https://github.com/pallets/itsdangerous']])
+  })
+
+  it('says the server is waking up when it is slow, keeps trying, and opens by itself', async () => {
+    vi.useFakeTimers()
+    const answers = [
+      () => new Promise(() => {}),  // asleep: no answer yet
+      async () => ({ ok: true, json: async () => ({ status: 'ok' }) }),
+    ]
+    const fetched = vi.fn((_url: string, { signal }: { signal: AbortSignal }) => Promise.race([
+      answers[Math.min(fetched.mock.calls.length, answers.length) - 1](),
+      new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('timeout')))),
+    ]))
+    const timedOut = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timedOut.signal)
+    vi.stubGlobal('fetch', fetched)
+    try {
+      render(<Start url="" onUrl={() => {}} onBuild={() => {}} />)
+      expect(screen.queryByRole('list', { name: 'Waking the server' })).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect(screen.getByText('Waking up the server, about a minute')).toBeTruthy()
+      expect(screen.getByText('pallets/itsdangerous').closest('button')!.disabled).toBe(true)
+      timedOut.abort()
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect(fetched).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('Waking up the server, about a minute')).toBeNull()
+      expect(screen.getByText('pallets/itsdangerous').closest('button')!.disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
   })
 })
 

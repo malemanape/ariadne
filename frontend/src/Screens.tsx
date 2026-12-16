@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { PART, repoOf } from './api'
 import type { Stage, StageKind } from './three/stage'
 import { useReducedMotion } from './useReducedMotion'
+import { useWaking } from './useWaking'
 
 // Small, well-known Python repos: under 100 nodes each, so one embedding batch.
 const EXAMPLES = ['pallets/itsdangerous', 'pallets/markupsafe', 'pallets-eco/blinker']
@@ -46,12 +47,12 @@ function Scene({ image, built = 0, bare = false, children }: { image: StageKind;
   )
 }
 
-function Examples({ onPick }: { onPick: (repo: string) => void }) {
+function Examples({ disabled, onPick }: { disabled: boolean; onPick: (repo: string) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm text-light">
       <span className="label">Try</span>
       {EXAMPLES.map((e) => (
-        <button key={e} type="button" className="min-h-11 border-2 border-stone bg-slate px-2 font-mono text-sm hover:border-ink" onClick={() => onPick(e)}>
+        <button key={e} type="button" disabled={disabled} className="min-h-11 border-2 border-stone bg-slate px-2 font-mono text-sm hover:border-ink disabled:opacity-40" onClick={() => onPick(e)}>
           {e}
         </button>
       ))}
@@ -60,6 +61,7 @@ function Examples({ onPick }: { onPick: (repo: string) => void }) {
 }
 
 export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: string) => void; onBuild: (url: string) => void }) {
+  const server = useWaking()
   function submit(e: FormEvent) {
     e.preventDefault()
     onBuild(url)
@@ -71,9 +73,20 @@ export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: strin
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="url" className="sr-only">GitHub repo link</label>
         <input id="url" className="field min-h-11 flex-1" placeholder="https://github.com/owner/repo" value={url} onChange={(e) => onUrl(e.target.value)} required />
-        <button className="btn-primary min-h-11">Build the city</button>
+        <button className="btn-primary min-h-11" disabled={server !== 'up'}>Build the city</button>
       </form>
-      <Examples onPick={(r) => onBuild(`https://github.com/${r}`)} />
+      <Examples disabled={server !== 'up'} onPick={(r) => onBuild(`https://github.com/${r}`)} />
+      <div role="status">
+        {server !== 'up' && (
+          <div className="border-t-2 border-slate pt-4">
+            <Stepper label="Waking the server" current={1} steps={[
+              ['Knock', 'The server naps when nobody is visiting'],
+              ['Wake', server === 'waking' ? 'Waking up the server, about a minute' : 'This is taking longer than usual. Still trying; you can also come back later.'],
+              ['Ready', 'Then pick an example or build your own city'],
+            ]} />
+          </div>
+        )}
+      </div>
     </Scene>
   )
 }
@@ -102,7 +115,29 @@ function builtShare(p: Progress | null) {
   return p?.stage === 'parsing' ? 0.1 : p?.stage === 'linking' || p?.stage === 'ready' ? 1 : 0
 }
 
-// A vertical stepper down the left over a dark gradient, no card: a dot per phase on a line that fills as it goes.
+// A vertical stepper: a dot per [name, text] step on a line that fills as it goes.
+function Stepper({ label, steps, current }: { label: string; steps: [string, string][]; current: number }) {
+  return (
+    <ol aria-label={label}>
+      {steps.map(([name, text], i) => {
+        const state = i < current ? 'Done' : i === current ? 'Now' : 'Waiting'
+        return (
+          <li key={name} aria-current={state === 'Now' ? 'step' : undefined} className="relative flex gap-4 pb-5 last:pb-0">
+            {i < steps.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${i < current ? 'bg-thread' : 'bg-stone'}`} />}
+            <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${state === 'Done' ? 'border-thread bg-thread' : state === 'Now' ? 'knot-pulse border-impact bg-impact' : 'border-stone bg-bg'}`} />
+            <span className={state === 'Waiting' ? 'text-light' : 'text-ink'}>
+              <span className="sr-only">{state}: </span>
+              <strong className="font-display">{name}</strong>
+              <span className="block text-sm text-soft">{text}</span>
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+// Down the left over a dark gradient, no card.
 export function Indexing({ repo, progress }: { repo: string; progress: Progress | null }) {
   const current = STEPS.findIndex(([stage]) => stage === progress?.stage)  // -1 while pending: nothing started yet
   const [tip, setTip] = useState(0)
@@ -116,22 +151,8 @@ export function Indexing({ repo, progress }: { repo: string; progress: Progress 
       <h2 className="text-2xl">Building the city</h2>
       <p className="font-mono text-sm break-all text-soft">{repo}</p>
       {progress?.stage === 'pending' && <p role="status">Waiting for its turn: Ariadne builds one city at a time.</p>}
-      <ol aria-label="Indexing steps">
-        {STEPS.map(([stage, name, waiting, now, done], i) => {
-          const state = i < current ? 'Done' : i === current ? 'Now' : 'Waiting'
-          return (
-            <li key={stage} aria-current={state === 'Now' ? 'step' : undefined} className="relative flex gap-4 pb-5 last:pb-0">
-              {i < STEPS.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${i < current ? 'bg-thread' : 'bg-stone'}`} />}
-              <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${state === 'Done' ? 'border-thread bg-thread' : state === 'Now' ? 'knot-pulse border-impact bg-impact' : 'border-stone bg-bg'}`} />
-              <span className={state === 'Waiting' ? 'text-light' : 'text-ink'}>
-                <span className="sr-only">{state}: </span>
-                <strong className="font-display">{name}</strong>
-                <span className="block text-sm text-soft">{say(state === 'Done' ? done : state === 'Now' ? now : waiting)}</span>
-              </span>
-            </li>
-          )
-        })}
-      </ol>
+      <Stepper label="Indexing steps" current={current}
+        steps={STEPS.map(([, name, waiting, now, done], i) => [name, say(i < current ? done : i === current ? now : waiting)])} />
       <p className="border-t-2 border-slate pt-3 text-sm text-soft" aria-live="polite"><span className="label mr-2 text-impact">Tip</span>{TIPS[tip]}</p>
     </Scene>
   )

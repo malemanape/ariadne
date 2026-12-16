@@ -13,6 +13,7 @@ vi.mock('./three/stage', () => ({ createStage: () => ({ setBuilt: () => {}, disp
 vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
   ok: true,
   json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null }
+    : url.endsWith('/health') ? { status: 'ok' }
     : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } }
     : url.endsWith('/impact') ? { affected: [] }
     : url.endsWith('/nodes/a') ? { id: 'a', kind: 'file', name: 'pkg/a.py', path: 'pkg/a.py' }
