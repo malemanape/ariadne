@@ -58,6 +58,7 @@ KEY_CHECK_LIMIT = (10, 60)
 NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
 NEEDS_KEY_TO_ASK = "This city runs on your own free Gemini key. Add one to ask questions, or try an example repo without one."
 FREE_QUESTIONS_USED = "You've used today's free questions. Add your own free Gemini key to keep asking, or come back tomorrow."
+GONE = "This city isn't here any more. Try again from the start screen to rebuild it."
 MAX_QUESTION = 500  # characters
 
 
@@ -171,7 +172,14 @@ def add_repo(body: RepoIn, request: Request):
 def _repo_or_404(repo_id: UUID) -> dict:
     repo = db.get_repo(str(repo_id))
     if not repo:
-        raise HTTPException(404, "Repo not found")
+        raise HTTPException(404, GONE)
+    return repo
+
+
+def _ready_repo(repo_id: UUID) -> dict:
+    repo = _repo_or_404(repo_id)
+    if repo["status"] != "ready":
+        raise HTTPException(409, "This city isn't built yet. Try again when it's ready.")
     return repo
 
 
@@ -189,7 +197,7 @@ async def repo_events(repo_id: UUID):
         last = None
         while True:
             if (p := indexer.PROGRESS.get(repo["id"])) is None:  # not indexed by this process: use what the DB has
-                r = await run_in_threadpool(db.get_repo, repo["id"]) or {"status": "failed", "error": "Repo was deleted"}
+                r = await run_in_threadpool(db.get_repo, repo["id"]) or {"status": "failed", "error": GONE}
                 saved = r.get("progress") or {}
                 p = {"stage": r["status"]} | ({"error": r["error"]} if r.get("error") else {})
                 if r["status"] == "indexing":
@@ -208,9 +216,7 @@ async def repo_events(repo_id: UUID):
 
 @app.post("/repos/{repo_id}/ask")
 def ask(repo_id: UUID, body: AskIn, request: Request):
-    repo = _repo_or_404(repo_id)
-    if repo["status"] != "ready":
-        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    repo = _ready_repo(repo_id)
     # Same repo + same question (case and spacing ignored) -> the same answer, free and not rate-limited.
     key = "ask:" + hashlib.sha256(" ".join(body.question.lower().split()).encode()).hexdigest()
     if (cached := _cached(repo["id"], key)) is not None:
@@ -238,9 +244,7 @@ def _ai_errors(what: str):
 @app.get("/repos/{repo_id}/tour")
 def repo_tour(repo_id: UUID, request: Request):
     """A guided tour: key files in reading order (from the import graph), each with an LLM blurb. Cached per repo."""
-    repo = _repo_or_404(repo_id)
-    if repo["status"] != "ready":
-        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    repo = _ready_repo(repo_id)
     if (cached := _cached(repo["id"], "tour")) is not None:
         return cached
     _allow_ai(request, repo, "extra")
@@ -260,7 +264,7 @@ def repo_hotspots(repo_id: UUID):
         result = github.recent_changes(repo["owner"], repo["name"])
     except (httpx.HTTPError, ValueError) as e:
         log.warning("Hotspots for %s failed: %s", repo["url"], e)
-        raise HTTPException(503, "Couldn't read commit history from GitHub; it may be rate-limiting. Try again later.") from None
+        raise HTTPException(503, "Couldn't read the commit history from GitHub; it may be busy. Try again later.") from None
     _remember(repo["id"], "hotspots", result)
     return result
 
@@ -268,10 +272,7 @@ def repo_hotspots(repo_id: UUID):
 @app.get("/repos/{repo_id}/map")
 def repo_map_view(repo_id: UUID):
     """Files with their classes and functions, and the edges between them: what the 3D view builds its city and rooms from."""
-    repo = _repo_or_404(repo_id)
-    if repo["status"] != "ready":
-        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
-    rid = repo["id"]
+    rid = _ready_repo(repo_id)["id"]
     # Docs build like code: top headings are floors (as classes are), the sections under them rooms (as functions).
     sections = db.list_nodes(rid, "section")
     top = [s for s in sections if SECTION_SEP not in s["name"]]
@@ -288,9 +289,7 @@ def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
     """Files and the imports (code) or links (docs) between them, or functions (plus the web routes they serve)
     and the calls between them.
     Plain JSON for React Flow."""
-    repo = _repo_or_404(repo_id)
-    if repo["status"] != "ready":
-        raise HTTPException(409, f"Repo is {repo['status']}, not ready")
+    repo = _ready_repo(repo_id)
     if level == "file":
         rid = repo["id"]
         # Code imports, doc links, and each skill with the files it uses (skills first, so they lead their cluster).
@@ -305,7 +304,7 @@ def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
 def _node_or_404(repo_id: UUID, node_id: UUID) -> dict:
     node = db.get_node(str(node_id))
     if not node or node["repo_id"] != str(repo_id):
-        raise HTTPException(404, "Node not found")
+        raise HTTPException(404, "This file or function isn't in the city any more. Open the repo again to refresh it.")
     return node
 
 

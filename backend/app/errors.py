@@ -28,7 +28,7 @@ def ai_problem(e: httpx.HTTPError) -> tuple[int, str]:
     if _host(e) == httpx.URL(settings.supabase_url).host:  # the database, read on the way to the AI
         return 503, DATABASE_DOWN
     if not isinstance(e, httpx.HTTPStatusError):
-        return 503, "Can't reach the AI provider. Try again in a minute."
+        return 503, "Can't reach the AI right now. Try again in a minute."
     status = e.response.status_code
     theirs = has_key() and from_gemini(e)  # the visitor's key was the one refused
     if theirs and (status in (401, 403) or (status == 400 and "API_KEY" in e.response.text)):
@@ -37,7 +37,7 @@ def ai_problem(e: httpx.HTTPError) -> tuple[int, str]:
         return 429, KEY_USED_UP
     if status == 429 and settings.public_site:
         return 429, SHARED_USED_UP
-    return 503, f"AI provider returned {status}; it may be busy or rate-limited. Try again in a minute."
+    return 503, "The AI is busy right now. Try again in a minute."
 
 
 def indexing_problem(e: Exception) -> str:

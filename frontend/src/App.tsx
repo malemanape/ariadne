@@ -251,10 +251,14 @@ export default function App() {
 
   async function openFile(path: string) {
     if (!repo) return
-    const { nodes } = await api<{ nodes: { id: string; kind: string; path: string }[] }>(`/repos/${repo.id}/graph?level=file`)
-    const file = nodes.find((n) => n.kind === 'file' && n.path === path)
-    if (file) setSelected(file.id)
-    else setHeatError(`${path} isn't in the index (deleted since, or a file Ariadne skips).`)
+    try {
+      const { nodes } = await api<{ nodes: { id: string; kind: string; path: string }[] }>(`/repos/${repo.id}/graph?level=file`)
+      const file = nodes.find((n) => n.kind === 'file' && n.path === path)
+      if (file) setSelected(file.id)
+      else setHeatError(`${path} isn't in this city: it was deleted since, or it's a file Ariadne skips.`)
+    } catch (err) {
+      setHeatError((err as Error).message)
+    }
   }
 
   const goTo = (turn: number, s: number) => {

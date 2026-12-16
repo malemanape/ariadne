@@ -22,7 +22,7 @@ it('a build that needs a key offers the dialog, checks the key once, saves it he
   fetched.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/health')) return reply(200, { status: 'ok' })
     if (url.endsWith('/key/check')) return keyWorks ? reply(200, { ok: true }) : reply(400, { detail: "That Gemini key doesn't work." })
-    return new Headers(init?.headers).has('X-Gemini-Key') ? reply(400, { detail: 'built with the key' }) : reply(403, { detail: NEEDS })
+    return new Headers(init?.headers).has('X-Gemini-Key') ? reply(400, { detail: 'Not found on GitHub' }) : reply(403, { detail: NEEDS })
   })
   render(<App />)
   fireEvent.change(screen.getByLabelText('GitHub repo link'), { target: { value: 'https://github.com/o/r' } })
@@ -37,7 +37,7 @@ it('a build that needs a key offers the dialog, checks the key once, saves it he
 
   keyWorks = true
   fireEvent.click(screen.getByText('Check and save'))
-  await screen.findByText(/built with the key/)  // the build went on by itself
+  await screen.findByText(/couldn't find that repo/)  // the build went on by itself, past the key
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(Object.values({ ...localStorage })).toEqual([KEY])
   const calls = fetched.mock.calls.filter(([url]) => !url.endsWith('/health'))

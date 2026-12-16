@@ -8,10 +8,10 @@ export async function api<T>(path: string, body?: unknown, key = savedKey()): Pr
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'Content-Type': 'application/json', ...(key && { 'X-Gemini-Key': key }) },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch(() => { throw new Error("Can't reach the server. Check your connection and try again in a minute.") })
+  }).catch(() => { throw new Error("Can't reach the server right now. Check your connection and try again in a minute.") })
   const data = await res.json().catch(() => null)
   const detail = data?.detail
-  if (!res.ok) throw new Error(typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : `${res.status} ${res.statusText}`)
+  if (!res.ok) throw new Error(typeof detail === 'string' ? detail : 'Something went wrong on the server. Try again in a minute.')
   return data as T
 }
 

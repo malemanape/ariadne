@@ -55,5 +55,6 @@ def check(request: Request, bucket: str, limit: int, window: float) -> None:
             hits.popleft()
         if len(hits) >= limit:
             wait = int(hits[0] + window - now) + 1
-            raise HTTPException(429, f"Too many requests; try again in {wait}s.", headers={"Retry-After": str(wait)})
+            when = f"{wait} seconds" if wait < 120 else f"{wait // 60 + 1} minutes"
+            raise HTTPException(429, f"Too many requests. Try again in {when}.", headers={"Retry-After": str(wait)})
         hits.append(now)

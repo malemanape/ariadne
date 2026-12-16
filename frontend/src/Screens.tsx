@@ -182,6 +182,7 @@ export function PickPart({ url, error, parts, onPick, onRetry }: { url: string; 
 
 // One clear sentence per problem the backend reports; anything else falls through with its own message.
 const PROBLEMS: [RegExp, string][] = [
+  [/folder not found/i, "That folder isn't in this repo. It may have moved, or the link may have a typo."],
   [/not found|missing or private/i, "We couldn't find that repo on GitHub. It may be private, or the link may have a typo."],
   [/no readable text files/i, "There's nothing Ariadne can read here: this repo has no code or text files."],
   [/not a github repo url/i, "That doesn't look like a GitHub repo link."],
@@ -204,7 +205,6 @@ export function Problem({ error, onAgain, onRetry, onExample }: { error: string;
             <li>The owner or repo name has a typo</li>
             <li>The repo holds only binaries (images, archives, builds)</li>
           </ul>
-          <p className="mt-2 font-mono break-all">Details: {error}</p>
         </div>
       )}
       <div className="flex flex-wrap gap-2">
