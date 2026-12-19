@@ -41,3 +41,7 @@ class LanguageSpec:
     resolve_import: Callable[[str, str, dict[str, str]], str | None]
     # (callee as written, calling node, {(path, name): function id}, files the caller imports) -> function id, or None
     resolve_call: Callable[[str, Node, dict[tuple[str, str], str], list[str]], str | None]
+
+
+def resolve_nothing(*_) -> None:
+    """A resolver for a language with no imports or calls to resolve."""

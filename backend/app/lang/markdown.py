@@ -7,7 +7,7 @@
 
 import re
 
-from app.lang.base import SECTION_SEP, LanguageSpec, Node
+from app.lang.base import SECTION_SEP, LanguageSpec, Node, resolve_nothing
 
 ATX = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*$")
 SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
@@ -96,9 +96,5 @@ def _refs(lines: list[str]) -> list[tuple[str, str]]:
     return list(dict.fromkeys(out))
 
 
-def _none(*_):
-    return None
-
-
 # Links resolve as paths (indexer), not as imports; markdown has no calls.
-SPEC = LanguageSpec("markdown", parse, lambda path: path, _none, _none)
+SPEC = LanguageSpec("markdown", parse, lambda path: path, resolve_nothing, resolve_nothing)

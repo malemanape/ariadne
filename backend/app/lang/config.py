@@ -6,7 +6,7 @@
 
 import re
 
-from app.lang.base import LanguageSpec, Node
+from app.lang.base import LanguageSpec, Node, resolve_nothing
 
 YAML_KEY = re.compile(r"""^(?!-|#|---|\.\.\.)("[^"]+"|'[^']+'|[^\s:][^:]*?)\s*:(?:\s|$)""")
 TOML_TABLE = re.compile(r"^\s*\[\[?\s*([^\]]+?)\s*\]\]?")
@@ -64,9 +64,5 @@ def _json_keys(source: str, _lines: list[str]) -> list[tuple[int, str]]:
     return out
 
 
-def _none(*_):
-    return None
-
-
 def spec(language: str) -> LanguageSpec:
-    return LanguageSpec(language, lambda path, source: parse(language, path, source), lambda path: path, _none, _none)
+    return LanguageSpec(language, lambda path, source: parse(language, path, source), lambda path: path, resolve_nothing, resolve_nothing)

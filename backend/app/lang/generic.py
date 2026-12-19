@@ -12,7 +12,7 @@ import re
 import tree_sitter_language_pack as pack
 
 from app.lang import imports
-from app.lang.base import LanguageSpec, Node
+from app.lang.base import LanguageSpec, Node, resolve_nothing
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +40,8 @@ GRAMMARS = {
 
 
 def spec(name: str) -> LanguageSpec:
-    extract, module_path, resolve = IMPORTS.get(name, (_no_imports, _module_path, _none))
-    return LanguageSpec(name, lambda path, source: parse(name, path, source, extract), module_path, resolve, _none)
+    extract, module_path, resolve = IMPORTS.get(name, (_no_imports, _module_path, resolve_nothing))
+    return LanguageSpec(name, lambda path, source: parse(name, path, source, extract), module_path, resolve, resolve_nothing)
 
 
 def _grammar(language: str, path: str) -> str:
@@ -92,10 +92,6 @@ def _node(kind: str, name: str, span, lines: list[str], path: str) -> Node:
 
 def _module_path(path: str) -> str:
     return posixpath.splitext(path)[0]
-
-
-def _none(*_):
-    return None
 
 
 def _no_imports(_source: str) -> list[str]:
