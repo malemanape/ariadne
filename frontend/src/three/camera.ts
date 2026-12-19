@@ -89,4 +89,3 @@ export function createEye(camera: THREE.OrthographicCamera, el: HTMLElement, red
   }
   return { controls, aim, nudge, stop, tick, angle, setReach(r: number) { reach = r }, get moving() { return glide !== null } }
 }
-export type Eye = ReturnType<typeof createEye>

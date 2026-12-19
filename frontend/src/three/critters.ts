@@ -23,7 +23,7 @@ export function skyBird(s: number) {
   return b
 }
 
-export function butterfly(color: string) {
+function butterfly(color: string) {
   const g = new THREE.Group(), m = light(color)
   const wings = [-1, 1].map((s) => {
     const shape = new THREE.Shape()
@@ -41,7 +41,7 @@ export function butterfly(color: string) {
 }
 
 // A big gentle whale, its back dotted with glowing spots.
-export function skyWhale() {
+function skyWhale() {
   const g = new THREE.Group(), body = new THREE.Group(), skin = mat(C.dusk, C.plum)
   const blob = (r: number, m: THREE.Material, x: number, y: number, z: number, [sx, sy, sz]: number[]) => {
     const b = mesh(new THREE.SphereGeometry(r, 20, 14), m, x, y, z)
@@ -168,7 +168,7 @@ export function pass(t: number, { first, every, takes }: { first: number; every:
   return since < 0 || since % every > takes ? null : (since % every) / takes
 }
 
-export type Perch = { x: number; z: number; r: number; trees: [number, number][] }  // ground to live on; trees relative to it
+type Perch = { x: number; z: number; r: number; trees: [number, number][] }  // ground to live on; trees relative to it
 const COLORS = [C.impact, C.sky, C.wine, C.cream, C.lime, C.thread], BUTTERFLIES = 14, FIREFLIES = 60
 
 // near: what lives among the islands, in their space; far: what crosses the sky, behind everything.

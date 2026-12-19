@@ -152,4 +152,3 @@ export function createSky(scene: THREE.Scene, islands: Circle[], span: number) {
     thin(on: boolean) { sea.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.count = on ? Math.ceil(o.instanceMatrix.count / 2) : o.instanceMatrix.count }) },
   }
 }
-export type Sky = ReturnType<typeof createSky>

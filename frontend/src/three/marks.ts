@@ -8,7 +8,7 @@ import { MAX_FLOORS } from './room'
 import type { RepoMap } from './scene'
 
 
-export type Marks = {
+type Marks = {
   mood: Mood
   floors: Map<string, number[]>  // file id -> lit floor indexes
   rings: Map<string, string>  // file id -> ring colour
