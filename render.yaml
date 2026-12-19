@@ -10,6 +10,8 @@ services:
     startCommand: uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
     envVars:
+      - key: PYTHON_VERSION # Render reads .python-version only at the repo root; without this it picks its newest Python
+        value: "3.12.16"
       - key: LLM_PROVIDER
         value: gemini
       - key: LLM_MODEL
