@@ -37,7 +37,7 @@ PROGRESS: dict[str, dict] = {}
 # drops is marked failed by recover(), with a retry.
 _jobs: SimpleQueue[tuple[Context, str, str]] = SimpleQueue()
 KEEP_DAYS = 30
-RESTARTED ="The server restarted while this city was waiting or being built. Try again: it starts from the beginning."
+RESTARTED = "The server restarted while this city was waiting or being built. Try again: it starts from the beginning."
 
 
 def enqueue(repo_id: str, url: str) -> None:
@@ -124,14 +124,7 @@ def index_repo(repo_id: str, url: str) -> None:
                     raise
                 log.warning("Skipped routes (run migrations/004_routes.sql?): %s", e)
                 routes = []
-        edges = build_edges(nodes + routes, ids + route_ids)
-        db.insert_edges(repo_id, [e for e in edges if e[2] not in OPTIONAL_EDGES])
-        for kind, migration in OPTIONAL_EDGES.items():  # one kind at a time, so a missing one costs only itself
-            if batch := [e for e in edges if e[2] == kind]:
-                try:
-                    db.insert_edges(repo_id, batch)
-                except httpx.HTTPStatusError as e:
-                    log.warning("Skipped %s edges (run migrations/%s.sql?): %s", kind, migration, e)
+        _insert_edges(repo_id, build_edges(nodes + routes, ids + route_ids))
         db.set_status(repo_id, "ready")
         PROGRESS[repo_id] = {"stage": "ready"}
     except Exception as e:
@@ -151,6 +144,16 @@ def _store(repo_id: str, nodes: list[Node], done: int, total: int, files: int) -
         batch = nodes[i : i + size]
         ids += db.insert_nodes(repo_id, batch, embed(_texts(batch)))
     return ids
+
+
+def _insert_edges(repo_id: str, edges: list[tuple[str, str, str]]) -> None:
+    db.insert_edges(repo_id, [e for e in edges if e[2] not in OPTIONAL_EDGES])
+    for kind, migration in OPTIONAL_EDGES.items():  # one kind at a time, so a missing one costs only itself
+        if batch := [e for e in edges if e[2] == kind]:
+            try:
+                db.insert_edges(repo_id, batch)
+            except httpx.HTTPStatusError as e:
+                log.warning("Skipped %s edges (run migrations/%s.sql?): %s", kind, migration, e)
 
 
 def _texts(nodes: list[Node]) -> list[str]:

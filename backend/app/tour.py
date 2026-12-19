@@ -5,12 +5,11 @@ order you'd reach them following imports). The LLM only writes the blurbs, in on
 """
 
 import posixpath
-import re
 from collections import Counter, deque
 
 from app import db
 from app.languages import language_of
-from app.llm import ask_llm
+from app.llm import ask_llm, numbered_lines
 
 MAX_STOPS = 6
 ENTRY_NAMES = {"__main__.py", "main.py", "app.py", "cli.py", "manage.py", "server.py", "wsgi.py", "asgi.py"}
@@ -22,7 +21,6 @@ BLURB_SYSTEM = (
     "For each numbered stop, write 1-2 plain sentences: what the file is for, and how it connects to the "
     "stops before it when it does. Reply only with lines like `2: text`."
 )
-BLURB_LINE = re.compile(r"^\s*\[?(\d+)\]?\s*[:.)-]\s*(.+?)\s*$", re.MULTILINE)
 
 
 def _skipped(path: str) -> bool:
@@ -85,9 +83,4 @@ def blurbs(stops: list[dict]) -> dict[str, str]:
     listing = "\n\n".join(
         f"{i}. {s['path']}\n```{language_of(s['path']) or ''}\n{s['code'][:BLURB_CODE_CHARS]}\n```" for i, s in enumerate(stops, 1)
     )
-    out = {}
-    for m in BLURB_LINE.finditer(ask_llm(f"Tour stops:\n\n{listing}", BLURB_SYSTEM)):
-        n = int(m.group(1))
-        if 1 <= n <= len(stops):
-            out.setdefault(stops[n - 1]["id"], m.group(2))
-    return out
+    return numbered_lines(ask_llm(f"Tour stops:\n\n{listing}", BLURB_SYSTEM), [s["id"] for s in stops])

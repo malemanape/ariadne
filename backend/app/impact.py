@@ -6,12 +6,11 @@ the container is reached too, so on the next hop so are the files that import it
 Static analysis misses dynamic calls, so this is "may be affected", not "will break".
 """
 
-import re
 from collections import deque
 
 from app import db
 from app.languages import language_of
-from app.llm import ask_llm
+from app.llm import ask_llm, numbered_lines
 
 MAX_HOPS = 3
 MAX_AFFECTED = 50  # keeps the graph highlight and any LLM prompt small
@@ -23,7 +22,6 @@ EXPLAIN_SYSTEM = (
     "depend on it. For each number, write one short line on why that place may be affected if the target "
     "changes or breaks. Hedge: it *may* be affected. Reply only with lines like `3: reason`."
 )
-REASON_LINE = re.compile(r"^\s*\[?(\d+)\]?\s*[:.)-]\s*(.+?)\s*$", re.MULTILINE)
 
 
 def blast_radius(start: str, edges: list[dict], max_hops: int = MAX_HOPS, limit: int = MAX_AFFECTED) -> list[dict]:
@@ -74,9 +72,4 @@ def explain(target: dict, affected: list[dict]) -> dict[str, str]:
         f"```{language_of(target['path']) or ''}\n{target['code'][:EXPLAIN_CODE_CHARS]}\n```\n\n"
         f"Places that depend on it (how they are linked):\n{listing}"
     )
-    reasons = {}
-    for m in REASON_LINE.finditer(ask_llm(prompt, EXPLAIN_SYSTEM)):
-        n = int(m.group(1))
-        if 1 <= n <= len(items):
-            reasons.setdefault(items[n - 1]["id"], m.group(2))
-    return reasons
+    return numbered_lines(ask_llm(prompt, EXPLAIN_SYSTEM), [a["id"] for a in items])

@@ -23,26 +23,33 @@ def _send(method: str, path: str, **kwargs):
     return r.json()
 
 
+def _first(path: str, params: dict) -> dict | None:
+    rows = _send("GET", path, params=params)
+    return rows[0] if rows else None
+
+
+def _update_repo(repo_id: str, fields: dict) -> None:
+    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json=fields).raise_for_status()
+
+
 def create_repo(url: str, owner: str, name: str) -> dict:
     return _send("POST", "/repos", json={"url": url, "owner": owner, "name": name}, headers=_RETURN)[0]
 
 
 def get_repo(repo_id: str) -> dict | None:
-    rows = _send("GET", "/repos", params={"id": f"eq.{repo_id}"})
-    return rows[0] if rows else None
+    return _first("/repos", {"id": f"eq.{repo_id}"})
 
 
 def find_repo(url: str) -> dict | None:
-    rows = _send("GET", "/repos", params={"url": f"eq.{url}"})
-    return rows[0] if rows else None
+    return _first("/repos", {"url": f"eq.{url}"})
 
 
 def set_status(repo_id: str, status: str, error: str | None = None) -> None:
-    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"status": status, "error": error}).raise_for_status()
+    _update_repo(repo_id, {"status": status, "error": error})
 
 
 def set_progress(repo_id: str, progress: dict) -> None:
-    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"progress": progress}).raise_for_status()
+    _update_repo(repo_id, {"progress": progress})
 
 
 def fail_unfinished(error: str) -> None:
@@ -58,12 +65,12 @@ def delete_repo(repo_id: str) -> None:
 
 
 def mark_example(repo_id: str) -> None:
-    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"is_example": True}).raise_for_status()
+    _update_repo(repo_id, {"is_example": True})
 
 
 def touch_repo(repo_id: str) -> None:
     """Opened just now, so the clean-up keeps it."""
-    _client.patch("/repos", params={"id": f"eq.{repo_id}"}, json={"opened_at": _iso(datetime.now(UTC))}).raise_for_status()
+    _update_repo(repo_id, {"opened_at": _iso(datetime.now(UTC))})
 
 
 def delete_unopened(before: datetime) -> int:
@@ -84,8 +91,8 @@ def _iso(t: datetime) -> str:
 
 
 def get_cached(repo_id: str, key: str) -> dict | None:
-    rows = _send("GET", "/repo_cache", params={"repo_id": f"eq.{repo_id}", "key": f"eq.{key}", "select": "value"})
-    return rows[0]["value"] if rows else None
+    row = _first("/repo_cache", {"repo_id": f"eq.{repo_id}", "key": f"eq.{key}", "select": "value"})
+    return row["value"] if row else None
 
 
 def set_cached(repo_id: str, key: str, value: dict) -> None:
@@ -111,8 +118,7 @@ def insert_nodes(repo_id: str, nodes: list[Node], embeddings: list[list[float]])
         {k: v for k, v in asdict(n).items() if k not in NOT_STORED} | {"id": i, "repo_id": repo_id, "embedding": e}
         for i, n, e in zip(ids, nodes, embeddings)
     ]
-    r = _client.post("/nodes", json=rows)
-    r.raise_for_status()
+    _client.post("/nodes", json=rows).raise_for_status()
     return ids
 
 
@@ -125,13 +131,12 @@ def insert_edges(repo_id: str, edges: list[tuple[str, str, str]]) -> None:
 
 def get_node(node_id: str) -> dict | None:
     """One node with its code, without the embedding."""
-    rows = _send("GET", "/nodes", params={"id": f"eq.{node_id}", "select": "id,repo_id,kind,name,path,start_line,end_line,code"})
-    return rows[0] if rows else None
+    return _first("/nodes", {"id": f"eq.{node_id}", "select": "id,repo_id,kind,name,path,start_line,end_line,code"})
 
 
 def get_summary(node_id: str) -> str | None:
-    rows = _send("GET", "/nodes", params={"id": f"eq.{node_id}", "select": "summary"})
-    return rows[0]["summary"] if rows else None
+    row = _first("/nodes", {"id": f"eq.{node_id}", "select": "summary"})
+    return row["summary"] if row else None
 
 
 def set_summary(node_id: str, summary: str) -> None:
@@ -151,24 +156,20 @@ def node_links(node_id: str) -> list[dict]:
     )
 
 
-def get_nodes(node_ids: list[str]) -> list[dict]:
-    """Several nodes with code (no embedding), in no particular order."""
+def _nodes(node_ids: list[str], select: str) -> list[dict]:
     if not node_ids:
         return []
-    return _send(
-        "GET", "/nodes",
-        params={"id": f"in.({','.join(node_ids)})", "select": "id,kind,name,path,start_line,end_line,code"},
-    )
+    return _send("GET", "/nodes", params={"id": f"in.({','.join(node_ids)})", "select": select})
+
+
+def get_nodes(node_ids: list[str]) -> list[dict]:
+    """Several nodes with code (no embedding), in no particular order."""
+    return _nodes(node_ids, "id,kind,name,path,start_line,end_line,code")
 
 
 def get_nodes_brief(node_ids: list[str]) -> list[dict]:
     """Several nodes without code or embedding, in no particular order."""
-    if not node_ids:
-        return []
-    return _send(
-        "GET", "/nodes",
-        params={"id": f"in.({','.join(node_ids)})", "select": "id,kind,name,path,start_line,end_line"},
-    )
+    return _nodes(node_ids, "id,kind,name,path,start_line,end_line")
 
 
 def edges_touching(node_ids: list[str]) -> list[dict]:

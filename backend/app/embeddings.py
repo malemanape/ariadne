@@ -3,14 +3,13 @@ import time
 import httpx
 
 from app.config import settings
+from app.llm import GEMINI_URL
 from app.retry import send_with_retry
 from app.visitor import gemini_key
 
 # Locked: baked into nodes.embedding vector(768). Changing it needs a migration.
 # Gemini is asked for 768 dims; Ollama's nomic-embed-text is natively 768.
 EMBEDDING_DIM = 768
-
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 _client = httpx.Client(timeout=120)
 _last_request = 0.0  # time.monotonic() of the last embedding request, for EMBEDDING_BATCH_DELAY
