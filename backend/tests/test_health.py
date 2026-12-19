@@ -22,3 +22,10 @@ def test_client_ip_comes_from_the_proxy_header_only_when_configured(monkeypatch)
     assert ratelimit.client_ip(request) == "10.0.0.1"
     monkeypatch.setattr(ratelimit.settings, "client_ip_header", "CF-Connecting-IP")
     assert ratelimit.client_ip(request) == "203.0.113.9"
+
+
+def test_a_forwarded_list_gives_the_entry_our_proxy_added(monkeypatch):
+    header = [(b"x-forwarded-for", b"1.2.3.4, 203.0.113.9")]
+    request = Request({"type": "http", "client": ("10.0.0.1", 1), "headers": header})
+    monkeypatch.setattr(ratelimit.settings, "client_ip_header", "X-Forwarded-For")
+    assert ratelimit.client_ip(request) == "203.0.113.9"

@@ -14,8 +14,13 @@ _lock = threading.Lock()  # sync routes run in a thread pool
 
 
 def client_ip(request: Request) -> str:
-    """The visitor's IP: from CLIENT_IP_HEADER behind a proxy, else the connection's."""
-    if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
+    """The visitor's IP: from CLIENT_IP_HEADER behind a proxy, else the connection's.
+
+    A list such as X-Forwarded-For gives its last entry: the one our proxy added. Entries before it came from the
+    visitor and can be made up.
+    """
+    value = request.headers.get(settings.client_ip_header) if settings.client_ip_header else None
+    if value and (ip := value.split(",")[-1].strip()):
         return ip
     return request.client.host if request.client else "unknown"
 

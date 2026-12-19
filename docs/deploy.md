@@ -11,6 +11,9 @@ Frontend on Vercel, backend on Render's free plan (`render.yaml`), database on S
    (`https://ariadne-api….onrender.com`). Vite bakes it in at build time, so redeploy after changing it.
 4. **Render:** set `FRONTEND_ORIGIN` to the Vercel URL, with no slash at the end.
 5. Open `https://<render url>/health`: it should say `{"status": "ok"}`.
+   Then check the visitor IP header once: `curl -sI https://<render url>/health | grep -i cf-ray`. If there is a
+   `cf-ray` line, Cloudflare is in front and sets `CF-Connecting-IP` itself, so keep it. If not, set
+   `CLIENT_IP_HEADER` to `X-Forwarded-For` in Render.
 6. **Examples:** once, from your machine, with `.env` pointing at the production Supabase project:
    `cd backend; uv run python -m scripts.index_examples`. It indexes the three Start screen repos with your key, makes
    their tours and marks them as examples. Safe to run again.
@@ -21,7 +24,7 @@ Frontend on Vercel, backend on Render's free plan (`render.yaml`), database on S
   are. With `PUBLIC_SITE` off, nothing is deleted.
 - A backend that starts marks every unfinished repo as failed, with a retry. So don't start a local backend against the
   production database while someone is building a city, and keep one worker.
-- Supabase may pause a free project after a quiet stretch: check the project's settings.
+- Supabase pauses a free project after 7 days of low activity, with an email first. Resume it from the dashboard.
 
 ## Backend variables (Render, or `.env` at the repo root for local runs)
 
@@ -40,7 +43,7 @@ Never commit `.env`. An empty value means "use the default".
 | `FREE_QUESTIONS_PER_DAY` | no (5) | Questions a visitor without a key may ask about the examples each day. Days are UTC. |
 | `DAILY_QUESTION_CAP` | no (100) | Questions your key answers each day for all visitors together. Keep it under your Gemini plan's daily limit. |
 | `DAILY_EXTRAS_CAP` | no (200) | The same for summaries, tours and blast radius reasons on the examples. Summaries and tours are saved, so this is mostly a first-week cost. |
-| `CLIENT_IP_HEADER` | behind a proxy | Header holding the visitor's IP, for limits per visitor. `CF-Connecting-IP` on Render. Leave empty locally. |
+| `CLIENT_IP_HEADER` | behind a proxy | Header holding the visitor's IP, for limits per visitor. `CF-Connecting-IP` on Render: check it after the first deploy (below). For a list like `X-Forwarded-For`, the last entry is used. Leave empty locally. |
 | `MALLOC_ARENA_MAX` | no | Read by Linux, not Ariadne: `2` keeps memory low with threads. |
 | `LLM_MAX_RETRIES` | no (3) | Retries when the LLM is busy. |
 | `EMBEDDING_PROVIDER` | no (`gemini`) | `gemini` or `ollama`. |
