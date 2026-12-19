@@ -34,8 +34,8 @@ Decisions:
 - Rate limits per visitor on indexing and asking (the existing ones plus the new ask limit), and site-wide daily caps.
 - Request size limits; questions capped at a sensible length.
 - The three example repos are indexed once by a script and marked as examples, so they're never cleaned up and load
-  instantly. Other repos not opened in 30 days are deleted to stay inside Supabase's free storage. (Supabase may also
-  pause a free project after a stretch with no activity: check the project's settings.)
+  instantly. Other repos not opened in 30 days are deleted to stay inside Supabase's free storage. (Supabase pauses a free
+  project after 7 days of low activity, with an email first.)
 - `/health` stays cheap. Friendly error page and 404.
 
 ## How to deploy (for the owner, after the run)
