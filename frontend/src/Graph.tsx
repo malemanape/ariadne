@@ -35,13 +35,14 @@ function heatColor(count: number | undefined, max: number) {
   return HEAT[Math.min(2, Math.floor((count / max) * 3 - 1e-9))]
 }
 
-// A thread step lands on its own node, or on its file when the graph shows files only.
-const onNode = (s: ThreadStep, n: GraphNode) => s.node_id === n.id || (n.kind === 'file' && s.file_path === n.path)
+// A step or an affected place lands on its own node, or on its file when the graph shows files only.
+const landsOn = (n: GraphNode, id: string, path: string) => id === n.id || (n.kind === 'file' && path === n.path)
+const onNode = (s: ThreadStep, n: GraphNode) => landsOn(n, s.node_id, s.file_path)
 
 export type Level = 'file' | 'function'
 
 // "GET /users" -> a method chip and the path, so routes stand out among functions.
-export function RouteLabel({ name }: { name: string }) {
+function RouteLabel({ name }: { name: string }) {
   const [method, ...path] = name.split(' ')
   return (
     <>
@@ -54,10 +55,9 @@ export function RouteLabel({ name }: { name: string }) {
 type Place = { id: string; path: string }
 export type Impact = { root: Place; affected: (Place & { hops: number })[] }
 
-// Nearest hop per graph node (0 = the changed node). Like the thread, an affected function lands on its file
-// when the graph shows files only.
+// Nearest hop per graph node (0 = the changed node).
 function hopsByNode(nodes: GraphNode[], impact: Impact) {
-  const at = (n: GraphNode, p: Place) => p.id === n.id || (n.kind === 'file' && p.path === n.path)
+  const at = (n: GraphNode, p: Place) => landsOn(n, p.id, p.path)
   const hops = new Map<string, number>()
   for (const n of nodes) {
     const near = at(n, impact.root) ? 0 : Math.min(...impact.affected.filter((a) => at(n, a)).map((a) => a.hops))

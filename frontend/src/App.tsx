@@ -5,7 +5,7 @@ import BlastRadius from './BlastRadius'
 import ErrorNote from './ErrorNote'
 import KeyDialog from './KeyDialog'
 import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
-import Graph, { type Hotspots, type Impact, type Level, type Mode, type ThreadStep, type View } from './Graph'
+import Graph, { type Hotspots, type Impact, type Level, type Mode, type View } from './Graph'
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
 import NextSteps from './NextSteps'
@@ -13,7 +13,7 @@ import Intro from './Intro'
 import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
-import NodePanel from './NodePanel'
+import NodePanel, { type Source } from './NodePanel'
 import StepList from './StepList'
 import { fileName } from './steps'
 import ThreadPlayer from './ThreadPlayer'
@@ -21,7 +21,6 @@ import Tour, { type TourStop } from './Tour'
 import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
-type Source = ThreadStep & { start_line: number; end_line?: number }
 type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; error?: string }
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
@@ -31,6 +30,8 @@ const MODES: [Mode, string, string][] = [
   ['blast', 'Blast radius', 'bg-impact'],
 ]
 const NO_STEPS: Source[] = []
+// An answer's thread: its sources, in the order the answer cites them. None when it cites nothing.
+const stepsOf = (t: Turn | undefined) => (t?.node_ids?.length ? t.sources ?? NO_STEPS : NO_STEPS)
 
 // The 3 files most other files import (from the parsed import edges): a good place to start a blast radius.
 function mostImported(map: RepoMap | null) {
@@ -58,8 +59,7 @@ export default function App() {
   const [shown, setShown] = useState<number | null>(null)  // turn whose thread is on the graph
   const [impact, setImpact] = useState<Impact | null>(null)  // what the blast radius panel found
 
-  const active = shown === null ? undefined : turns[shown]
-  const thread = active?.node_ids?.length ? active.sources ?? NO_STEPS : NO_STEPS
+  const thread = stepsOf(shown === null ? undefined : turns[shown])
   // Player position, tied to the turn it was set for so switching threads starts from "all steps".
   const [play, setPlay] = useState<{ turn: number; step: number | undefined } | null>(null)
   const step = play && play.turn === shown ? play.step : undefined
@@ -94,28 +94,28 @@ export default function App() {
 
   const busy = repo?.status === 'pending' || repo?.status === 'indexing'
   const repoId = repo?.id
-  const isReady = repo?.status === 'ready'
+  const ready = repo?.status === 'ready'
 
   // The repo's files, classes and functions, once per repo: the city, Jump to and the empty states share it.
   const [map, setMap] = useState<{ repo: string; map: RepoMap } | null>(null)
   useEffect(() => {
-    if (!repoId || !isReady) return
+    if (!repoId || !ready) return
     api<RepoMap>(`/repos/${repoId}/map`).then((m) => setMap({ repo: repoId, map: m }), () => {})
-  }, [repoId, isReady])
+  }, [repoId, ready])
   const repoMap = map && map.repo === repoId ? map.map : null
   // Jump to: Ctrl K / Cmd K or the Search button.
   const [jumping, setJumping] = useState(false)
   const [jump, setJump] = useState<{ id: string; n: number } | null>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && isReady) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && ready) {
         e.preventDefault()
         setJumping(true)
       }
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [isReady])
+  }, [ready])
   const goJump = (hit: Pick<Hit, 'id'>) => {
     setJumping(false)
     setSelected(hit.id)
@@ -267,7 +267,6 @@ export default function App() {
     setPlay({ turn, step: s })
     restart(false)
   }
-  const ready = repo?.status === 'ready'
   const playable = mode === 'thread' && !tour && thread.length > 1
 
   // Presenter mode (P): the 3D scene and the yarn ribbon, nothing else. It starts at the first step.
@@ -319,7 +318,7 @@ export default function App() {
         <p className="text-sm text-soft">Ask how something works. The answer lights up the thread: a numbered path through the code.</p>
       )}
       {turns.map((t, i) => {
-        const path = t.node_ids?.length ? t.sources ?? [] : []
+        const path = stepsOf(t)
         return (
           <article key={i} className="space-y-3 border-t-2 border-slate pt-3">
             <div className="flex items-start justify-between gap-2">
