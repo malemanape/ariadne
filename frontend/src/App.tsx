@@ -397,8 +397,15 @@ export default function App() {
           </div>
         )}
         {ready && <button className="btn min-h-11 min-w-11" aria-label="How Ariadne works" title="How Ariadne works" aria-pressed={intro} onClick={() => setIntro(!intro)}>?</button>}
-        <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} onClick={openKeyDialog}>Gemini key</button>
-        {(repo || repoError) && <button className="btn min-h-11" onClick={reset}>New repo</button>}
+        {/* Short labels on phones, so the top bar stays one row. */}
+        <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} aria-label="Gemini key" onClick={openKeyDialog}>
+          <span className="sm:hidden">Key</span><span className="hidden sm:inline">Gemini key</span>
+        </button>
+        {(repo || repoError) && (
+          <button className="btn min-h-11" aria-label="New repo" onClick={reset}>
+            <span className="sm:hidden">New</span><span className="hidden sm:inline">New repo</span>
+          </button>
+        )}
       </header>
 
       {keying && <KeyDialog onSaved={keySaved} onClose={() => setKeying(false)} />}
