@@ -4,6 +4,7 @@ import ErrorNote from './ErrorNote'
 import type { ThreadStep } from './Graph'
 import { fileName } from './steps'
 
+export type Source = ThreadStep & { start_line: number; end_line?: number }  // a step with the lines it cites
 type Link = { id: string; kind: string; name: string; path: string; edge: string }
 type NodeDetail = {
   id: string; kind: string; name: string; path: string
@@ -30,7 +31,7 @@ function Summary({ repoId, nodeId }: { repoId: string; nodeId: string }) {
 
 // Lines the thread cites inside this node: its own steps (all of it), or the steps that fall in this file.
 // A step that is this whole file says nothing about which lines matter, so it lights none.
-function citedLines(node: NodeDetail, thread: (ThreadStep & { start_line: number; end_line?: number })[]) {
+function citedLines(node: NodeDetail, thread: Source[]) {
   const lit = new Set<number>()
   for (const s of thread) {
     const own = s.node_id === node.id
@@ -45,7 +46,7 @@ function citedLines(node: NodeDetail, thread: (ThreadStep & { start_line: number
 export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, onImpact, thread = [], onPlay }: {
   repoId: string; repoUrl: string; nodeId: string; onSelect: (id: string) => void; onClose: () => void
   onImpact: (id: string) => void  // show what may be affected if this changes
-  thread?: (ThreadStep & { start_line: number; end_line?: number })[]  // the answer or tour shown, to highlight cited lines
+  thread?: Source[]  // the answer or tour shown, to highlight cited lines
   onPlay?: () => void  // play the answer's thread from the start
 }) {
   const [node, setNode] = useState<NodeDetail | null>(null)

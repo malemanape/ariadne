@@ -2,7 +2,7 @@
 // A label follows a point in the scene; where two would cover each other, the more important one stays.
 import * as THREE from 'three'
 
-export type LabelKind = 'island' | 'block' | 'district' | 'file' | 'sign' | 'gate' | 'floor' | 'desk' | 'plaque'
+type LabelKind = 'island' | 'block' | 'district' | 'file' | 'sign' | 'gate' | 'floor' | 'desk' | 'plaque'
 export type Label = {
   el: HTMLElement
   at: THREE.Vector3

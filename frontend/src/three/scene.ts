@@ -14,7 +14,7 @@ import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { island as buildIsland } from './island'
 import { createLabels, type Label } from './labels'
-import { buildingFor, buildingOf, BUILDINGS, canEnter, connections, doorRank, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Island, type Spot } from './layout'
+import { basename, buildingFor, buildingOf, BUILDINGS, canEnter, connections, doorRank, ENTRY_NAMES, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Island, type Spot } from './layout'
 import type { Stop } from './marks'
 import { GLOW, LIGHTS, PANE, type Mood } from './mood'
 import { C, methodColor } from './palette'
@@ -29,7 +29,7 @@ import { createTargets } from './targets'
 export type MapFile = { id: string; path: string; lines: number; category?: Category; sections: Section[] }
 type Edge = { source_id: string; target_id: string }
 // Ids: doc sections that hold a `code` block; functions and classes that are `documented` (a docstring), `decorated`, or typing `overloads`.
-export type Route = { id: string; name: string; path: string; handler: string | null }  // name: "GET /items/{id}"
+type Route = { id: string; name: string; path: string; handler: string | null }  // name: "GET /items/{id}"
 export type RepoMap = { files: MapFile[]; routes: Route[]; code: string[]; documented: string[]; decorated: string[]; overloads: string[]; imports: Edge[]; calls: Edge[]; inherits: Edge[]; links: Edge[]; embeds: Edge[] }
 // A file's building where it stands. reach: from its middle to its doorstep; keep: its own model, on a plate (on an
 // island it is one of a batch, lit and stretched through `one`).
@@ -53,9 +53,7 @@ const VARIANTS = 8  // how many different houses and crate stacks there are
 const GUIDE_PX = 76, GUIDE_H = 2.3  // Ariadne is at least this tall on screen, whatever the zoom; her height in units
 const FADE_S = 0.4  // walls, then the camera: never both at once
 const DIM = { above: 0.06, below: 0.12 }  // the other floors, while one is in focus
-const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
 
-const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
 
 function entryIds(files: MapFile[]) {

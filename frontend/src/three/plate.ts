@@ -3,7 +3,7 @@
 // front corner (+x, +z). Positions are deterministic, relative to the plate's centre.
 
 export type PlateFile = { id: string; path: string; r: number; h: number; job?: string }  // r: its footprint with a margin; h: its height; job: what its building is for ("classes")
-export type Lot = { id: string; x: number; z: number; y?: number }
+type Lot = { id: string; x: number; z: number; y?: number }
 export type Rect = { x: number; z: number; w: number; d: number }
 export type District = { name: string; x: number; z: number; w: number; files: number }
 export type Block = District & { ids: string[]; base: string }  // a district too big to show: it opens as a plate of its own. base: the folder its files are in

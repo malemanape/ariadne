@@ -6,7 +6,7 @@ import { box, mat, mesh, own, rng } from './builders'
 import { C } from './palette'
 
 export const TREE_KINDS = ['oak', 'pine', 'birch', 'autumn', 'willow', 'fruit'] as const
-export type TreeKind = (typeof TREE_KINDS)[number]
+type TreeKind = (typeof TREE_KINDS)[number]
 
 // A tree: one of six kinds, varied by its seed: size, lean, how its blobs sit. Baked, so it costs a few draw calls.
 export function tree(x: number, z: number, size: number, seed: number, kind?: TreeKind) {
@@ -57,7 +57,7 @@ export function tree(x: number, z: number, size: number, seed: number, kind?: Tr
 
 // What hangs under an island, one style per folder path.
 export const STYLES = ['crystal', 'ore', 'roots', 'moss'] as const
-export type Style = (typeof STYLES)[number]
+type Style = (typeof STYLES)[number]
 export const styleOf = (seed: number): Style => STYLES[(seed >>> 4) % STYLES.length]
 
 // No cone: a mass of rock lumps that shrink and wander as they go down; wide islands stay chunky. `detail` is the

@@ -6,7 +6,7 @@
 import { C } from './palette'
 
 // r: its building's footprint, where it needs more than a SLOT; category: from /map, for districts in a big flat folder
-export type FileRef = { id: string; path: string; r?: number; category?: string }
+type FileRef = { id: string; path: string; r?: number; category?: string }
 export type Spot = { id: string; path: string; x: number; z: number }  // x, z relative to the island centre
 // A part of a big island: a deeper subfolder (folder: true, name "v1"), or one kind of file in a flat folder ("tests").
 // corner: a small folder that stands here instead of on an island of its own.
@@ -175,7 +175,7 @@ export function layout(files: FileRef[], imports?: { source_id: string; target_i
 }
 
 // A repo with more than CROWD files is shown as regions first: one per top folder, each an archipelago of its own.
-export const CROWD = 1500
+const CROWD = 1500
 export type Region<F extends FileRef = FileRef> = { path: string; name: string; files: F[]; folders: number; x: number; z: number; r: number }
 export function regionsOf<F extends FileRef>(files: F[], crowd = CROWD): Region<F>[] {
   if (files.length <= crowd) return []
@@ -205,7 +205,7 @@ export function seedOf(path: string) {
   return h >>> 0
 }
 
-export type Bridge = { a: string; b: string; count: number; kind: 'rope' | 'wood' | 'stone' }
+type Bridge = { a: string; b: string; count: number; kind: 'rope' | 'wood' | 'stone' }
 
 // The bridges from one island to another, fewest first (breadth-first), each with the island you step on from.
 // Empty when no chain of bridges joins them.
@@ -364,9 +364,11 @@ const BINARY = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp'
   'ttf', 'otf', 'mp3', 'mp4', 'wav', 'webm', 'mov', 'db', 'sqlite'])  // as backend/app/languages.py
 const SQUARE = new Set(['java', 'kt', 'kts', 'scala', 'cs'])  // Java-style islands get square keeps
 
-const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+// The file names a program usually starts from, for both views.
+export const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
+export const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 const extOf = (path: string) => {
-  const name = path.slice(path.lastIndexOf('/') + 1), dot = name.lastIndexOf('.')
+  const name = basename(path), dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
 }
 

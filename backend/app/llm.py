@@ -1,3 +1,5 @@
+import re
+
 import httpx
 
 from app.config import settings
@@ -8,6 +10,8 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 _client = httpx.Client(timeout=120)
+# One line of a numbered reply: "3: text", "[3] text", "3. text".
+NUMBERED_LINE = re.compile(r"^\s*\[?(\d+)\]?\s*[:.)-]\s*(.+?)\s*$", re.MULTILINE)
 
 
 def _key(name: str) -> str:
@@ -24,6 +28,15 @@ def _post(url: str, **kwargs) -> httpx.Response:
 def check_gemini_key() -> None:
     """Raises if Gemini refuses this request's key. Lists one model: free, and no prompt is sent."""
     _client.get(GEMINI_URL, params={"pageSize": 1}, headers={"x-goog-api-key": gemini_key() or ""}).raise_for_status()
+
+
+def numbered_lines(reply: str, ids: list[str]) -> dict[str, str]:
+    """A reply of numbered lines -> {ids[n - 1]: text}, the first line for each number in range."""
+    out: dict[str, str] = {}
+    for m in NUMBERED_LINE.finditer(reply):
+        if 1 <= (n := int(m.group(1))) <= len(ids):
+            out.setdefault(ids[n - 1], m.group(2))
+    return out
 
 
 def ask_llm(prompt: str, system: str = "") -> str:

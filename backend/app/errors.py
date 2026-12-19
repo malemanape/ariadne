@@ -8,7 +8,7 @@ from app.visitor import BAD_KEY, has_key
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
 DATABASE_DOWN = "Ariadne's database isn't answering. Try again in a minute."
-KEY_USED_UP ="Your Gemini key has used up its allowance for now. Free keys refill every day: try again later, or use another Gemini key."
+KEY_USED_UP = "Your Gemini key has used up its allowance for now. Free keys refill every day: try again later, or use another Gemini key."
 SHARED_USED_UP = "Ariadne's shared allowance is used up for now. Add your own free Gemini key to keep going, or come back later."
 
 

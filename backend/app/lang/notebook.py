@@ -7,7 +7,7 @@ in the code panel and in answers point at cells; outputs are left out.
 import json
 import re
 
-from app.lang.base import LanguageSpec, Node
+from app.lang.base import LanguageSpec, Node, resolve_nothing
 
 HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
 
@@ -31,8 +31,4 @@ def parse(path: str, source: str) -> list[Node]:
     return [Node("file", path, path, 1, max(1, len(text)), script), *sections]
 
 
-def _none(*_):
-    return None
-
-
-SPEC = LanguageSpec("notebook", parse, lambda path: path, _none, _none)
+SPEC = LanguageSpec("notebook", parse, lambda path: path, resolve_nothing, resolve_nothing)

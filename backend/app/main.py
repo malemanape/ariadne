@@ -287,17 +287,15 @@ def repo_map_view(repo_id: UUID):
 @app.get("/repos/{repo_id}/graph")
 def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
     """Files and the imports (code) or links (docs) between them, or functions (plus the web routes they serve)
-    and the calls between them.
-    Plain JSON for React Flow."""
-    repo = _ready_repo(repo_id)
+    and the calls between them. Plain JSON for React Flow."""
+    rid = _ready_repo(repo_id)["id"]
     if level == "file":
-        rid = repo["id"]
         # Code imports, doc links, and each skill with the files it uses (skills first, so they lead their cluster).
         edges = db.list_edges(rid, "imports") + db.list_edges(rid, "links") + db.list_edges(rid, "uses")
         return {"nodes": db.list_nodes(rid, "skill") + db.list_nodes(rid, "file"), "edges": edges}
     return {
-        "nodes": db.list_nodes(repo["id"], "route") + db.list_nodes(repo["id"], "function"),
-        "edges": db.list_edges(repo["id"], "handles") + db.list_edges(repo["id"], "calls"),
+        "nodes": db.list_nodes(rid, "route") + db.list_nodes(rid, "function"),
+        "edges": db.list_edges(rid, "handles") + db.list_edges(rid, "calls"),
     }
 
 

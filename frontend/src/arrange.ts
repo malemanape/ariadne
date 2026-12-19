@@ -1,7 +1,7 @@
 // Where the 2D graph's cards go and which of them keep a name when zoomed out (no React, so it is testable).
 import dagre from '@dagrejs/dagre'
 import { fileName } from './steps'
-import { doorRank } from './three/layout'
+import { doorRank, ENTRY_NAMES } from './three/layout'
 import { C } from './three/palette'
 
 export type GraphNode = { id: string; kind: string; name: string; path: string; start_line: number; end_line: number; summary?: string | null }
@@ -84,7 +84,6 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], level: 'file
 }
 
 // Cards that always show their name: the entry file first, then the most-connected ones.
-const ENTRY_NAMES = new Set(['__main__.py', 'main.py', 'app.py', 'cli.py', 'manage.py', 'server.py', 'wsgi.py', 'asgi.py'])
 const MOST = 10
 export function landmarks(nodes: GraphNode[], edges: GraphEdge[]) {
   const depth = (n: GraphNode) => n.path.split('/').length
@@ -110,7 +109,7 @@ export function shortNames(nodes: GraphNode[]) {
 
 // Names drawn over a zoomed-out graph, in screen pixels: each stays by its card, moved up or down a line or more where
 // it would cover one placed before it. Give the important ones first.
-export type Tag = { id: string; x: number; y: number; w: number; h: number }
+type Tag = { id: string; x: number; y: number; w: number; h: number }
 export function spread(tags: Tag[]) {
   const out: Tag[] = []
   for (const t of tags) {

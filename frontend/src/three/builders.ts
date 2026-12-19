@@ -234,7 +234,7 @@ export function mist(r: number, seed: number) {
 }
 
 // The deck's height along a bridge (t from 0 to 1): rope sags, stone arches, wood runs flat.
-export const sagAt = (kind: 'rope' | 'wood' | 'stone', t: number) =>
+const sagAt = (kind: 'rope' | 'wood' | 'stone', t: number) =>
   kind === 'rope' ? -Math.sin(t * Math.PI) * 0.6 : kind === 'stone' ? Math.sin(t * Math.PI) * 0.35 : 0
 
 // A docs file: a gabled hall with columns and a round window, taller with more top headings. A skill's library
@@ -295,7 +295,7 @@ export function workshop(): Keep {
 
 // Any other text file: a timber-frame cottage, with a shuttered window, a flower box and a chimney. Its seed picks the
 // roof's colour.
-export const HOUSE_ROOFS = [C.plum, C.wine, C.terra, C.teal]
+const HOUSE_ROOFS = [C.plum, C.wine, C.terra, C.teal]
 export function house(seed = 0): Keep {
   const g = new THREE.Group(), glass = own(C.bg)
   g.add(box(1.2, 0.15, 1.1, mat(C.light), 0, 0.07, 0), box(1.0, 0.85, 0.9, mat(C.cream), 0, 0.57, 0))

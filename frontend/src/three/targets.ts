@@ -2,7 +2,7 @@
 // Tab order. A button shows (a ring and its name, over the thing itself) only while it has the focus.
 import * as THREE from 'three'
 
-export type Target = { id: string; name: string; label: string; at: THREE.Vector3; go: () => void }
+type Target = { id: string; name: string; label: string; at: THREE.Vector3; go: () => void }
 
 export function createTargets(container: HTMLElement, parent: THREE.Object3D, onFocus: (t: Target) => void) {
   const layer = document.createElement('div')
