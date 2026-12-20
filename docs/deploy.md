@@ -37,7 +37,7 @@ Never commit `.env`. An empty value means "use the default".
 | `SUPABASE_URL` | yes, secret | Supabase project URL. |
 | `SUPABASE_KEY` | yes, secret | Supabase secret / service_role key. Full database access: backend only. |
 | `GEMINI_API_KEY` | yes, secret | The owner's Gemini key. |
-| `GITHUB_TOKEN` | recommended, secret | Raises GitHub's limit from 60 to 5,000 requests an hour. A token with no scopes is enough. |
+| `GITHUB_TOKEN` | recommended, secret | Raises GitHub's limit from 60 to 5,000 requests an hour. A token with no scopes is enough. Without it Hotspots soon stop working: each new repo's hotspots cost ~31 requests, and the 60 are per IP, which Render's free plan shares with other services. |
 | `FRONTEND_ORIGIN` | in production | The one browser origin allowed to call the API, e.g. `https://ariadne.vercel.app`. Exact: no wildcard, path or trailing slash. |
 | `PUBLIC_SITE` | in production | `true` turns on the rules for strangers: building a city, and asking about one that isn't an example, needs the visitor's own Gemini key. Off locally, where your key pays for everything. Needs `LLM_PROVIDER` and `EMBEDDING_PROVIDER` to be `gemini`, since visitors bring a Gemini key. |
 | `FREE_QUESTIONS_PER_DAY` | no (5) | Questions a visitor without a key may ask about the examples each day. Days are UTC. |
