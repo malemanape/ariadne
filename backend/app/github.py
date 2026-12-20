@@ -41,7 +41,8 @@ class TooBig(ValueError):
 def parse_repo_url(url: str) -> tuple[str, str]:
     """'https://github.com/owner/repo[.git][/tree/...]' -> ('owner', 'repo')."""
     m = _URL_RE.match(url.strip())
-    if not m:
+    # "." and ".." would walk the API path elsewhere (/repos/../user); GitHub allows neither as a name.
+    if not m or {m.group(1), m.group(2)} & {".", ".."}:
         raise ValueError(f"Not a GitHub repo URL: {url!r}")
     return m.group(1), m.group(2)
 

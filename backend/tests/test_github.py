@@ -20,7 +20,10 @@ def test_parse_repo_url(url):
     assert github.parse_repo_url(url) == ("octo", "hello-world")
 
 
-@pytest.mark.parametrize("url", ["https://gitlab.com/a/b", "https://github.com/onlyowner", "not a url"])
+@pytest.mark.parametrize(
+    "url",
+    ["https://gitlab.com/a/b", "https://github.com/onlyowner", "not a url", "https://github.com/../user", "github.com/o/.."],
+)
 def test_parse_repo_url_rejects(url):
     with pytest.raises(ValueError):
         github.parse_repo_url(url)
