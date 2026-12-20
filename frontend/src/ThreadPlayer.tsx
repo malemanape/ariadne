@@ -73,7 +73,7 @@ export default function ThreadPlayer({ steps, step, onStep, autoplay = false, fo
             <div key={i} className={`flex items-center ${i ? 'flex-1' : ''}`}>
               {i > 0 && <span aria-hidden className={`h-1 flex-1 ${done ? 'bg-thread' : 'bg-stone'}`} />}
               <button onClick={() => go(n)} aria-label={`Step ${n}: ${stepPlace(s)}`} title={stepPlace(s)} className="grid size-11 place-items-center">
-                <span className={`rounded-full border-2 ${n === step ? 'size-5 border-ink bg-thread' : done ? 'size-3.5 border-thread bg-thread' : 'size-3.5 border-light bg-navy'}`} />
+                <span aria-hidden className={`grid place-items-center rounded-full border-2 font-display text-sm leading-none font-bold ${n === step ? 'size-8 border-ink bg-thread text-bg' : done ? 'size-6 border-thread bg-thread text-bg' : 'size-6 border-light bg-navy text-ink'}`}>{n}</span>
               </button>
             </div>
           )
@@ -81,8 +81,8 @@ export default function ThreadPlayer({ steps, step, onStep, autoplay = false, fo
       </div>
       {step !== undefined && <button className="btn min-h-11" onClick={() => go(undefined)}>Show all</button>}
       {onFocus && (
-        <button className={`min-h-11 ${focus ? 'btn-primary border-impact bg-impact' : 'btn'}`} aria-pressed={focus} onClick={() => onFocus(!focus)} title="Dim everything but the thread (F)">
-          Focus <kbd className="ml-1 font-mono text-sm">F</kbd>
+        <button className={`min-h-11 ${focus ? 'btn-primary border-impact bg-impact' : 'btn'}`} aria-pressed={focus} onClick={() => onFocus(!focus)} title="Dim everything but the thread (F)" aria-keyshortcuts="F">
+          Only the thread <kbd aria-hidden className="ml-1 font-mono text-sm">F</kbd>
         </button>
       )}
     </div>
