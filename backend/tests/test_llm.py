@@ -121,6 +121,15 @@ def test_no_retry_starts_past_the_deadline(monkeypatch, sleeps):
     assert len(calls) == 1 and sleeps == []
 
 
+def test_every_wait_ends_by_the_llm_timeout(monkeypatch, sleeps):
+    monkeypatch.setattr(settings, "llm_timeout", 20)
+    calls = replies(monkeypatch, httpx.Response(503, headers={"retry-after": "30"}), httpx.Response(200, json={"message": {"content": "hi"}}))
+    with pytest.raises(httpx.HTTPStatusError):  # waiting 30 s would pass the 20 s budget: give up instead
+        llm.ask_llm("q")
+    assert len(calls) == 1 and sleeps == []
+    assert all(t <= 20 for t in calls[0].extensions["timeout"].values())
+
+
 def chunked(*parts: bytes, status: int = 200) -> httpx.Response:
     """A response whose body arrives in these network reads."""
     return httpx.Response(status, content=iter(parts))

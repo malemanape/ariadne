@@ -27,6 +27,8 @@ def ai_problem(e: httpx.HTTPError) -> tuple[int, str]:
     """An AI provider's failure -> (status, message) for our own response."""
     if _host(e) == httpx.URL(settings.supabase_url).host:  # the database, read on the way to the AI
         return 503, DATABASE_DOWN
+    if isinstance(e, httpx.TimeoutException):
+        return 503, "The AI is taking too long right now. Try again in a minute."
     if not isinstance(e, httpx.HTTPStatusError):
         return 503, "Can't reach the AI right now. Try again in a minute."
     status = e.response.status_code

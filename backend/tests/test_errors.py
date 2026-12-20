@@ -29,3 +29,8 @@ def test_indexing_problems_are_plain_words_without_raw_details(error, says):
 
 def test_a_database_failure_is_not_blamed_on_the_ai():
     assert ai_problem(http_error("http://localhost/rest/v1/rpc/match_nodes", 500)) == (503, DATABASE_DOWN)
+
+
+def test_a_slow_ai_says_so():
+    e = httpx.ReadTimeout("timed out", request=httpx.Request("POST", "https://generativelanguage.googleapis.com/v1beta/models/x"))
+    assert ai_problem(e) == (503, "The AI is taking too long right now. Try again in a minute.")
