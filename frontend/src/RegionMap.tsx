@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { afterPaint } from './afterPaint'
+import Busy from './Busy'
 import Dock from './Dock'
 import { Breadcrumb } from './Explore'
 import type { ThreadStep } from './Graph'
@@ -23,11 +25,16 @@ export default function RegionMap({ regions, of, thread, step, mood, presenting,
   const reduced = useReducedMotion()
   const go = useRef(onOpen)
   useEffect(() => { go.current = onOpen })
+  // Like the city, the regions are built once the Busy overlay has been painted.
   useEffect(() => {
-    if (!box.current) return
-    const m = createRegions(box.current, regions, { reduced, plain, onOpen: (path) => go.current(path) })
-    setMap(m)
-    return () => { m.dispose(); setMap(null) }
+    const el = box.current
+    if (!el) return
+    let m: Regions | null = null
+    const cancel = afterPaint(() => {
+      m = createRegions(el, regions, { reduced, plain, onOpen: (path) => go.current(path) })
+      setMap(m)
+    })
+    return () => { cancel(); m?.dispose(); setMap(null) }
   }, [regions, reduced, plain])
   useEffect(() => { map?.setMood(mood) }, [map, mood])
   useEffect(() => { map?.setThread(jumpsOf(thread, of, step)) }, [map, thread, of, step])
@@ -60,6 +67,7 @@ export default function RegionMap({ regions, of, thread, step, mood, presenting,
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
         {map && !presenting && <Dock onMove={map.steer} />}
+        {!map && <Busy label="Building the regions…" overlay delay={0} />}
         <p className="sr-only" aria-live="polite">Showing {regions.length} regions</p>
       </div>
     </div>

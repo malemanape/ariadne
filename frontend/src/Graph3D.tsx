@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
+import { afterPaint } from './afterPaint'
+import Busy from './Busy'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type MapFile, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
@@ -103,20 +105,26 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
   const pick = useRef({ onSelect, stepIn })
   useEffect(() => { pick.current = { onSelect, stepIn } })
 
+  // Building the city blocks the page for a moment, so it waits until the Busy overlay has been painted.
   useEffect(() => {
-    if (!map || !box.current) return
+    const el = box.current
+    if (!map || !el) return
     const fileIds = new Set(map.files.map((f) => f.id))
-    const c = createCity(box.current, map, {
-      reduced,
-      onPick: (id) => {
-        if (fileIds.has(id) && pick.current.stepIn) c.enter(id)  // a keep: step inside; a desk: just open it
-        pick.current.onSelect(id)
-      },
-      onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
-      onPlace: (p) => { setPlace(p); setMoved(true) },
+    let c: City | null = null
+    const cancel = afterPaint(() => {
+      const built = createCity(el, map, {
+        reduced,
+        onPick: (id) => {
+          if (fileIds.has(id) && pick.current.stepIn) built.enter(id)  // a keep: step inside; a desk: just open it
+          pick.current.onSelect(id)
+        },
+        onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
+        onPlace: (p) => { setPlace(p); setMoved(true) },
+      })
+      c = built
+      setCity(built)
     })
-    setCity(c)
-    return () => { c.dispose(); setCity(null); setPlace(ARCHIPELAGO) }
+    return () => { cancel(); c?.dispose(); setCity(null); setPlace(ARCHIPELAGO) }
   }, [map, reduced])
 
   // The mode picks the mood and what glows: thread or tour steps, hotspots, or a blast radius (three/marks.ts).
@@ -275,7 +283,8 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
             ))}
           </div>
         )}
-        {!map &&<p className="absolute inset-0 grid place-items-center text-sm text-soft">{error || 'Building the city…'}</p>}
+        {error && !map && <p role="alert" className="absolute inset-0 grid place-items-center text-sm text-soft">{error}</p>}
+        {!error && !city && <Busy label="Building the city…" overlay delay={0} />}
       </div>
       {tip && (
         <div className="pointer-events-none fixed z-30 border-2 border-ink bg-bg px-2 py-0.5 font-display text-sm font-semibold text-ink"

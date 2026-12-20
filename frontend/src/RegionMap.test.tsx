@@ -28,6 +28,8 @@ const MAP: RepoMap = {
   code: [], documented: [], decorated: [], overloads: [], routes: [], imports: [], calls: [], inherits: [], links: [], embeds: [],
 }
 const at = (file_path: string) => ({ node_id: file_path, file_path })
+// The scenes wait for a painted frame (afterPaint); here frames come at once, so each step reads in order.
+vi.stubGlobal('requestAnimationFrame', (paint: FrameRequestCallback) => { paint(0); return 0 })
 
 it('splits only a huge repo into regions, one per top folder, the biggest first and none overlapping', () => {
   expect(regionsOf(MAP.files.slice(0, 1500))).toEqual([])

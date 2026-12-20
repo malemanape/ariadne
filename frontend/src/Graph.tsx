@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, BackgroundVariant, Controls, getSmoothStepPath, MarkerType, Panel, Position, ReactFlow, ViewportPortal, type Edge, type EdgeProps, type Node, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
+import Busy from './Busy'
 import { H, landmarks, languageDot, layoutGraph, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
 import type { RepoMap } from './three/scene'
 import ListView from './ListView'
@@ -354,16 +355,18 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   }
   if (as === '3D') {
     return (
-      <Suspense fallback={<p role="status" className="p-3">Raising the city…</p>}>
+      <Suspense fallback={<div className="relative h-full"><Busy label="Raising the city…" overlay /></div>}>
         <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} />
       </Suspense>
     )
   }
   if (error || !view || view.nodes.length === 0) {
     return (
-      <div>
+      <div className="flex h-full flex-col">
         {tools}
-        {error ? <p role="alert" className="p-3 text-error">{error}</p> : <p className="p-3">{view ? 'Nothing indexed at this level.' : 'Loading graph…'}</p>}
+        {error ? <p role="alert" className="p-3 text-error">{error}</p>
+          : view ? <p className="p-3">Nothing indexed at this level.</p>
+          : <div className="relative min-h-40 flex-1"><Busy label="Loading graph…" overlay /></div>}
       </div>
     )
   }
