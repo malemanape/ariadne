@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import Busy from './Busy'
 import ErrorNote from './ErrorNote'
 import type { ThreadStep } from './Graph'
 import { fileName } from './steps'
@@ -26,7 +27,7 @@ function Summary({ repoId, nodeId }: { repoId: string; nodeId: string }) {
     api<{ summary: string }>(`/repos/${repoId}/nodes/${nodeId}/summary`).then((r) => setSummary(r.summary), (e: Error) => setError(e.message))
   }, [repoId, nodeId])
   if (error) return <ErrorNote text={`No summary yet. ${error}`} />
-  return <p className={summary ? 'text-ink' : 'text-light'}>{summary ?? 'Summarizing…'}</p>
+  return summary ? <p className="text-ink">{summary}</p> : <Busy label="Summarizing…" />
 }
 
 // Lines the thread cites inside this node: its own steps (all of it), or the steps that fall in this file.
@@ -43,8 +44,9 @@ function citedLines(node: NodeDetail, thread: Source[]) {
   return lit
 }
 
-export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, onImpact, thread = [], onPlay }: {
+export default function NodePanel({ repoId, repoUrl, nodeId, title, onSelect, onClose, onImpact, thread = [], onPlay }: {
   repoId: string; repoUrl: string; nodeId: string; onSelect: (id: string) => void; onClose: () => void
+  title?: string  // the name already known (a step, the repo map), shown while the code loads
   onImpact: (id: string) => void  // show what may be affected if this changes
   thread?: Source[]  // the answer or tour shown, to highlight cited lines
   onPlay?: () => void  // play the answer's thread from the start
@@ -68,12 +70,13 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="label text-light">{node?.kind ?? 'Code'}</p>
-          <h2 className="font-mono text-base break-all">{node ? (node.kind === 'file' ? fileName(node.path) : node.name) : '…'}</h2>
+          <h2 className="font-mono text-base break-all">{node ? (node.kind === 'file' ? fileName(node.path) : node.name) : title ?? 'Reading…'}</h2>
         </div>
         <button onClick={onClose} className="btn shrink-0">Back</button>
       </div>
       {onPlay && <button className="btn-primary self-start" onClick={onPlay}>Play the thread</button>}
       {error && <p role="alert" className="text-error">{error}</p>}
+      {!node && !error && <Busy label="Reading the code…" />}
       {node && (
         <>
           <p>

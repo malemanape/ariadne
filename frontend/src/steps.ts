@@ -13,3 +13,14 @@ export function stepPlace(s: ThreadStep) {
   const name = stepName(s), file = fileName(s.file_path)
   return name === file ? file : `${name} in ${file}`
 }
+
+// [1, 3, 4, 5, 6] -> "1", "3–6"; the current step stands alone so it can be highlighted: "1", "3", "4", "5", "6".
+export function stepRuns(ns: number[], current?: number) {
+  const runs: number[][] = []
+  for (const n of ns) {
+    const last = runs.at(-1)
+    if (last && n === last.at(-1)! + 1 && n !== current && last.at(-1) !== current) last.push(n)
+    else runs.push([n])
+  }
+  return runs.flatMap((r) => (r.length > 2 ? [`${r[0]}–${r.at(-1)}`] : r.map(String)))
+}

@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, BackgroundVariant, Controls, getSmoothStepPath, MarkerType, Panel, Position, ReactFlow, ViewportPortal, type Edge, type EdgeProps, type Node, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
-import { H, landmarks, languageDot, layoutGraph, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
-import Graph3D from './Graph3D'
+import Busy from './Busy'
+import { H, landmarks, languageDot, layoutGraph, loners, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
 import type { RepoMap } from './three/scene'
 import ListView from './ListView'
 import HoverCard from './HoverCard'
-import Knot from './Knot'
+import Knot, { KnotGroup } from './Knot'
 import { buildingFor, buildingLabel } from './three/layout'
 import { fileName } from './steps'
+
+// three.js is most of the code: load the 3D view only when someone opens it.
+const Graph3D = lazy(() => import('./Graph3D'))
 import { useReducedMotion } from './useReducedMotion'
 
 // `kind` and `name`: what the step is, for an answer's steps (a tour's stops are files).
@@ -20,6 +23,7 @@ const FONT = 14  // a card's name, at zoom 1
 const MIN_PX = 12  // no name is ever drawn smaller; below that, only the ones that matter show, over the cards
 const TAG_PX = 13
 const READABLE = MIN_PX / FONT
+const KNOT_ROOM = 80  // knots sit left of their cards: room for them when fitting the graph in view
 const THREAD = 'var(--color-thread)'
 const IMPACT = 'var(--color-impact)'
 const WINE = 'var(--color-wine)'
@@ -137,6 +141,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   presenting?: boolean; onPresent?: () => void  // presenter mode (3D)
 }) {
   const [line, setLine] = useState(false)  // the pointer is on the thread: it thickens
+  const [legend, setLegend] = useState(false)
   const [graph, setGraph] = useState<Arranged | null>(null)
   const [error, setError] = useState('')
   // The zoom, in steps and rounded down, so names redraw now and then rather than on every wheel tick.
@@ -152,7 +157,11 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const hideSoon = () => { clearTimeout(hideTimer.current); hideTimer.current = setTimeout(() => setHover(null), 500) }  // time to reach the info box in its corner
   const nodeIdOf = (el: EventTarget) => (el as HTMLElement).closest?.('.react-flow__node')?.getAttribute('data-id')
 
-  const marked = useMemo(() => (graph ? { names: shortNames(graph.nodes), landmarks: landmarks(graph.nodes, graph.edges) } : null), [graph])
+  const marked = useMemo(() => {
+    if (!graph) return null
+    const marks = landmarks(graph.nodes, graph.edges)
+    return { names: shortNames(graph.nodes), landmarks: marks, loners: loners(graph.nodes, level, marks) }
+  }, [graph, level])
   const close = zoom >= READABLE  // every card is near enough to read
 
   const filesAt = useMemo(() => new Map(map?.files.map((f) => [f.path, f])), [map])
@@ -177,10 +186,10 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       const hop = blast?.get(n.id)
       const label = n.kind === 'file' ? marked.names.get(n.id) : n.kind === 'route' ? <RouteLabel name={n.name} />
         : n.kind === 'skill' ? <><span className="mr-1 bg-lime px-1 text-[0.7em] text-bg">SKILL</span>{n.name}</> : n.name
-      // Thread steps carry knots over the card instead of a badge; the blast radius keeps its hop badges.
+      // Thread steps carry a knot beside the card instead of a badge; the blast radius keeps its hop badges.
       const badge = hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
       const color = steps.length ? (steps[0] - 1 <= cur ? THREAD : WINE) : hop !== undefined ? IMPACT : null
-      if (badge || steps.length) tagged.push({ n, badge: badge ?? steps.join('·'), color })
+      if (badge || steps.length) tagged.push({ n, badge, color })
       const [dotColor, language] = languageDot(n.path)
       const file = n.kind === 'file' || n.kind === 'skill' ? filesAt.get(n.path) ?? { path: n.path } : null  // its category comes from /map
       const shade = changes ? heatColor(changes[n.path], busiest) : undefined
@@ -249,10 +258,10 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       if (!i || !from || !to || from === to) return
       edges.push({ id: `thread:${i}`, source: from, target: to, type: 'thread', zIndex: 2, data: { walked: i <= cur, thick: line } })
     })
-    // Knots: one per step, at its card's corner (several steps on one card sit side by side).
-    const knots = path.flatMap((id, i) => {
+    // Knots: one per card on the thread, left of it so its name stays readable; several steps share one badge.
+    const knots = [...new Set(path)].flatMap((id) => {
       const n = id ? graph.nodes.find((g) => g.id === id) : undefined
-      return n ? [{ i, n, before: path.slice(0, i).filter((p) => p === id).length }] : []
+      return n ? [{ n, steps: path.flatMap((p, i) => (p === id ? [i] : [])) }] : []
     })
     // What to bring into view: the whole blast radius, or the thread / tour step being played.
     const goTo = blast ? [...blast.keys()] : step !== undefined && path[cur] ? [path[cur]!] : []
@@ -266,7 +275,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     const byId = new Map(graph.nodes.map((n) => [n.id, n]))
     const width = (text: string) => text.length * TAG_PX * 0.62 + 12
     const on = new Map(view.tagged.map((t) => [t.n.id, t]))
-    const cards = close ? [] : [...new Set([hover, selectedId, ...(heat ? [] : on.keys()), ...marked.landmarks])].flatMap((id) => {
+    const cards = close ? [] : [...new Set([hover, selectedId, ...(heat ? [] : on.keys()), ...marked.landmarks, ...marked.loners])].flatMap((id) => {
       const n = id && byId.get(id)
       if (!n) return []
       const text = marked.names.get(n.id) ?? n.name, badge = on.get(n.id)?.badge ?? null
@@ -285,7 +294,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const moved = useRef(false)
   useEffect(() => {
     if (!flow || !graph || !box.current) return
-    const left = Math.min(...graph.groups.map((g) => g.x)), top = Math.min(...graph.groups.map((g) => g.y))
+    const left = Math.min(...graph.groups.map((g) => g.x)) - KNOT_ROOM, top = Math.min(...graph.groups.map((g) => g.y))
     const whole = { x: left, y: top, width: Math.max(...graph.groups.map((g) => g.x + g.w)) - left, height: Math.max(...graph.groups.map((g) => g.y + g.h)) - top }
     const observer = new ResizeObserver(() => requestAnimationFrame(() => { if (!moved.current) flow.fitBounds(whole, { padding: 0.08 }) }))  // a frame later: React Flow measures itself first
     observer.observe(box.current)
@@ -350,12 +359,20 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       </div>
     )
   }
-  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} />
+  if (as === '3D') {
+    return (
+      <Suspense fallback={<div className="relative h-full"><Busy label="Raising the city…" overlay /></div>}>
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} />
+      </Suspense>
+    )
+  }
   if (error || !view || view.nodes.length === 0) {
     return (
-      <div>
+      <div className="flex h-full flex-col">
         {tools}
-        {error ? <p role="alert" className="p-3 text-error">{error}</p> : <p className="p-3">{view ? 'Nothing indexed at this level.' : 'Loading graph…'}</p>}
+        {error ? <p role="alert" className="p-3 text-error">{error}</p>
+          : view ? <p className="p-3">Nothing indexed at this level.</p>
+          : <div className="relative min-h-40 flex-1"><Busy label="Loading graph…" overlay /></div>}
       </div>
     )
   }
@@ -395,11 +412,17 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
             {t.text}
           </div>
         ))}
-        {view.knots.map(({ i, n, before }) => (
-          <div key={i} className="absolute z-30 origin-top-left" style={{ transform: `translate(${n.x}px, ${n.y}px) scale(${1 / zoom}) translateX(${before * 34}px)` }}>
-            <Knot n={i + 1} step={thread[i]} summary={n.summary} state={i < view.cur ? 'done' : i === view.cur ? 'current' : 'next'} onGo={() => onStep?.(i + 1)} />
-          </div>
-        ))}
+        {view.knots.map(({ n, steps }) => {
+          const state = (i: number) => (i < view.cur ? 'done' : i === view.cur ? 'current' : 'next')
+          return (
+            <div key={n.id} className="absolute z-30 flex origin-top-left items-center pr-1.5"
+              style={{ transform: `translate(${n.x}px, ${n.y + H / 2}px) scale(${1 / zoom}) translate(-100%, -50%)` }}>
+              {steps.length === 1
+                ? <Knot at="flow" n={steps[0] + 1} step={thread[steps[0]]} summary={n.summary} state={state(steps[0])} onGo={() => onStep?.(steps[0] + 1)} />
+                : <KnotGroup at="flow" steps={steps.map((i) => ({ n: i + 1, step: thread[i], state: state(i) }))} summary={n.summary} onGo={(k) => onStep?.(k)} />}
+            </div>
+          )
+        })}
       </ViewportPortal>
       {hovered && (
         // The info box sits in a fixed corner, so it never covers a card.
@@ -408,12 +431,17 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
             lines={hovered.end_line - hovered.start_line + 1} onOpen={() => { setHover(null); onSelect(hovered.id) }} />
         </Panel>
       )}
-      <Panel position="bottom-left" aria-label="Legend" className="space-y-1 border-2 border-slate bg-bg/90 px-3 py-2 text-sm text-soft">
-        <p className="label text-light">Key</p>
-        <p className="flex items-center gap-2"><PixelIcon kind="keep" size={12} color="var(--color-ink)" /> a code file</p>
-        <p className="flex items-center gap-2"><PixelIcon kind="library" size={12} color="var(--color-ink)" /> a doc</p>
-        <p className="flex items-center gap-2"><span aria-hidden className="inline-block h-0.5 w-4 bg-stone" />▸ imports or calls</p>
-        <p className="flex items-center gap-2"><span aria-hidden className="inline-block h-1 w-4 bg-thread" /> the thread</p>
+      {/* Folded by default, so it never covers the cards in its corner. */}
+      <Panel position="bottom-left" className="flex flex-col items-start gap-2">
+        {legend && (
+          <ul id="graph-legend" aria-label="Legend" className="space-y-1 border-2 border-slate bg-bg/90 px-3 py-2 text-sm text-soft">
+            <li className="flex items-center gap-2"><PixelIcon kind="keep" size={12} color="var(--color-ink)" /> a code file</li>
+            <li className="flex items-center gap-2"><PixelIcon kind="library" size={12} color="var(--color-ink)" /> a doc</li>
+            <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-0.5 w-4 bg-stone" />▸ imports or calls</li>
+            <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-1 w-4 bg-thread" /> the thread</li>
+          </ul>
+        )}
+        <button className="btn min-h-11" aria-expanded={legend} aria-controls="graph-legend" onClick={() => setLegend(!legend)}>Legend</button>
       </Panel>
       <Background variant={BackgroundVariant.Dots} gap={18} size={1.5} />
       <Controls showInteractive={false} position="bottom-right" />

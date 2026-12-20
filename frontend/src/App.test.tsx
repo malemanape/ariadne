@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import App from './App'
 import type { Mode } from './Graph'
@@ -10,7 +10,10 @@ vi.mock('./Graph', () => ({
   ),
 }))
 vi.mock('./three/stage', () => ({ createStage: () => ({ setBuilt: () => {}, dispose: () => {} }) }))
-vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+let answer: (res: unknown) => void = () => {}  // /ask waits until a test answers
+let hotFails = false
+vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') ? new Promise((done) => { answer = done })
+  : hotFails && url.endsWith('/hotspots') ? { ok: false, json: async () => ({ detail: 'GitHub is busy.' }) } : ({
   ok: true,
   json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null }
     : url.endsWith('/health') ? { status: 'ok' }
@@ -68,4 +71,79 @@ it('folds the side panel to a rail, remembers it, and ] opens it again', async (
   fireEvent.keyDown(window, { key: ']' })
   expect(screen.queryByRole('navigation', { name: 'Side panel' })).toBeNull()
   expect(screen.getByLabelText('Question')).toBeTruthy()
+})
+
+it('shows the question with a thinking note while it waits for the answer, and asks once', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.change(await screen.findByLabelText('Question'), { target: { value: 'How does signing work?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  const waiting = screen.getByRole('article', { name: 'Waiting for the answer' })
+  expect(waiting.textContent).toContain('How does signing work?')
+  expect(await screen.findByText('Thinking about your question…')).toBeTruthy()
+  const button = screen.getByRole('button', { name: 'Asking…' }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  expect(button.getAttribute('aria-busy')).toBe('true')
+  act(() => answer({ ok: true, json: async () => ({ answer: 'It signs.', sources: [], node_ids: [] }) }))
+  await screen.findByText('It signs.')
+  expect(screen.queryByRole('article', { name: 'Waiting for the answer' })).toBeNull()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Ask' }).getAttribute('aria-busy')).toBe('false'))
+})
+
+it('shows that the city is opening after an example is picked, and takes no second click', async () => {
+  localStorage.clear()
+  render(<App />)
+  const example = screen.getByText('pallets/itsdangerous') as HTMLButtonElement
+  fireEvent.click(example)
+  expect(screen.getByText('Opening the city…')).toBeTruthy()
+  expect(example.disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Build the city' }).getAttribute('aria-busy')).toBe('true')
+  await screen.findByLabelText('Question')
+})
+
+it('offers questions made from the repo map before the first one, and asks the one picked', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  const chips = await screen.findByRole('list', { name: 'Questions to start with' })
+  expect([...chips.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['What does b.py do?', 'Where is a.py used?'])
+  expect(screen.getByRole('button', { name: 'Take the tour' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Where is a.py used?' }))
+  expect(screen.getByRole('article', { name: 'Waiting for the answer' }).textContent).toContain('Where is a.py used?')
+  expect(screen.queryByRole('list', { name: 'Questions to start with' })).toBeNull()
+  act(() => answer({ ok: true, json: async () => ({ answer: 'In b.py.', sources: [], node_ids: [] }) }))
+  await screen.findByText('In b.py.')
+})
+
+it('keeps How it works, Gemini key and Open another repo in the Menu', async () => {
+  localStorage.setItem('ariadne.intro', 'seen')
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  expect([...screen.getByRole('menu').children].map((i) => i.textContent)).toEqual(['Gemini key'])  // nothing open yet
+  fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Gemini key' }), { key: 'Escape' })
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  await screen.findByLabelText('Question')
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  expect([...screen.getByRole('menu').children].map((i) => i.textContent)).toEqual(['How it works', 'Gemini key', 'Open another repo'])
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'How it works' }))
+  expect(screen.getByRole('dialog', { name: /The city/ })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Open another repo' }))
+  expect(screen.getByRole('button', { name: 'Build the city' })).toBeTruthy()
+})
+
+it('tries the hotspots again after an error, or goes to Blast radius instead', async () => {
+  localStorage.clear()
+  hotFails = true
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Hotspots' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('GitHub is busy.')
+  fireEvent.click(screen.getByRole('button', { name: 'Open Blast radius instead' }))
+  expect(screen.getByRole('button', { name: 'Blast radius' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
+  hotFails = false
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('Where work happens')).toBeTruthy()
 })

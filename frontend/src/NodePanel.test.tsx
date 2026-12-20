@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import HoverCard from './HoverCard'
 import NodePanel from './NodePanel'
@@ -42,6 +42,22 @@ describe('NodePanel (code panel)', () => {
     await screen.findByText('Signs values.')
     expect(lit()).toHaveLength(2)
     expect(screen.queryByText('Play the thread')).toBeNull()
+  })
+})
+
+describe('NodePanel while loading', () => {
+  it('says it is reading the code until the node arrives, then summarizing until the summary does', async () => {
+    let code: (res: unknown) => void = () => {}, summary = code
+    vi.stubGlobal('fetch', vi.fn((url: string) => new Promise((done) => { if (url.endsWith('/summary')) summary = done; else code = done })))
+    render(<NodePanel repoId="r" repoUrl="u" nodeId="f" title="signer.py" onSelect={() => {}} onClose={() => {}} onImpact={() => {}} />)
+    expect(await screen.findByText('Reading the code…')).toBeTruthy()
+    expect(screen.getByRole('heading').textContent).toBe('signer.py')  // the name it already knows, never a dash
+    await act(async () => code({ ok: true, json: async () => FILE }))
+    expect(screen.queryByText('Reading the code…')).toBeNull()
+    expect(await screen.findByText('Summarizing…')).toBeTruthy()
+    await act(async () => summary({ ok: true, json: async () => ({ summary: 'Signs values.' }) }))
+    expect(screen.getByText('Signs values.')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })
 

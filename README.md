@@ -4,21 +4,21 @@
 
 Ariadne helps you understand an unfamiliar codebase in minutes instead of hours. Paste a GitHub repo URL and you get its code as an interactive graph. Ask a question and the answer lights up **the thread**: a numbered path through the files and functions involved, so you can see the flow as well as read about it.
 
-v1 indexes public **Python** repos.
+Python gets the full picture: classes, functions, imports, calls and inheritance. JavaScript/TypeScript, Java/Kotlin, Go, Rust and C/C++ get classes, functions and imports; C#, Ruby, PHP, Swift, Scala, Lua and Bash get classes and functions. Docs (Markdown headings and links), skills, notebooks and config files get their own structure, and any other text file can still be asked about.
+
+![Ariadne walking the thread for "How does signing a value work?" through itsdangerous](docs/screenshots/thread.gif)
 
 ## A look around
 
-| Blast radius, with reasons | Guided tour |
+| Start | The thread in 2D |
 |---|---|
-| ![Blast radius of encoding.py with one-line reasons](docs/screenshots/blast-radius.png) | ![Guided tour at stop 4 of 6](docs/screenshots/guided-tour.png) |
-| **Hotspots** | **Routes and their handlers** |
-| ![Files shaded by recent commits](docs/screenshots/hotspots.png) | ![FastAPI / Flask routes leading into their handlers](docs/screenshots/routes.png) |
+| ![Start screen: paste a GitHub link or try an example](docs/screenshots/start.jpg) | ![An answer's five steps as numbered badges beside signer.py and timed.py](docs/screenshots/thread-2d.png) |
+| **The thread in the 3D city** | **Blast radius, with reasons** |
+| ![The same answer as orange yarn between the keeps of the itsdangerous island](docs/screenshots/thread-3d.jpg) | ![Five files that may be affected if encoding.py changes, each with a one-line reason](docs/screenshots/blast-radius.jpg) |
+| **Inside a file** | **Routes and their handlers** |
+| ![A file opened up: one floor per class, one room per function](docs/screenshots/3d-inside.png) | ![FastAPI / Flask routes leading into their handlers](docs/screenshots/routes.png) |
 
-| **Pixel 3D: the tour, walked by Ariadne** | **Pixel 3D: inside a file** |
-|---|---|
-| ![Pixel-art city: files as keeps, folders as platforms, the tour as red yarn](docs/screenshots/3d-view.png) | ![A file opened up: one floor per class, one room per function](docs/screenshots/3d-inside.png) |
-
-Screens are from the real UI, rendered with sample data. Design notes for the 3D view: [`docs/design/pixel-3d.md`](docs/design/pixel-3d.md).
+Screens are from the real app on `pallets/itsdangerous`. Design notes for the 3D view: [`docs/design/pixel-3d.md`](docs/design/pixel-3d.md).
 
 ## What you can do
 
@@ -29,7 +29,7 @@ Screens are from the real UI, rendered with sample data. Design notes for the 3D
 - **Take the tour.** "Take the tour" walks you through a repo's key files in reading order (entry points first, then the most-imported files, following imports), one stop at a time with a short blurb each. Stops come from the parsed graph; the blurbs are one LLM call, cached per repo.
 - **Spot the hotspots.** The Hotspots toggle shades files by how many of the latest 30 commits changed them (read from the GitHub API once per repo), so you see where work and risk concentrate.
 - **Walk it in 3D.** The 3D toggle turns the repo into a pixel-art city: folders are platforms, files are keeps (one floor per class), imports are paths on the floor, recent commits light the windows. Answers and tours are walked by Ariadne leaving red yarn; a blast radius turns keeps amber. Click a keep to step inside: floors are classes, rooms are functions. Respects reduced motion.
-- **Ask how something works.** The answer cites its steps as `[1]`, `[2]`, …; the same numbers appear on the graph, the path between them is drawn in the accent color, and everything else dims.
+- **Ask how something works.** Three starter questions, made from the parsed code, get you going. The answer cites its steps as `[1]`, `[2]`, …; the same numbers appear on the graph, the path between them is drawn in the accent color, and everything else dims.
 - **Watch indexing happen.** Fetching → Parsing → Embedding (n/total) → Ready, streamed live.
 
 ## The design rule: AST, not LLM
@@ -47,7 +47,7 @@ The LLM does only two jobs it is good at: **summarizing** a node and **answering
 ## Architecture
 
 ```
-GitHub ──fetch .py──▶ parser (tree-sitter) ──nodes──▶ embed() ──▶ Supabase Postgres + pgvector
+GitHub ──fetch files─▶ parser (tree-sitter) ──nodes──▶ embed() ──▶ Supabase Postgres + pgvector
                              │                                   (repos, nodes, edges)
                              └──imports / calls──▶ edges ───────────────▲
                                                                         │
@@ -74,7 +74,7 @@ Browser (React + React Flow + dagre)                                    │
 | The only LLM call / the only embedding call | `llm.py::ask_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama; swappable via `.env`) |
 | DB access (Supabase REST) | `db.py`, `migrations/*.sql` |
 | UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `NodePanel.tsx`, `BlastRadius.tsx`, `ThreadPlayer.tsx`, `Tour.tsx`) |
-| 3D view | `frontend/src/Graph3D.tsx`, `frontend/src/three/` (`scene.ts`, `voxels.ts`); data from `GET /repos/{id}/map` (`repo_map.py`) |
+| 3D view | `frontend/src/Graph3D.tsx`, `frontend/src/three/` (`scene.ts`, `builders.ts`); data from `GET /repos/{id}/map` (`repo_map.py`) |
 
 Stack: Python 3.12 · FastAPI · uv · tree-sitter · Supabase Postgres + pgvector · React + Vite + TypeScript · Tailwind · React Flow + dagre.
 
@@ -100,18 +100,18 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, a Supabase project, a
    ```powershell
    cd frontend; npm install; npm run dev
    ```
-5. Click an example (e.g. `pallets/itsdangerous`), press **Index**, wait for **Ready**, then ask *"How does signing work?"*
+5. Click an example (e.g. `pallets/itsdangerous`), wait for the city, then ask *"How does signing work?"* or pick a starter question.
 
 Checks (the same as CI):
 ```powershell
 cd backend; uv run ruff check; uv run pytest
-cd frontend; npm run lint; npm run build
+cd frontend; npm run lint; npm test; npm run build
 ```
 Tests mock every external call (GitHub, LLM, Supabase), so they need no keys.
 
 ## Limits (v1)
 
-- Python only. Skips `venv`, `node_modules`, `migrations`, tests and files over 200 KB, and indexes at most 300 files.
+- Calls and inheritance are traced for Python only; other languages stop at imports or at classes and functions (see the top). Skips `venv`, `node_modules`, `migrations`, tests, lockfiles, minified files and files over 200 KB, and indexes at most 300 files (bigger repos let you pick a folder).
 - Call edges are resolved without type inference: same-file calls, `self.method()` and functions from imported files. Inherited methods and `obj.method()` are missed.
 - The indexing queue and the short rate limits (5 new indexes per hour, 6 questions per minute per IP) live in process memory, so run one backend worker.
 

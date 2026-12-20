@@ -158,6 +158,14 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
   **Done when:** switching 2D and 3D mid-answer keeps the same step selected.
   The pixel size is fixed (spec: The pixel look).
 
+## Phase 8 — Finish and verify (Stage E)
+- ✅ **8.1 Other repo types:** a docs-only repo, a skills repo, a JS/TS repo and a Java repo each index, show their islands and buildings, and answer a question (checked by hand, Dec 20).
+- ✅ **8.2 Big repo:** a repo near the 300-file cap stays usable (checked by hand, Dec 20).
+- ✅ **8.3 Smaller first load:** the 2D and 3D views load on demand; the first load dropped from 1.3 MB to about 290 kB.
+- ✅ **8.4 Feedback while working:** one `Busy` note ("Opening the city…", "Thinking about your question…") for every wait; the 3D overlay is painted before the city build freezes the page.
+- ✅ **8.5 Accessibility and simplicity pass:** a UX review against Nielsen's heuristics and WCAG 2.2 AA, then: a one-row top bar with a Menu, "Legend" instead of a second "Key", clearer labels (Simple view, Present, Only the thread, How to move), fewer 3D overlays, merged thread badges, starter questions, Try again on errors, a phone layout.
+- ✅ **8.6 README:** current screenshots and a GIF of the thread.
+
 ## Later
 Hover-to-focus, search.
 

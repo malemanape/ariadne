@@ -131,7 +131,10 @@
 .thread-flow { stroke-dasharray: 18 46; animation: thread-flow 1.6s linear infinite; }
 .thread-flow.back { animation-direction: reverse; }
 @keyframes thread-flow { to { stroke-dashoffset: -64; } }
+/* Busy.tsx: three pixels blink in turn while Ariadne works. */
+.busy-dot { animation: busy-blink 0.96s step-end infinite; }
+@keyframes busy-blink { 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) {
-  .knot-pulse, .thread-flow { animation: none; }
+  .knot-pulse, .thread-flow, .busy-dot { animation: none; }
   .knot { transition: none; }
 }

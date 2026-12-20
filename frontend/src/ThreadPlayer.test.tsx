@@ -28,6 +28,15 @@ describe('ThreadPlayer (the yarn ribbon)', () => {
     expect(onStep.mock.calls).toEqual([[3], [1], [5], [undefined]])
   })
 
+  it('numbers its knots like the thread, and names the focus button with its F shortcut', () => {
+    const onFocus = vi.fn()
+    render(<ThreadPlayer steps={steps(4)} step={2} onStep={() => {}} onFocus={onFocus} />)
+    expect(screen.getAllByRole('button', { name: /^Step \d/ }).map((b) => b.textContent)).toEqual(['1', '2', '3', '4'])
+    fireEvent.click(screen.getByRole('button', { name: 'Only the thread' }))
+    fireEvent.keyDown(window, { key: 'f' })
+    expect(onFocus.mock.calls).toEqual([[true], [true]])
+  })
+
   it('steps with , . and the page keys, and with the arrows only when the camera does not use them', () => {
     const onStep = vi.fn()
     const { rerender } = render(<ThreadPlayer steps={steps(5)} step={2} onStep={onStep} arrows={false} />)

@@ -13,7 +13,7 @@ import { createCritters, skyBird } from './critters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
 import { island as buildIsland } from './island'
-import { createLabels, type Label } from './labels'
+import { createLabels, type Label, type Rect } from './labels'
 import { basename, buildingFor, buildingOf, BUILDINGS, canEnter, connections, doorRank, ENTRY_NAMES, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Island, type Spot } from './layout'
 import type { Stop } from './marks'
 import { GLOW, LIGHTS, PANE, type Mood } from './mood'
@@ -909,6 +909,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   let knots: { stops: Stop[]; current: number } = { stops: [], current: -1 }
   let knotAt: (THREE.Vector3 | null)[] = []
   let pins: (HTMLElement | null)[] = []
+  let avoid: () => Rect[] = () => []
   let thick = false  // the pointer is on the thread
   // On the side of the building that faces the camera, at the floor of the class that holds the step.
   function knotSpot(s: NonNullable<Stop>, toward: THREE.Vector3) {
@@ -1370,7 +1371,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     moveLeap(t)
     sky.follow(camera)
     px.render(scene, camera)
-    labels.update(camera)
+    labels.update(camera, avoid())
     targets.update(camera)
     placeKnots()
   })
@@ -1383,6 +1384,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     setThread,
     setKnots,
     pinKnots(els: (HTMLElement | null)[]) { pins = els },
+    keepOut(boxes: () => Rect[]) { avoid = boxes },  // screen boxes over the scene that names must not go under
     setFocus(on: boolean) { veil.visible = on },
     setFog,
     view,
