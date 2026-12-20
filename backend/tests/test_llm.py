@@ -109,6 +109,18 @@ def test_429_gives_up_after_max_retries(monkeypatch, sleeps):
     assert len(calls) == 3 and sleeps == [1.0, 2.0]
 
 
+def test_a_long_retry_after_is_capped(monkeypatch, sleeps):
+    replies(monkeypatch, httpx.Response(503, headers={"retry-after": "3600"}), httpx.Response(200, json={"message": {"content": "hi"}}))
+    assert llm.ask_llm("q") == "hi" and sleeps == [retry.MAX_BACKOFF]
+
+
+def test_no_retry_starts_past_the_deadline(monkeypatch, sleeps):
+    calls = replies(monkeypatch, httpx.Response(503, headers={"retry-after": "30"}))
+    with pytest.raises(httpx.HTTPStatusError):
+        retry.send_with_retry(lambda: llm._client.get("http://x"), 3, "LLM", deadline=retry.time.monotonic() + 10)
+    assert len(calls) == 1 and sleeps == []
+
+
 def chunked(*parts: bytes, status: int = 200) -> httpx.Response:
     """A response whose body arrives in these network reads."""
     return httpx.Response(status, content=iter(parts))
