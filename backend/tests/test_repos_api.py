@@ -342,3 +342,103 @@ def test_map_builds_from_nodes_and_edges(api, monkeypatch):
     out = client.get(f"/repos/{ID}/map").json()
     assert out == {"files": [], "routes": [], "code": ["s1"], "imports": [], "calls": [], "inherits": [], "links": [], "embeds": []}
     assert asked == ["section", "file", "class", "function", "contains", "imports", "calls", "inherits", "links", "embeds", "route", "handles"]
+
+
+STREAM = {"Accept": "text/event-stream"}
+
+
+def events(r) -> list[tuple[str, dict]]:
+    """A server-sent event response -> [(event, data)]."""
+    out = []
+    for block in r.text.split("\n\n"):
+        if block:
+            name, data = block.split("\n")
+            out.append((name.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    return out
+
+
+@pytest.fixture
+def streaming(api, monkeypatch):
+    """A ready repo whose answers stream in the pieces in `pieces` (an exception in it is raised at that point)."""
+    client, calls, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+    nodes = [{"id": f"n{i}", "kind": "function", "name": f"f{i}", "path": "a.py", "start_line": i, "end_line": i} for i in (1, 2)]
+    state = {"pieces": ["Starts in [2], ", "ends in [1]."], "streams": 0}
+    monkeypatch.setattr(main.retrieval, "prepare", lambda rid, q: main.retrieval.Asked(f"prompt {q}", nodes, nodes))
+
+    def stream(asked):
+        state["streams"] += 1
+        for p in state["pieces"]:
+            if isinstance(p, Exception):
+                raise p
+            yield p
+
+    monkeypatch.setattr(main.retrieval, "stream", stream)
+    return client, calls, state
+
+
+def test_an_answer_streams_as_deltas_then_done_with_the_thread(streaming):
+    client, calls, _ = streaming
+    r = client.post(f"/repos/{ID}/ask", json={"question": "How?"}, headers=STREAM)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    got = events(r)
+    assert got[:2] == [("delta", {"text": "Starts in [2], "}), ("delta", {"text": "ends in [1]."})]
+    name, done = got[2]
+    assert name == "done" and len(got) == 3
+    assert done["answer"] == "Starts in [1], ends in [2]." and done["node_ids"] == ["n2", "n1"]  # renumbered, as the JSON route does
+    assert list(calls["cache"].values()) == [done]
+
+
+def test_a_cached_answer_is_one_delta_and_done_without_the_llm(streaming, monkeypatch):
+    client, _, state = streaming
+    monkeypatch.setattr(main, "ASK_LIMIT", (1, 60))
+    first = events(client.post(f"/repos/{ID}/ask", json={"question": "How?"}, headers=STREAM))
+    again = events(client.post(f"/repos/{ID}/ask", json={"question": "  how? "}, headers=STREAM))
+    assert state["streams"] == 1  # and the limit of 1 wasn't hit
+    assert again == [("delta", {"text": first[-1][1]["answer"]}), first[-1]]
+    assert client.post(f"/repos/{ID}/ask", json={"question": "how?"}).json() == first[-1][1]  # the JSON route shares the cache
+
+
+def test_limits_refuse_before_streaming_starts(streaming, monkeypatch):
+    client, _, state = streaming
+    monkeypatch.setattr(main, "ASK_LIMIT", (1, 60))
+    client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=STREAM)
+    r = client.post(f"/repos/{ID}/ask", json={"question": "b?"}, headers=STREAM)
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0 and "detail" in r.json()
+    assert client.post(f"/repos/{ID}/ask", json={"question": "x" * 501}, headers=STREAM).status_code == 422
+    assert state["streams"] == 1
+
+
+def test_the_free_question_quota_refuses_before_streaming_starts(streaming, monkeypatch):
+    client, _, state = streaming
+    monkeypatch.setattr(main.settings, "public_site", True)
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready", "is_example": True})
+    monkeypatch.setattr(main.db, "take_quota", lambda kind, who, limit: kind != "visitor questions")
+    r = client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=STREAM)
+    assert (r.status_code, r.json()["detail"]) == (429, main.FREE_QUESTIONS_USED)
+    monkeypatch.setattr(main.db, "take_quota", lambda kind, who, limit: kind != "site questions")
+    r = client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=STREAM)
+    assert (r.status_code, r.json()["detail"]) == (429, main.SHARED_USED_UP)
+    assert state["streams"] == 0
+
+
+def test_a_failure_before_the_first_piece_is_the_json_routes_error(streaming):
+    client, calls, state = streaming
+    state["pieces"] = [httpx.ConnectError("refused")]
+    r = client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=STREAM)
+    assert r.status_code == 503 and "Can't reach" in r.json()["detail"]
+    state["pieces"] = []
+    r = client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=STREAM)
+    assert (r.status_code, r.json()["detail"]) == (503, main.NO_ANSWER)
+    assert calls["cache"] == {}
+
+
+def test_a_reply_that_breaks_off_ends_in_an_error_and_is_not_cached(streaming):
+    client, calls, state = streaming
+    state["pieces"] = ["Half an ", httpx.ReadError("gone")]
+    got = events(client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=STREAM))
+    assert got[0] == ("delta", {"text": "Half an "})
+    assert got[1][0] == "error" and "Can't reach" in got[1][1]["detail"] and len(got) == 2
+    assert calls["cache"] == {}
+    state["pieces"] = ["Whole."]
+    assert events(client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=STREAM))[-1][0] == "done"

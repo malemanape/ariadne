@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react'
-import { API, api, repoName, repoOf } from './api'
+import { API, api, askStream, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
 import Busy from './Busy'
@@ -73,6 +73,8 @@ export default function App() {
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [asking, setAsking] = useState<string | null>(null)  // the question waiting for its answer
+  const [written, setWritten] = useState('')  // the answer to `asking` so far, as it streams in
+  const [announced, setAnnounced] = useState('')  // said once to screen readers when an answer is done, not per piece
   const [starting, setStarting] = useState(false)  // asked the server for a city, no answer yet
   const [selected, setSelected] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>('file')
@@ -248,17 +250,21 @@ export default function App() {
     if (!repo || !q.trim() || asking !== null) return
     setQuestion('')
     setAsking(q)
+    setAnnounced('')
     try {
-      const res = await api<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q })
+      const res = await askStream<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q },
+        { onDelta: (text) => setWritten((w) => w + text) })
       setShown(turns.length)
       restart(false)
       setSelected(null)
       setTour(null)
       setTurns((t) => [...t, { question: q, ...res }])
+      setAnnounced('Answer ready')
     } catch (err) {
       setTurns((t) => [...t, { question: q, error: (err as Error).message }])
     } finally {
       setAsking(null)
+      setWritten('')
     }
   }
 
@@ -416,11 +422,13 @@ export default function App() {
         )
       })}
       {asking !== null && (
-        <article aria-label="Waiting for the answer" className="space-y-3 border-t-2 border-slate pt-3">
+        <article aria-label={written ? 'The answer so far' : 'Waiting for the answer'} aria-busy className="space-y-3 border-t-2 border-slate pt-3">
           <h2 className="text-base">{asking}</h2>
-          <Busy label="Thinking about your question…" />
+          {/* Citations stay plain numbers until the answer is done and its thread is known. */}
+          {written ? <Answer text={written} /> : <Busy label="Thinking about your question…" />}
         </article>
       )}
+      <p role="status" aria-live="polite" className="sr-only">{announced}</p>
     </>
   )
 

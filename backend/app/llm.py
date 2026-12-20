@@ -1,4 +1,6 @@
+import json
 import re
+from collections.abc import Iterable, Iterator
 
 import httpx
 
@@ -39,33 +41,87 @@ def numbered_lines(reply: str, ids: list[str]) -> dict[str, str]:
     return out
 
 
-def ask_llm(prompt: str, system: str = "") -> str:
-    """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
+def _request(prompt: str, system: str, stream: bool) -> tuple[str, dict]:
+    """URL and httpx arguments for one call to the provider in LLM_PROVIDER."""
     provider, model = settings.llm_provider, settings.llm_model
     messages = [{"role": "system", "content": system}] if system else []
     messages.append({"role": "user", "content": prompt})
 
     if provider == "gemini":
-        body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+        body: dict = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
-        r = _post(
-            f"{GEMINI_URL}/{model}:generateContent",
-            headers={"x-goog-api-key": gemini_key() or _key("gemini")},
-            json=body,
-        )
-        return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        method = "streamGenerateContent" if stream else "generateContent"
+        args: dict = {"headers": {"x-goog-api-key": gemini_key() or _key("gemini")}, "json": body}
+        if stream:
+            args["params"] = {"alt": "sse"}  # server-sent events instead of one JSON array that ends with the reply
+        return f"{GEMINI_URL}/{model}:{method}", args
 
     if provider == "groq":
-        r = _post(
-            GROQ_URL,
-            headers={"Authorization": f"Bearer {_key('groq')}"},
-            json={"model": model, "messages": messages},
-        )
-        return r.json()["choices"][0]["message"]["content"]
+        body = {"model": model, "messages": messages} | ({"stream": True} if stream else {})
+        return GROQ_URL, {"headers": {"Authorization": f"Bearer {_key('groq')}"}, "json": body}
 
-    r = _post(
-        f"{settings.ollama_url}/api/chat",
-        json={"model": model, "messages": messages, "stream": False},
-    )
-    return r.json()["message"]["content"]
+    return f"{settings.ollama_url}/api/chat", {"json": {"model": model, "messages": messages, "stream": stream}}
+
+
+def ask_llm(prompt: str, system: str = "") -> str:
+    """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
+    url, args = _request(prompt, system, stream=False)
+    r = _post(url, **args).json()
+    if settings.llm_provider == "gemini":
+        return r["candidates"][0]["content"]["parts"][0]["text"]
+    if settings.llm_provider == "groq":
+        return r["choices"][0]["message"]["content"]
+    return r["message"]["content"]
+
+
+def stream_llm(prompt: str, system: str = "") -> Iterator[str]:
+    """ask_llm, but the reply arrives in pieces as the model writes it. Nothing is sent until the first piece is asked
+    for; 429/503 are retried before the first piece only, since a reply can't be taken back once it's shown."""
+    url, args = _request(prompt, system, stream=True)
+    r = send_with_retry(lambda: _open(url, args), settings.llm_max_retries, "LLM")
+    try:
+        if settings.llm_provider == "ollama":  # newline-delimited JSON, not SSE
+            events = (json.loads(line) for line in r.iter_lines() if line.strip())
+        else:
+            events = (json.loads(d) for d in sse_data(r.iter_lines()) if d != "[DONE]")  # [DONE]: Groq's last event
+        for event in events:
+            if text := _piece(event):
+                yield text
+    finally:
+        r.close()
+
+
+def _open(url: str, args: dict) -> httpx.Response:
+    """Send without reading the body. A refusal is read whole, so retry.py can look at its text and raise with it."""
+    r = _client.send(_client.build_request("POST", url, **args), stream=True)
+    if r.is_error:
+        r.read()
+        r.close()
+    return r
+
+
+def sse_data(lines: Iterable[str]) -> Iterator[str]:
+    """The data of each server-sent event; an event's data lines are joined with newlines, as the SSE spec says."""
+    data: list[str] = []
+    for line in lines:
+        if line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+        elif not line and data:
+            yield "\n".join(data)
+            data = []
+    if data:
+        yield "\n".join(data)
+
+
+def _piece(event: dict) -> str:
+    """The text in one streamed event, whichever provider sent it. Events without text (usage, finish reasons) give ""."""
+    if "error" in event:  # a failure after the reply began; its message may quote the request, so it isn't kept
+        raise ValueError("the LLM stopped with an error mid-reply")
+    if settings.llm_provider == "gemini":
+        candidates = event.get("candidates") or [{}]
+        return "".join(p.get("text", "") for p in candidates[0].get("content", {}).get("parts", []))
+    if settings.llm_provider == "groq":
+        choices = event.get("choices") or [{}]
+        return choices[0].get("delta", {}).get("content") or ""
+    return event.get("message", {}).get("content", "")

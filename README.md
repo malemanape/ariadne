@@ -61,17 +61,19 @@ Browser (React + React Flow + dagre)                                    │
   ├─ GET  /repos/{id}/hotspots  changes per file, latest commits (GitHub)
   └─ POST /repos/{id}/ask   embed question → top-k by similarity
                             → + 1 hop through edges → ask_llm() → cited steps = the thread
+                            Accept: text/event-stream → stream_llm(): SSE `delta` {text} as it's written,
+                            then `done` {answer, sources, node_ids} (or `error` {detail}); JSON otherwise
 ```
 
 | Piece | Where |
 |---|---|
-| API, routes, rate limits, answer cache | `backend/app/main.py`, `ratelimit.py` |
+| API, routes, rate limits, answer cache, streamed answers (SSE) | `backend/app/main.py`, `ratelimit.py` |
 | Fetch → parse → embed → store, live progress | `github.py`, `parser.py`, `indexer.py` |
 | Retrieval and the thread | `retrieval.py` |
 | Node summaries | `summaries.py` |
 | Blast radius | `impact.py` |
 | Guided tour | `tour.py` |
-| The only LLM call / the only embedding call | `llm.py::ask_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama; swappable via `.env`) |
+| The only LLM calls / the only embedding call | `llm.py::ask_llm()` and `stream_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama; swappable via `.env`) |
 | DB access (Supabase REST) | `db.py`, `migrations/*.sql` |
 | UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `NodePanel.tsx`, `BlastRadius.tsx`, `ThreadPlayer.tsx`, `Tour.tsx`) |
 | 3D view | `frontend/src/Graph3D.tsx`, `frontend/src/three/` (`scene.ts`, `builders.ts`); data from `GET /repos/{id}/map` (`repo_map.py`) |

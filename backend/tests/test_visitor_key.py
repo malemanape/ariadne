@@ -28,6 +28,7 @@ def site(monkeypatch):
     seen = {
         "repo": {"id": ID, "url": "https://github.com/o/r", "owner": "o", "name": "r", "status": "ready", "is_example": False},
         "gemini_keys": [], "db": [], "gemini": None,
+        "stream": b'data: {"candidates": [{"content": {"parts": [{"text": "It signs."}]}}]}\r\n\r\n',
     }
 
     def gemini(request: httpx.Request):
@@ -37,6 +38,9 @@ def site(monkeypatch):
         if request.url.path.endswith(":batchEmbedContents"):
             n = len(json.loads(request.content)["requests"])
             return httpx.Response(200, json={"embeddings": [{"values": [0.1] * 768}] * n})
+        if request.url.path.endswith(":streamGenerateContent"):
+            stream = seen["stream"]
+            return stream if isinstance(stream, httpx.Response) else httpx.Response(200, content=stream)
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "It signs."}]}}]})
 
     def supabase(request: httpx.Request):
@@ -167,3 +171,35 @@ def test_the_browser_may_send_the_key_header():
         "Origin": "https://ariadne.test", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "x-gemini-key",
     })
     assert r.status_code == 200 and "X-Gemini-Key" in r.headers["access-control-allow-headers"]
+
+
+def _mid_stream_refusal():
+    yield b'data: {"candidates": [{"content": {"parts": [{"text": "It "}]}}]}\r\n\r\n'
+    request = httpx.Request("POST", f"https://{errors.GEMINI_HOST}/v1beta/models/x:streamGenerateContent")
+    raise httpx.HTTPStatusError("429 Too Many Requests", request=request, response=httpx.Response(429, request=request))
+
+
+@pytest.mark.parametrize("failure", [
+    None, refuse(400, "API_KEY_INVALID"), refuse(429),
+    f'data: {{"candidates": [{{"content": {{"parts": [{{"text": "It "}}]}}}}]}}\n\ndata: {{"error": {{"message": "refused {KEY}"}}}}\n\n'.encode(),
+    "mid-stream refusal",
+])
+def test_a_streamed_answer_uses_the_visitors_key_and_never_repeats_it(site, caplog, failure):
+    client, seen = site
+    caplog.set_level(logging.DEBUG)
+    if isinstance(failure, (httpx.Response, bytes)):  # only the answer is refused: the embedding worked
+        seen["stream"] = failure
+    elif failure:
+        seen["stream"] = _mid_stream_refusal()
+    r = client.post(f"/repos/{ID}/ask", json={"question": "a?"}, headers=HEADERS | {"Accept": "text/event-stream"})
+    assert seen["gemini_keys"] == [KEY, KEY]  # embed + answer
+    if failure is None:
+        assert '"answer": "It signs."' in r.text and "event: done" in r.text
+    elif isinstance(failure, httpx.Response):  # refused before the first piece: the JSON route's words and status
+        assert r.json()["detail"] in (visitor.BAD_KEY, errors.KEY_USED_UP) and r.status_code in (400, 429)
+    else:
+        assert "event: error" in r.text and "event: done" not in r.text
+    if failure == "mid-stream refusal":  # the stream still knows whose key was refused
+        assert errors.KEY_USED_UP in r.text
+    for text in (caplog.text, r.text, str(r.headers), *seen["db"]):
+        assert KEY not in text
