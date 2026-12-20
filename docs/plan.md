@@ -166,6 +166,10 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 - ✅ **8.5 Accessibility and simplicity pass:** a UX review against Nielsen's heuristics and WCAG 2.2 AA, then: a one-row top bar with a Menu, "Legend" instead of a second "Key", clearer labels (Simple view, Present, Only the thread, How to move), fewer 3D overlays, merged thread badges, starter questions, Try again on errors, a phone layout.
 - ✅ **8.6 README:** current screenshots and a GIF of the thread.
 
+## Phase 9 — Answer quality (Stage F)
+- ✅ **9.1 Streaming answers:** `POST /repos/{id}/ask` with `Accept: text/event-stream` sends the answer as Server-Sent Events while the model writes it (`delta`, then `done` with the sources and thread, or `error`); `llm.py::stream_llm()` streams from Gemini, Groq and Ollama. Rate limits, quotas, the BYO key and the answer cache run before the first byte, as for JSON; a broken-off answer isn't cached. The UI shows the text as it arrives, draws the thread at `done`, says "Answer ready" once, and falls back to plain JSON if the stream gives nothing.
+  **Done when:** an answer's first words appear before it's finished, and the thread lights up when it is.
+
 ## Later
 Hover-to-focus, search.
 
