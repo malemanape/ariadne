@@ -1,4 +1,6 @@
+import math
 import re
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
@@ -25,6 +27,9 @@ DOWNLOAD_WORKERS = 8  # parallel raw-file downloads; raw.githubusercontent.com i
 HOTSPOT_COMMITS = 30
 
 _client = httpx.Client(timeout=30, follow_redirects=True)
+# Until when (time.time()) GitHub said its API limit is used up: no API request is sent before then. Shared by every
+# visitor, since the limit is per token, or per server IP without one (and Render's free plan shares its IPs).
+_limited_until = 0.0
 
 _URL_RE = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/.*)?$")
 PART = "/tree/HEAD/"  # one folder of a repo, as the "which part first" screen asks for it
@@ -36,6 +41,15 @@ class TooBig(ValueError):
     def __init__(self, files: int, parts: list[dict]):
         super().__init__(f"Too big for one city: {files:,} files. Pick a folder to build first.")
         self.parts = parts
+
+
+class RateLimited(ValueError):
+    """GitHub's API limit is used up until `reset` (time.time() seconds)."""
+
+    def __init__(self, reset: float):
+        minutes = max(1, math.ceil((reset - time.time()) / 60))
+        super().__init__(f"GitHub's request limit for Ariadne is used up. Try again in {minutes} minute{'s' * (minutes > 1)}.")
+        self.reset = reset
 
 
 def parse_repo_url(url: str) -> tuple[str, str]:
@@ -53,14 +67,34 @@ def part_of(url: str) -> str:
 
 
 def _get(url: str) -> httpx.Response:
+    global _limited_until
+    api = url.startswith(API)  # raw.githubusercontent.com has no such limit
+    if api and time.time() < _limited_until:
+        raise RateLimited(_limited_until)
     headers = {"Accept": "application/vnd.github+json"}
     if settings.github_token:
         headers["Authorization"] = f"Bearer {settings.github_token}"
     r = _client.get(url, headers=headers)
+    if api and r.status_code in (403, 429) and (reset := _limit_reset(r)):
+        _limited_until = reset
+        raise RateLimited(reset)
     if r.status_code == 404:
         raise ValueError(f"Not found on GitHub (missing or private): {url}")
     r.raise_for_status()
     return r
+
+
+def _limit_reset(r: httpx.Response) -> float | None:
+    """When a refusal says the limit resets: the primary limit's X-RateLimit-Reset, or a secondary limit's Retry-After.
+    None for any other 403 (a blocked repo, say). At most an hour away, in case a header is odd."""
+    now = time.time()
+    if r.headers.get("x-ratelimit-remaining") == "0" and r.headers.get("x-ratelimit-reset", "").isdigit():
+        reset = float(r.headers["x-ratelimit-reset"])
+    elif r.headers.get("retry-after", "").isdigit():
+        reset = now + float(r.headers["retry-after"])
+    else:
+        return None
+    return min(max(reset, now + 1), now + 3600)
 
 
 def get_default_branch(owner: str, repo: str) -> str:

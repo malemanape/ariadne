@@ -3,7 +3,7 @@
 import httpx
 
 from app.config import settings
-from app.github import TooBig
+from app.github import RateLimited, TooBig
 from app.visitor import BAD_KEY, has_key
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
@@ -44,7 +44,7 @@ def ai_problem(e: httpx.HTTPError) -> tuple[int, str]:
 
 def indexing_problem(e: Exception) -> str:
     """Why a repo couldn't be indexed. Saved with the repo and shown on the problem screen."""
-    if type(e) in (ValueError, TooBig):  # ours, written to be read; subclasses (a JSON error, say) aren't
+    if type(e) in (ValueError, TooBig, RateLimited):  # ours, written to be read; subclasses (a JSON error, say) aren't
         return str(e)
     if from_gemini(e):
         return ai_problem(e)[1]

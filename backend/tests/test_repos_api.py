@@ -331,6 +331,13 @@ def test_hotspots_are_cached_and_failures_are_503(api, monkeypatch):
     r = client.get(f"/repos/{ID}/hotspots")
     assert r.status_code == 503 and "GitHub" in r.json()["detail"]
 
+    def used_up(owner, name):
+        raise main.github.RateLimited(main.github.time.time() + 600)
+
+    monkeypatch.setattr(main.github, "recent_changes", used_up)
+    r = client.get(f"/repos/{ID}/hotspots")
+    assert r.status_code == 503 and "limit for Ariadne is used up. Try again in 10 minutes" in r.json()["detail"]
+
 
 def test_map_builds_from_nodes_and_edges(api, monkeypatch):
     client, _, _ = api

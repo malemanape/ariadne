@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from app.errors import DATABASE_DOWN, ai_problem, indexing_problem
-from app.github import TooBig
+from app.github import RateLimited, TooBig
 
 
 def http_error(url: str, status: int) -> httpx.HTTPStatusError:
@@ -15,6 +15,7 @@ def http_error(url: str, status: int) -> httpx.HTTPStatusError:
 @pytest.mark.parametrize(("error", "says"), [
     (ValueError("No readable text files found in this repo"), "No readable text files"),
     (TooBig(30_500, []), "Pick a folder"),
+    (RateLimited(0), "GitHub's request limit"),
     (http_error("https://api.github.com/repos/o/r", 403), "GitHub"),
     (http_error("https://generativelanguage.googleapis.com/v1beta/models/x", 503), "The AI is busy"),
     (http_error("https://secret-project.supabase.co/rest/v1/nodes", 400), "Something went wrong"),

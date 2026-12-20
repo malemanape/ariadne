@@ -310,7 +310,10 @@ def repo_hotspots(repo_id: UUID):
     try:
         result = github.recent_changes(repo["owner"], repo["name"])
     except (httpx.HTTPError, ValueError) as e:
-        log.warning("Hotspots for %s failed: %s", repo["url"], e)
+        token = "" if settings.github_token else " (no GITHUB_TOKEN: 60 GitHub requests an hour for the server's IP)"
+        log.warning("Hotspots for %s failed: %s%s", repo["url"], e, token)
+        if isinstance(e, github.RateLimited):
+            raise HTTPException(503, str(e)) from None
         raise HTTPException(503, "Couldn't read the commit history from GitHub; it may be busy. Try again later.") from None
     _remember(repo["id"], "hotspots", result)
     return result
