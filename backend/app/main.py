@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+from collections.abc import Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from typing import Literal
 from uuid import UUID
@@ -58,6 +59,7 @@ KEY_CHECK_LIMIT = (10, 60)
 NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
 NEEDS_KEY_TO_ASK = "This city runs on your own free Gemini key. Add one to ask questions, or try an example repo without one."
 FREE_QUESTIONS_USED = "You've used today's free questions. Add your own free Gemini key to keep asking, or come back tomorrow."
+NO_ANSWER = "The AI gave no answer this time. Try again, or word it differently."
 GONE = "This city isn't here any more. Try again from the start screen to rebuild it."
 MAX_QUESTION = 500  # characters
 
@@ -216,29 +218,74 @@ async def repo_events(repo_id: UUID):
 
 @app.post("/repos/{repo_id}/ask")
 def ask(repo_id: UUID, body: AskIn, request: Request):
+    """The answer as JSON; or, with `Accept: text/event-stream`, as it's written (see _answer_events)."""
     repo = _ready_repo(repo_id)
+    streaming = "text/event-stream" in request.headers.get("accept", "")
     # Same repo + same question (case and spacing ignored) -> the same answer, free and not rate-limited.
     key = "ask:" + hashlib.sha256(" ".join(body.question.lower().split()).encode()).hexdigest()
     if (cached := _cached(repo["id"], key)) is not None:
-        return cached
+        return _sse([_event("delta", {"text": cached["answer"]}), _event("done", cached)]) if streaming else cached
     _allow_ai(request, repo, "question")
-    with _ai_errors("Ask"):
-        result = retrieval.answer(repo["id"], body.question)
-    _remember(repo["id"], key, result)
-    return result
+    if not streaming:
+        with _ai_errors("Ask"):
+            result = retrieval.answer(repo["id"], body.question)
+        _remember(repo["id"], key, result)
+        return result
+    # Everything up to the first piece runs before the response starts, so its failures get the JSON route's statuses.
+    with _ai_errors("Ask", ValueError):  # ValueError: a streamed event that isn't JSON, or an error event
+        asked = retrieval.prepare(repo["id"], body.question)
+        pieces = retrieval.stream(asked)
+        if (first := next(pieces, None)) is None:
+            raise KeyError("no text")
+    return _sse(_answer_events(repo["id"], key, asked, first, pieces))
+
+
+def _answer_events(repo_id: str, key: str, asked: retrieval.Asked, first: str, rest: Iterator[str]) -> Iterator[str]:
+    """`delta` {text} per piece, then `done` {answer, sources, node_ids, read}; `error` {detail} if the reply breaks off."""
+    pieces = [first]
+    yield _event("delta", {"text": first})
+    try:
+        for piece in rest:
+            pieces.append(piece)
+            yield _event("delta", {"text": piece})
+    except Exception as e:  # the status line is already sent: say it in an event, and keep a half answer out of the cache
+        if (problem := _ai_problem("Ask", e)) is None:
+            log.exception("Ask stream failed")
+            problem = (500, "Something went wrong on the server. Try again in a minute.")
+        yield _event("error", {"detail": problem[1]})
+        return
+    result = retrieval.finish(asked, "".join(pieces))
+    _remember(repo_id, key, result)
+    yield _event("done", result)
+
+
+def _event(name: str, data: dict) -> str:
+    return f"event: {name}\ndata: {json.dumps(data)}\n\n"
+
+
+def _sse(events: Iterable[str]) -> StreamingResponse:
+    # X-Accel-Buffering: tells nginx-style proxies to pass each event on instead of holding the whole reply.
+    return StreamingResponse(events, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _ai_problem(what: str, e: Exception) -> tuple[int, str] | None:
+    """A provider failure -> (status, message) the UI can show, or None if it isn't one."""
+    if isinstance(e, (httpx.HTTPStatusError, httpx.TransportError)):
+        log.warning("%s failed: %r", what, e)
+        return ai_problem(e)
+    if isinstance(e, (KeyError, IndexError, ValueError)):  # a reply without text: Gemini filtered it, say
+        log.warning("%s: unexpected reply, %r", what, e)
+        return 503, NO_ANSWER
+    return None
 
 
 @contextmanager
-def _ai_errors(what: str):
+def _ai_errors(what: str, *also: type[Exception]):
     """Provider failures -> a clear message the UI can show."""
     try:
         yield
-    except (httpx.HTTPStatusError, httpx.TransportError) as e:
-        log.warning("%s failed: %r", what, e)
-        raise HTTPException(*ai_problem(e)) from None
-    except (KeyError, IndexError) as e:  # a reply without text: Gemini filtered it, say
-        log.warning("%s: unexpected reply, %r", what, e)
-        raise HTTPException(503, "The AI gave no answer this time. Try again, or word it differently.") from None
+    except (httpx.HTTPStatusError, httpx.TransportError, KeyError, IndexError, *also) as e:
+        raise HTTPException(*_ai_problem(what, e)) from None
 
 
 @app.get("/repos/{repo_id}/tour")

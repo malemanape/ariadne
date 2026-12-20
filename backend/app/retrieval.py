@@ -1,10 +1,12 @@
 import re
 from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 from app import db
 from app.embeddings import embed
 from app.languages import language_of
-from app.llm import ask_llm
+from app.llm import ask_llm, stream_llm
 
 TOP_K = 8
 # 1-hop expansion: up to this many neighbours of the top-k hits, most-linked first.
@@ -22,8 +24,27 @@ SYSTEM = (
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [3] or [3, 5]
 
 
+@dataclass
+class Asked:
+    """A question with its context, ready for the LLM: what answer() needs before and after the call."""
+
+    prompt: str
+    hits: list[dict]
+    nodes: list[dict]  # hits, then neighbours; excerpt [i] is nodes[i - 1]
+
+
 def answer(repo_id: str, question: str) -> dict:
     """Embed the question -> top-k similar nodes + their 1-hop neighbours -> ask the LLM with them as context."""
+    asked = prepare(repo_id, question)
+    return finish(asked, ask_llm(asked.prompt, SYSTEM))
+
+
+def stream(asked: Asked) -> Iterator[str]:
+    """The reply to a prepared question, piece by piece; pass the joined pieces to finish()."""
+    return stream_llm(asked.prompt, SYSTEM)
+
+
+def prepare(repo_id: str, question: str) -> Asked:
     hits = db.match_nodes(repo_id, embed([question])[0], k=TOP_K)
     nodes = hits + neighbors(hits)
     context = "\n\n".join(
@@ -31,9 +52,15 @@ def answer(repo_id: str, question: str) -> dict:
         f"```{language_of(n['path']) or ''}\n{n['code'][: MAX_CODE_CHARS if i <= len(hits) else NEIGHBOR_CODE_CHARS]}\n```"
         for i, n in enumerate(nodes, 1)
     )
-    text, order = thread(ask_llm(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", SYSTEM), len(nodes))
+    return Asked(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", hits, nodes)
+
+
+def finish(asked: Asked, reply: str) -> dict:
+    """The finished reply -> the answer, its sources and the thread, from the citations in it."""
+    nodes = asked.nodes
+    text, order = thread(reply, len(nodes))
     # No citations: list the hits as sources, but there's no thread to draw.
-    shown = [nodes[i - 1] for i in order] or hits
+    shown = [nodes[i - 1] for i in order] or asked.hits
     sources = [
         {"node_id": n["id"], "kind": n["kind"], "name": n["name"], "file_path": n["path"], "start_line": n["start_line"], "end_line": n["end_line"]}
         for n in shown
