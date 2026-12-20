@@ -61,3 +61,14 @@ it('does not ask twice once text has been shown', async () => {
   await expect(askStream('/x', {}, { onDelta: () => {} })).rejects.toThrow('cut off')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+it('lets go of the stream once done arrives, without waiting for the server to close it', async () => {
+  const cancel = vi.fn()
+  const body = new ReadableStream<Uint8Array>({
+    start(c) { c.enqueue(new TextEncoder().encode(`event: done\ndata: ${JSON.stringify(DONE)}\n\n`)) },  // never closed
+    cancel,
+  })
+  serve({ ok: true, headers: new Headers({ 'content-type': 'text/event-stream' }), body })
+  expect(await askStream('/x', {}, { onDelta: () => {} })).toEqual(DONE)
+  expect(cancel).toHaveBeenCalled()
+})
