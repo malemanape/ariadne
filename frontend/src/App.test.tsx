@@ -91,6 +91,60 @@ it('shows the question with a thinking note while it waits for the answer, and a
   await waitFor(() => expect(screen.getByRole('button', { name: 'Ask' }).getAttribute('aria-busy')).toBe('false'))
 })
 
+// An event-stream reply whose events the test sends one at a time.
+function streamed() {
+  let send: (event: string, data: unknown) => void = () => {}, end = () => {}
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      send = (event, data) => c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+      end = () => c.close()
+    },
+  })
+  return { res: { ok: true, headers: new Headers({ 'content-type': 'text/event-stream' }), body }, send: (e: string, d: unknown) => send(e, d), end: () => end() }
+}
+const asks = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/ask')).length
+
+it('shows the answer as it is written, then its thread, and says once that it is ready', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.change(await screen.findByLabelText('Question'), { target: { value: 'Where is a.py used?' } })
+  const before = asks()
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await screen.findByText('Thinking about your question…')
+  const reply = streamed()
+  act(() => answer(reply.res))
+  await act(async () => reply.send('delta', { text: 'It is imported in [1]' }))
+  expect(await screen.findByText('It is imported in [1]')).toBeTruthy()  // a plain number until the thread is known
+  expect(screen.queryByText('Thinking about your question…')).toBeNull()
+  expect(screen.getByRole('article', { name: 'The answer so far' }).getAttribute('aria-busy')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Asking…' }).getAttribute('aria-busy')).toBe('true')
+  expect(screen.queryByText('Answer ready')).toBeNull()  // nothing announced per piece
+  const source = { node_id: 'a', kind: 'file', name: 'pkg/a.py', file_path: 'pkg/a.py', start_line: 1, end_line: 1 }
+  await act(async () => { reply.send('done', { answer: 'It is imported in [1].', sources: [source], node_ids: ['a'] }); reply.end() })
+  expect(await screen.findByRole('button', { name: 'Go to step 1' })).toBeTruthy()
+  expect(await screen.findByText('view: thread, 1 steps, heat off, blast off')).toBeTruthy()
+  expect(screen.queryByRole('article', { name: 'The answer so far' })).toBeNull()
+  expect(screen.getByText('Answer ready').getAttribute('aria-live')).toBe('polite')
+  expect(asks()).toBe(before + 1)  // streamed: no second, plain request
+})
+
+it('asks again for a plain answer when the stream gives nothing', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.change(await screen.findByLabelText('Question'), { target: { value: 'How?' } })
+  const before = asks()
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(asks()).toBe(before + 1))
+  const reply = streamed()
+  act(() => answer(reply.res))
+  await act(async () => reply.end())
+  await waitFor(() => expect(asks()).toBe(before + 2))
+  act(() => answer({ ok: true, json: async () => ({ answer: 'Like this.', sources: [], node_ids: [] }) }))
+  expect(await screen.findByText('Like this.')).toBeTruthy()
+})
+
 it('shows that the city is opening after an example is picked, and takes no second click', async () => {
   localStorage.clear()
   render(<App />)
