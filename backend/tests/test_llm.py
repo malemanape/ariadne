@@ -107,3 +107,78 @@ def test_429_gives_up_after_max_retries(monkeypatch, sleeps):
     with pytest.raises(httpx.HTTPStatusError):
         llm.ask_llm("q")
     assert len(calls) == 3 and sleeps == [1.0, 2.0]
+
+
+def chunked(*parts: bytes, status: int = 200) -> httpx.Response:
+    """A response whose body arrives in these network reads."""
+    return httpx.Response(status, content=iter(parts))
+
+
+def test_gemini_streams_server_sent_events(monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+    monkeypatch.setattr(settings, "llm_model", "gemini-x")
+    monkeypatch.setattr(settings, "gemini_api_key", "g-key")
+    seen = replies(monkeypatch, chunked(
+        b'data: {"candidates": [{"content": {"parts": [{"text": "It "}], "role": "model"}}]}\r\n\r\n',
+        b'data: {"candidates": [{"content": {"parts": [{"text": "si',  # an event split across two network reads
+        b'gns."}]}}]}\r\n\r\ndata: {"candidates": [{"finishReason": "STOP"}], "usageMetadata": {}}\r\n\r\n',
+    ))
+    assert list(llm.stream_llm("q", system="be brief")) == ["It ", "signs."]
+    req = seen[0]
+    assert req.url.path.endswith("/models/gemini-x:streamGenerateContent") and req.url.params["alt"] == "sse"
+    assert req.headers["x-goog-api-key"] == "g-key"
+    body = json.loads(req.content)
+    assert body["systemInstruction"]["parts"][0]["text"] == "be brief" and body["contents"][0]["parts"][0]["text"] == "q"
+
+
+def test_groq_streams_openai_style_deltas(monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "q-key")
+    seen = replies(monkeypatch, chunked(
+        b'data: {"choices": [{"delta": {"role": "assistant"}}]}\n\n',
+        b'data: {"choices": [{"delta": {"content": "hi"}}]}\n\ndata: {"choices": [{"delta": {"content": " there"}}]}\n\n',
+        b'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\ndata: [DONE]\n\n',
+    ))
+    assert list(llm.stream_llm("q", system="s")) == ["hi", " there"]
+    assert seen[0].headers["authorization"] == "Bearer q-key"
+    assert json.loads(seen[0].content)["stream"] is True
+
+
+def test_ollama_streams_json_lines(monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    seen = replies(monkeypatch, chunked(
+        b'{"message": {"role": "assistant", "content": "hi"}, "done": false}\n{"message": {"content": " the',
+        b're"}, "done": false}\n{"message": {"content": ""}, "done": true}\n',
+    ))
+    assert list(llm.stream_llm("q")) == ["hi", " there"]
+    assert seen[0].url.path == "/api/chat" and json.loads(seen[0].content)["stream"] is True
+
+
+def test_a_stream_sends_nothing_until_read_and_retries_before_the_first_piece(monkeypatch, sleeps):
+    calls = replies(monkeypatch, httpx.Response(503), chunked(b'{"message": {"content": "hi"}}\n'))
+    pieces = llm.stream_llm("q")
+    assert calls == []
+    assert list(pieces) == ["hi"]
+    assert len(calls) == 2 and sleeps == [1.0]
+
+
+def test_a_refused_stream_raises_with_the_refusal_read(monkeypatch, sleeps):
+    replies(monkeypatch, chunked(b'{"error": "quota PerDay"}', status=429))
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        next(llm.stream_llm("q"))
+    assert "PerDay" in e.value.response.text and sleeps == []  # the daily quota isn't waited on, as in ask_llm
+
+
+def test_an_error_after_the_reply_began_raises_without_its_message(monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "q-key")
+    replies(monkeypatch, chunked(b'data: {"choices": [{"delta": {"content": "hi"}}]}\n\ndata: {"error": {"message": "secret"}}\n\n'))
+    pieces = llm.stream_llm("q")
+    assert next(pieces) == "hi"
+    with pytest.raises(ValueError) as e:
+        next(pieces)
+    assert "secret" not in str(e.value)
+
+
+def test_sse_data_joins_an_events_lines():
+    assert list(llm.sse_data(["event: x", "data: a", "data:b", "", "", ": comment", "data: c"])) == ["a\nb", "c"]
