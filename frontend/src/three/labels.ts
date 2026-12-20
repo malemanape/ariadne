@@ -45,6 +45,18 @@ export function declutter(boxes: Rect[], gap = 4) {
   })
 }
 
+// A box that would sit under a panel over the scene (the dock, the map) moves to its left, or above it where the left
+// has no room, so no name hides behind one.
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+export function clearOf(box: Rect, avoid: Rect[], gap = 4): Rect {
+  let at = box
+  for (const r of avoid) {
+    if (!overlaps(at, r)) continue
+    at = r.x - at.w - gap >= gap ? { ...at, x: r.x - at.w - gap } : { ...at, y: Math.max(gap, r.y - at.h - gap) }
+  }
+  return at
+}
+
 export function createLabels(container: HTMLElement) {
   const layer = document.createElement('div')
   layer.className = 'pointer-events-none absolute inset-0 overflow-hidden'
@@ -84,7 +96,7 @@ export function createLabels(container: HTMLElement) {
   }
 
   const p = new THREE.Vector3()
-  function update(camera: THREE.Camera) {
+  function update(camera: THREE.Camera, avoid: Rect[] = []) {
     const w = layer.clientWidth, h = layer.clientHeight
     const on: { l: Label; rank: number; box: Rect }[] = []
     for (const l of labels) {
@@ -95,7 +107,8 @@ export function createLabels(container: HTMLElement) {
       if (sx < 0 || sx > w || sy < 0 || sy > h) continue  // its place is off screen
       const x = l.side === 'left' ? sx - l.w : sx - l.w / 2, y = l.side === 'left' ? sy - l.h / 2 : sy - l.h
       // Keep the whole name on screen.
-      on.push({ l, rank: l.rank(), box: { x: Math.round(Math.min(Math.max(4, x), w - l.w - 4)), y: Math.round(Math.min(Math.max(4, y), h - l.h - 4)), w: l.w, h: l.h, nudge: l.nudge } })
+      const box = { x: Math.round(Math.min(Math.max(4, x), w - l.w - 4)), y: Math.round(Math.min(Math.max(4, y), h - l.h - 4)), w: l.w, h: l.h, nudge: l.nudge }
+      on.push({ l, rank: l.rank(), box: clearOf(box, avoid) })
     }
     on.sort((a, b) => a.rank - b.rank)
     const kept = declutter(on.map((o) => o.box))
