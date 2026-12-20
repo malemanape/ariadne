@@ -130,6 +130,38 @@ def test_every_wait_ends_by_the_llm_timeout(monkeypatch, sleeps):
     assert all(t <= 20 for t in calls[0].extensions["timeout"].values())
 
 
+def test_an_overloaded_model_falls_back_to_the_other_one(monkeypatch, sleeps):
+    monkeypatch.setattr(settings, "llm_max_retries", 1)
+    monkeypatch.setattr(settings, "llm_fallback_model", "small-model")
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content)["model"])
+        return httpx.Response(503) if seen[-1] == "test-model" else httpx.Response(200, json={"message": {"content": "hi"}})
+
+    monkeypatch.setattr(llm, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert llm.ask_llm("q") == "hi"
+    assert seen == ["test-model", "test-model", "small-model"]
+
+
+@pytest.mark.parametrize("status", [429, 400])
+def test_only_overload_falls_back(monkeypatch, sleeps, status):
+    monkeypatch.setattr(settings, "llm_max_retries", 0)
+    monkeypatch.setattr(settings, "llm_fallback_model", "small-model")
+    calls = replies(monkeypatch, httpx.Response(status))
+    with pytest.raises(httpx.HTTPStatusError):
+        llm.ask_llm("q")
+    assert len(calls) == 1
+
+
+def test_a_stream_falls_back_before_its_first_piece(monkeypatch, sleeps):
+    monkeypatch.setattr(settings, "llm_max_retries", 0)
+    monkeypatch.setattr(settings, "llm_fallback_model", "small-model")
+    calls = replies(monkeypatch, httpx.Response(503), chunked(b'{"message": {"content": "hi"}}\n'))
+    assert list(llm.stream_llm("q")) == ["hi"]
+    assert [json.loads(c.content)["model"] for c in calls] == ["test-model", "small-model"]
+
+
 def chunked(*parts: bytes, status: int = 200) -> httpx.Response:
     """A response whose body arrives in these network reads."""
     return httpx.Response(status, content=iter(parts))

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["gemini", "groq", "ollama"]
     llm_model: str
     llm_max_retries: int = Field(3, ge=0)  # on 429/503; small, since a user is waiting on /ask
+    llm_fallback_model: str | None = None  # same provider; tried when LLM_MODEL stays overloaded (503) after its retries
     llm_timeout: float = Field(90, gt=0)  # seconds for one LLM call, retries included (to the first piece when streamed)
     supabase_url: str
     supabase_key: str
