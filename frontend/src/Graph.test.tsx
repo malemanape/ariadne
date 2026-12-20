@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Graph from './Graph'
 
@@ -37,6 +37,18 @@ describe('Graph 2D / 3D', () => {
     knots[1].click()
     expect(onStep).toHaveBeenCalledWith(2)
   })
+
+  it('collapses several steps on one card into one badge beside it, the current step highlighted', async () => {
+    const onStep = vi.fn()
+    const thread = [THREAD[0], THREAD[1], THREAD[0], THREAD[0], THREAD[0]]
+    render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={thread} step={2} onStep={onStep} />)
+    const badge = await screen.findByRole('button', { name: 'Steps 1, 3–5: a.py' })
+    expect(badge.textContent).toBe('1·3–5')
+    expect(screen.getAllByRole('button', { name: /^Steps? \d/ })).toHaveLength(2)
+    fireEvent.click(badge)
+    fireEvent.click(screen.getAllByRole('button', { name: /a\.py/ }).at(-1)!)
+    expect(onStep).toHaveBeenCalledWith(5)
+  })
 })
 
 describe('Graph 2D cards', () => {
@@ -53,5 +65,13 @@ describe('Graph 2D cards', () => {
     render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={[]} />)
     expect(await screen.findByText('Signs values and checks signatures')).toBeTruthy()
     expect(screen.getByText('a.py')).toBeTruthy()
+  })
+
+  it('keeps the legend folded behind its button', async () => {
+    render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={[]} />)
+    const button = await screen.findByRole('button', { name: 'Legend' })
+    expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
+    fireEvent.click(button)
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/a doc/)
   })
 })

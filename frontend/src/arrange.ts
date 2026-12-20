@@ -97,6 +97,19 @@ export function landmarks(nodes: GraphNode[], edges: GraphEdge[]) {
   return [...(entry ? [entry.id] : []), ...top.map((n) => n.id)]
 }
 
+// Cards in a small group with no landmark, such as a docs folder's one file: they keep their name too, so no group
+// shows only icons when zoomed out.
+const FEW = 3
+export function loners(nodes: GraphNode[], level: 'file' | 'function', marked: string[]) {
+  const groups = new Map<string, GraphNode[]>()
+  for (const n of nodes) {
+    const g = level === 'file' ? folderOf(n.path) : n.path
+    groups.set(g, [...(groups.get(g) ?? []), n])
+  }
+  const named = new Set(marked)
+  return [...groups.values()].filter((g) => g.length <= FEW && !g.some((n) => named.has(n.id))).flat().map((n) => n.id)
+}
+
 // A file's name, with its folder in front only where two files share it.
 export function shortNames(nodes: GraphNode[]) {
   const files = nodes.filter((n) => n.kind === 'file'), seen = new Map<string, number>()

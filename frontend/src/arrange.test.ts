@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { H, landmarks, layoutGraph, shortNames, spread, W } from './arrange'
+import { H, landmarks, layoutGraph, loners, shortNames, spread, W } from './arrange'
 
 const file = (path: string) => ({ id: path, kind: 'file', name: path, path, start_line: 1, end_line: 9 })
 const edge = (source_id: string, target_id: string) => ({ source_id, target_id })
@@ -24,6 +24,11 @@ describe('2D layout', () => {
     expect(marks.slice(0, 2)).toEqual(['app.py', 'pkg/core.py'])
     expect(marks).toHaveLength(11)
     expect(shortNames([file('a/util.py'), file('b/util.py'), file('b/x.py')])).toEqual(new Map([['a/util.py', 'a/util.py'], ['b/util.py', 'b/util.py'], ['b/x.py', 'x.py']]))
+  })
+
+  it('names every card of a small folder that has no landmark, like a docs folder with one file', () => {
+    const nodes = ['pkg/a.py', 'pkg/b.py', 'docs/index.md', 'big/1.py', 'big/2.py', 'big/3.py', 'big/4.py'].map(file)
+    expect(loners(nodes, 'file', ['pkg/a.py'])).toEqual(['docs/index.md'])
   })
 
   it('moves a name that would cover another', () => {
