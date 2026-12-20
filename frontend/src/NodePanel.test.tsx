@@ -49,8 +49,9 @@ describe('NodePanel while loading', () => {
   it('says it is reading the code until the node arrives, then summarizing until the summary does', async () => {
     let code: (res: unknown) => void = () => {}, summary = code
     vi.stubGlobal('fetch', vi.fn((url: string) => new Promise((done) => { if (url.endsWith('/summary')) summary = done; else code = done })))
-    render(<NodePanel repoId="r" repoUrl="u" nodeId="f" onSelect={() => {}} onClose={() => {}} onImpact={() => {}} />)
+    render(<NodePanel repoId="r" repoUrl="u" nodeId="f" title="signer.py" onSelect={() => {}} onClose={() => {}} onImpact={() => {}} />)
     expect(await screen.findByText('Reading the code…')).toBeTruthy()
+    expect(screen.getByRole('heading').textContent).toBe('signer.py')  // the name it already knows, never a dash
     await act(async () => code({ ok: true, json: async () => FILE }))
     expect(screen.queryByText('Reading the code…')).toBeNull()
     expect(await screen.findByText('Summarizing…')).toBeTruthy()
