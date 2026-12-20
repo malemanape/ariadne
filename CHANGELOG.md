@@ -1,0 +1,38 @@
+# Changelog
+
+## v2.0.0 — 2026-12-20: live on the web
+
+Ariadne is public: [ariadne-dun.vercel.app](https://ariadne-dun.vercel.app).
+
+### Added
+- **The pixel city in 3D** (three.js): islands and districts for folders, keeps for files, roads and bridges for imports, gates for web routes, a sky that changes with the mode. Move between the archipelago, an island and a building.
+- **Inside a file**: floors are classes, rooms are functions, with beads, scrolls and workbenches that show structure.
+- **Present mode** flies the camera along the thread; the cast (Ariadne and friends) walks it.
+- **Streaming answers** over SSE, with a JSON fallback.
+- **List view**, `Ctrl K` jump to any file or function, a hover card and a code panel.
+- **Many languages**: classes and functions for 16 languages, imports for JS/TS, Java/Kotlin, Go, Rust and C/C++; Markdown, skills, notebooks, config files and plain-text repos.
+- **Blast radius** with "Explain why", **guided tour**, **hotspots**, and **FastAPI/Flask routes** (with same-file router prefixes).
+- **Ready for the public**: bring-your-own Gemini key, rate limits, a daily cap, an answer cache, example repos, a "waking up" screen, error and 404 pages, a logo.
+
+### Changed
+- First load is about 5× smaller: the 3D view loads only when opened.
+- Loading notes everywhere something takes time, starter questions, clearer controls and legend after a UX and accessibility pass (0 axe violations on the main screens).
+
+### Fixed (pre-release check)
+- The 3D view says it needs WebGL instead of building forever on devices without it.
+- Leaving a repo mid-answer no longer drops that answer into the next repo; its stream is stopped.
+- Answer streams close as soon as the answer is done; Tab stays inside the key dialog and Jump to.
+- Security headers on Vercel stop other sites from framing the app (and its key dialog).
+- A repo link with `.` or `..` as owner or name is refused.
+- Every LLM call has a total time limit (`LLM_TIMEOUT`, 90 s), retry waits are capped, and an optional `LLM_FALLBACK_MODEL` takes over when the main model stays overloaded.
+- GitHub calls pause while its rate limit is used up, with a clear message; uncached Hotspots are limited per visitor.
+- Two visitors adding the same repo at once get one city; the rate limiter no longer grows without end.
+
+### Deploy
+- Frontend on Vercel, backend on Render (Singapore), database on Supabase. See `docs/deploy.md`.
+- Run `backend/migrations/010_grants.sql` on an existing database.
+- Set `GITHUB_TOKEN` on Render (no scopes needed) so Hotspots keep working.
+
+## v1.0 — 2026-12-07: first complete local version
+
+Paste a GitHub repo, get its graph from tree-sitter, ask a question, and the answer lights up a numbered thread through the code.
