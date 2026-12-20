@@ -23,7 +23,7 @@ describe('Graph 2D / 3D', () => {
     const current = async () => (await screen.findByRole('button', { current: 'step' })).textContent
     expect(await current()).toBe('1')
     rerender(<Graph {...props} as="3D" />)
-    expect(screen.getByText('3D at step 1')).toBeTruthy()
+    expect(await screen.findByText('3D at step 1')).toBeTruthy()  // the 3D view loads on demand
     rerender(<Graph {...props} />)
     await screen.findByText('a.py')
     expect(await current()).toBe('1')

@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, BackgroundVariant, Controls, getSmoothStepPath, MarkerType, Panel, Position, ReactFlow, ViewportPortal, type Edge, type EdgeProps, type Node, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import { H, landmarks, languageDot, layoutGraph, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
-import Graph3D from './Graph3D'
 import type { RepoMap } from './three/scene'
 import ListView from './ListView'
 import HoverCard from './HoverCard'
 import Knot from './Knot'
 import { buildingFor, buildingLabel } from './three/layout'
 import { fileName } from './steps'
+
+// three.js is most of the code: load the 3D view only when someone opens it.
+const Graph3D = lazy(() => import('./Graph3D'))
 import { useReducedMotion } from './useReducedMotion'
 
 // `kind` and `name`: what the step is, for an answer's steps (a tour's stops are files).
@@ -350,7 +352,13 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       </div>
     )
   }
-  if (as === '3D') return <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} />
+  if (as === '3D') {
+    return (
+      <Suspense fallback={<p role="status" className="p-3">Raising the city…</p>}>
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} />
+      </Suspense>
+    )
+  }
   if (error || !view || view.nodes.length === 0) {
     return (
       <div>

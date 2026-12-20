@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { API, api, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
 import ErrorNote from './ErrorNote'
 import KeyDialog from './KeyDialog'
 import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
-import Graph, { type Hotspots, type Impact, type Level, type Mode, type View } from './Graph'
+import type { Hotspots, Impact, Level, Mode, View } from './Graph'
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
 import NextSteps from './NextSteps'
@@ -19,6 +19,9 @@ import { fileName } from './steps'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
 import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
+
+// The graph views (React Flow, three.js) load once a city is ready, so the Start screen opens fast.
+const Graph = lazy(() => import('./Graph'))
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
 type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; error?: string }
@@ -423,13 +426,15 @@ export default function App() {
             {presenting && <button autoFocus className="btn absolute top-3 right-3 z-30 min-h-11" onClick={() => present(false)} aria-keyshortcuts="P">Exit presenter mode <kbd aria-hidden className="ml-1 font-mono">P</kbd></button>}
             {intro && !presenting && <Intro onClose={() => setIntro(false)} />}
             <div className="min-h-0 flex-1">
-              <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
-                selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
-                thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
-                impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
-                map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
-                presenting={presenting} onPresent={() => present(true)}
-                focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
+              <Suspense fallback={<p role="status" className="p-3">Raising the city…</p>}>
+                <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
+                  selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
+                  thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
+                  impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
+                  map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
+                  presenting={presenting} onPresent={() => present(true)}
+                  focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
+              </Suspense>
             </div>
             {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} arrows={view !== '3D'} />}
             {presenting && tour && <ThreadPlayer steps={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s ?? tour.stops.length })} arrows={false} />}
