@@ -5,6 +5,7 @@ import BlastRadius from './BlastRadius'
 import Busy from './Busy'
 import ErrorNote from './ErrorNote'
 import KeyDialog from './KeyDialog'
+import Menu from './Menu'
 import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
 import type { Hotspots, Impact, Level, Mode, View } from './Graph'
 import HotspotList from './HotspotList'
@@ -16,7 +17,8 @@ import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
 import NodePanel, { type Source } from './NodePanel'
 import StepList from './StepList'
-import { fileName } from './steps'
+import { starters } from './starters'
+import { fileName, stepName } from './steps'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
 import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
@@ -34,8 +36,26 @@ const MODES: [Mode, string, string][] = [
   ['blast', 'Blast radius', 'bg-impact'],
 ]
 const NO_STEPS: Source[] = []
+// A pixel speech bubble for Ask on the folded rail.
+const SPEECH = (
+  <svg viewBox="0 0 8 8" className="size-4" fill="currentColor" shapeRendering="crispEdges"><path d="M0 1h8v5H4L2 8V6H0z" /></svg>
+)
 // An answer's thread: its sources, in the order the answer cites them. None when it cites nothing.
 const stepsOf = (t: Turn | undefined) => (t?.node_ids?.length ? t.sources ?? NO_STEPS : NO_STEPS)
+
+// A name for the code panel's title before the code arrives: from the thread, else from the repo map.
+function nameOf(id: string, thread: Source[] | TourStop[], map: RepoMap | null) {
+  const s = thread.find((t) => t.node_id === id)
+  if (s) return stepName(s)
+  for (const f of map?.files ?? []) {
+    if (f.id === id) return fileName(f.path)
+    for (const sec of f.sections) {
+      if (sec.class?.id === id) return sec.class.name
+      const fn = sec.functions.find((x) => x.id === id)
+      if (fn) return sec.class ? `${sec.class.name}.${fn.name}` : fn.name
+    }
+  }
+}
 
 // The 3 files most other files import (from the parsed import edges): a good place to start a blast radius.
 function mostImported(map: RepoMap | null) {
@@ -109,6 +129,7 @@ export default function App() {
   }, [repoId, ready])
   const repoMap = map && map.repo === repoId ? map.map : null
   const mapLoading = ready && map?.repo !== repoId
+  const firstQuestions = starters(repoMap)
   // Jump to: Ctrl K / Cmd K or the Search button.
   const [jumping, setJumping] = useState(false)
   const [jump, setJump] = useState<{ id: string; n: number } | null>(null)
@@ -219,10 +240,12 @@ export default function App() {
     }
   }
 
-  async function ask(e: FormEvent) {
+  const ask = (e: FormEvent) => {
     e.preventDefault()
-    if (!repo || !question.trim() || asking !== null) return
-    const q = question
+    send(question)
+  }
+  async function send(q: string) {
+    if (!repo || !q.trim() || asking !== null) return
     setQuestion('')
     setAsking(q)
     try {
@@ -243,10 +266,13 @@ export default function App() {
     setMode(next)
     setSelected(null)  // the side column shows the mode's own panel
     if (next === 'blast' && selected && selected !== blastRoot) startBlast(selected)
-    if (next === 'hotspots' && !heat && repo) {
-      setHeatError('')
-      api<Hotspots>(`/repos/${repo.id}/hotspots`).then(setHeat, (e: Error) => setHeatError(e.message))
-    }
+    if (next === 'hotspots' && !heat) loadHeat()
+  }
+
+  function loadHeat() {
+    if (!repo) return
+    setHeatError('')
+    api<Hotspots>(`/repos/${repo.id}/hotspots`).then(setHeat, (e: Error) => setHeatError(e.message))
   }
 
   function startBlast(id: string) {
@@ -317,20 +343,33 @@ export default function App() {
 
   const answers = (
     <>
+      {turns.length === 0 && !tour && asking === null && (
+        <div className="space-y-3">
+          <p className="text-sm text-soft">Ask how something works. The answer lights up the thread: a numbered path through the code.</p>
+          {firstQuestions.length > 0 && (
+            <ul aria-label="Questions to start with" className="space-y-2">
+              {firstQuestions.map((q) => (
+                <li key={q}>
+                  <button className="flex min-h-11 w-full items-center gap-2 border-2 border-thread bg-bg px-3 py-2 text-left text-sm hover:bg-slate" onClick={() => send(q)}>
+                    <span aria-hidden className="size-2.5 shrink-0 bg-thread" />{q}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {tour ? (
         <Tour stops={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s })}
           onEnd={() => setTour(null)} onSelect={setSelected} />
       ) : (
         <div className="space-y-1">
-          <button className="btn min-h-11" onClick={takeTour} disabled={touring} aria-busy={touring}>
+          <button className="link min-h-11 text-sm text-soft hover:text-ink" onClick={takeTour} disabled={touring} aria-busy={touring}>
             {touring ? 'Preparing the tour…' : 'Take the tour'}
           </button>
           {touring && <Busy label="Picking the stops for your tour…" />}
           {tourError && <ErrorNote text={tourError} />}
         </div>
-      )}
-      {turns.length === 0 && !tour && asking === null && (
-        <p className="text-sm text-soft">Ask how something works. The answer lights up the thread: a numbered path through the code.</p>
       )}
       {turns.map((t, i) => {
         const path = stepsOf(t)
@@ -387,23 +426,25 @@ export default function App() {
 
   return (
     <main className="flex min-h-dvh flex-col md:h-dvh">
-      <header hidden={presenting && ready} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-slate px-4 py-2">
-        <h1 className="flex items-center gap-2 font-pixel text-2xl font-normal"><img src="/favicon.svg" alt="" className="size-8" />Ariadne</h1>
-        {repo && <span className="border-2 border-stone bg-slate px-2 font-mono text-sm">{repoName(repo.url)}</span>}
+      <header hidden={presenting && ready} className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b-2 border-slate px-4 py-2">
+        <h1 className="flex items-center gap-2 font-pixel text-2xl font-normal max-sm:order-first"><img src="/favicon.svg" alt="" className="size-8" />Ariadne</h1>
+        {repo && <span className="max-w-36 truncate xl:max-w-64 border-2 border-stone bg-slate px-2 font-mono text-sm" title={repo.url}>{repoName(repo.url)}</span>}
         {ready && (
           <div role="group" aria-label="Mode" className="flex border-2 border-stone">
             {MODES.map(([id, name, color]) => (
               <button key={id} aria-pressed={mode === id} onClick={() => changeMode(id)}
-                className={`label min-h-11 px-3 ${mode === id ? `${color} text-bg` : 'bg-slate text-ink hover:bg-stone'}`}>
+                className={`label min-h-11 px-2.5 ${mode === id ? `${color} text-bg` : 'bg-slate text-ink hover:bg-stone'}`}>
                 {name}
               </button>
             ))}
           </div>
         )}
         {ready && (
-          <button className="btn flex min-h-11 items-center gap-2 normal-case md:ml-auto" onClick={() => setJumping(true)} aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
-            <span aria-hidden>⌕</span> Search files and functions
-            <kbd className="border border-stone px-1 font-mono text-sm text-light">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
+          <button className="btn flex min-h-11 min-w-11 items-center justify-center gap-2 normal-case sm:ml-auto" onClick={() => setJumping(true)}
+            aria-label="Search files and functions" title={`Search (${mac ? '⌘ K' : 'Ctrl K'})`} aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
+            <span aria-hidden className="text-xl leading-none">⌕</span>
+            {/* The shortcut only helps with a keyboard, and only wide screens have room for it. */}
+            <kbd aria-hidden className="hidden border border-stone px-1 font-mono text-sm text-light xl:pointer-fine:inline">{mac ? '⌘ K' : 'Ctrl K'}</kbd>
           </button>
         )}
         {ready && (
@@ -416,16 +457,13 @@ export default function App() {
             ))}
           </div>
         )}
-        {ready && <button className="btn min-h-11 min-w-11" aria-label="How Ariadne works" title="How Ariadne works" aria-pressed={intro} onClick={() => setIntro(!intro)}>?</button>}
-        {/* Short labels on phones, so the top bar stays one row. */}
-        <button className={`btn min-h-11 ${ready ? '' : 'ml-auto'}`} aria-label="Gemini key" onClick={openKeyDialog}>
-          <span className="sm:hidden">Key</span><span className="hidden sm:inline">Gemini key</span>
-        </button>
-        {(repo || repoError) && (
-          <button className="btn min-h-11" aria-label="New repo" onClick={reset}>
-            <span className="sm:hidden">New</span><span className="hidden sm:inline">New repo</span>
-          </button>
-        )}
+        <div className={`max-sm:order-first max-sm:ml-auto ${ready ? '' : 'sm:ml-auto'}`}>
+          <Menu items={[
+            ...(ready ? [{ name: 'How it works', go: () => setIntro(!intro), checked: intro }] : []),
+            { name: 'Gemini key', go: openKeyDialog },
+            ...(repo || repoError ? [{ name: 'Open another repo', go: reset }] : []),
+          ]} />
+        </div>
       </header>
 
       {keying && <KeyDialog onSaved={keySaved} onClose={() => setKeying(false)} />}
@@ -463,13 +501,14 @@ export default function App() {
                 <span aria-hidden className="md:hidden">⌃</span><span aria-hidden className="max-md:hidden">‹</span>
               </button>
               {([
-                ['Ask', '?', () => { setSelected(null); setMode('thread'); setTimeout(() => document.getElementById('q')?.focus()) }],
+                ['Ask', SPEECH, () => { setSelected(null); setMode('thread'); setTimeout(() => document.getElementById('q')?.focus()) }],
                 ['Steps', '≡', () => setSelected(null)],
                 ...(selected ? [['Code', '</>', () => {}] as const] : []),
               ] as const).map(([name, icon, go]) => (
-                <button key={name} className="relative grid size-11 place-items-center font-mono text-soft hover:bg-slate" title={name} aria-label={name === 'Steps' && thread.length ? `Steps, ${step ?? thread.length} of ${thread.length}` : name}
+                <button key={name} className="relative flex size-11 flex-col items-center justify-center font-mono text-soft hover:bg-slate" title={name} aria-label={name === 'Steps' && thread.length ? `Steps, ${step ?? thread.length} of ${thread.length}` : name}
                   onClick={() => { go(); togglePanel(true) }}>
                   <span aria-hidden>{icon}</span>
+                  {name === 'Ask' && <span aria-hidden className="font-display text-xs leading-none font-semibold">Ask</span>}
                   {name === 'Steps' && thread.length > 0 && (
                     <span aria-hidden className="absolute -top-0.5 -right-0.5 bg-thread px-1 font-display text-sm font-bold text-bg">{step ?? thread.length}/{thread.length}</span>
                   )}
@@ -481,11 +520,11 @@ export default function App() {
             className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out]">
             <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
             {selected ? (
-              <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} title={nameOf(selected, graphThread, repoMap)} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
             ) : (
               <>
-                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                <div className={`min-h-0 flex-1 space-y-4 overflow-y-auto p-4 ${mode === 'thread' ? 'max-md:pb-24' : ''}`}>
                   {opening && <Busy label="Opening the code…" />}
                   {mode === 'thread' && answers}
                   {mode === 'hotspots' && heat && (
@@ -493,7 +532,7 @@ export default function App() {
                       items={Object.entries(heat.files).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 3)
                         .map(([path, n]) => ({ id: path, path, note: `Changed in ${n} of the latest ${heat.commits} commits` }))} />
                   )}
-                  {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} />}
+                  {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} onRetry={loadHeat} onBlast={() => changeMode('blast')} />}
                   {mode === 'blast' && (blastRoot
                     ? <BlastRadius key={blastRoot} repoId={repo.id} rootId={blastRoot} onSelect={setSelected} onShow={setImpact} />
                     : mapLoading ? <Busy label="Reading the file list…" />
@@ -501,7 +540,8 @@ export default function App() {
                         items={mostImported(repoMap)} onPick={(f) => startBlast(f.id)} />)}
                 </div>
                 {mode === 'thread' && (
-                  <form onSubmit={ask} className="flex gap-2 border-t-2 border-stone p-4">
+                  // On phones the side column is below the view, so the Ask box stays pinned to the bottom of the screen.
+                  <form onSubmit={ask} className="flex gap-2 border-t-2 border-stone bg-navy p-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30">
                     <label htmlFor="q" className="sr-only">Question</label>
                     <input
                       id="q"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 // First visit: three short speech bubbles from Ariadne over the view. Next and Skip are always visible, dots show
-// progress. Shown once (localStorage); the ? in the top bar opens it again.
+// progress. Shown once (localStorage); "How it works" in the Menu opens it again.
 const INTRO_KEY = 'ariadne.intro'  // App.tsx reads it too
 const BUBBLES = [
   ['The city', 'This is the repo as a city. Each island is a folder, each building a file, and the floors inside are its classes.'],
