@@ -29,3 +29,16 @@ def test_a_forwarded_list_gives_the_entry_our_proxy_added(monkeypatch):
     request = Request({"type": "http", "client": ("10.0.0.1", 1), "headers": header})
     monkeypatch.setattr(ratelimit.settings, "client_ip_header", "X-Forwarded-For")
     assert ratelimit.client_ip(request) == "203.0.113.9"
+
+
+def test_windows_of_quiet_visitors_are_dropped(monkeypatch):
+    from collections import defaultdict, deque
+
+    now = ratelimit.time.monotonic()
+    hits = defaultdict(deque, {f"ask:10.0.0.{i}": deque([now - ratelimit.MAX_WINDOW - 1]) for i in range(3)})
+    hits["ask:10.0.0.9"] = deque([now])  # still in its window: kept
+    monkeypatch.setattr(ratelimit, "_hits", hits)
+    monkeypatch.setattr(ratelimit, "SWEEP_AT", 4)
+    request = Request({"type": "http", "client": ("10.0.0.5", 1), "headers": []})
+    ratelimit.check(request, "ask", 5, 60)
+    assert set(hits) == {"ask:10.0.0.9", "ask:10.0.0.5"}

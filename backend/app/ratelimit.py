@@ -11,6 +11,10 @@ from app.config import settings
 # shortcut: in-process sliding windows, so limits are per worker and reset on restart; move to Redis/Postgres for multi-instance.
 _hits: dict[str, deque[float]] = defaultdict(deque)
 _lock = threading.Lock()  # sync routes run in a thread pool
+# Windows of visitors gone quiet are dropped once there are this many, so a long-running server doesn't keep one per IP
+# it ever saw. MAX_WINDOW: the longest window any limit uses (main.py).
+SWEEP_AT = 10_000
+MAX_WINDOW = 3600
 
 
 def client_ip(request: Request) -> str:
@@ -55,6 +59,9 @@ def check(request: Request, bucket: str, limit: int, window: float) -> None:
     """Allow `limit` calls per `window` seconds per client IP and bucket; otherwise 429 with Retry-After."""
     key, now = f"{bucket}:{client_ip(request)}", time.monotonic()
     with _lock:
+        if len(_hits) >= SWEEP_AT:
+            for stale in [k for k, h in _hits.items() if not h or h[-1] <= now - MAX_WINDOW]:
+                del _hits[stale]
         hits = _hits[key]
         while hits and hits[0] <= now - window:
             hits.popleft()
