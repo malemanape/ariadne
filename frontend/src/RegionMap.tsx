@@ -10,6 +10,9 @@ import type { Mood } from './three/mood'
 import { createRegions, jumpsOf, type Regions } from './three/regions'
 import { useReducedMotion } from './useReducedMotion'
 
+// Said instead of a scene when the browser gives three.js no WebGL; the other views need none.
+export const NO_WEBGL = "The 3D view needs WebGL, which this browser has turned off or doesn't support. Try 2D or List instead."
+
 const NONE = '\n'  // the select's value for no region; a region's path can be "" (the root's own files)
 
 // The level above the archipelago, for repos with more files than one can hold: pick a region to open it.
@@ -22,6 +25,7 @@ export default function RegionMap({ regions, of, thread, step, mood, presenting,
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<Regions | null>(null)
+  const [noGl, setNoGl] = useState(false)
   const reduced = useReducedMotion()
   const go = useRef(onOpen)
   useEffect(() => { go.current = onOpen })
@@ -31,7 +35,11 @@ export default function RegionMap({ regions, of, thread, step, mood, presenting,
     if (!el) return
     let m: Regions | null = null
     const cancel = afterPaint(() => {
-      m = createRegions(el, regions, { reduced, plain, onOpen: (path) => go.current(path) })
+      try {
+        m = createRegions(el, regions, { reduced, plain, onOpen: (path) => go.current(path) })
+      } catch {  // no WebGL context
+        return setNoGl(true)
+      }
       setMap(m)
     })
     return () => { cancel(); m?.dispose(); setMap(null) }
@@ -67,7 +75,8 @@ export default function RegionMap({ regions, of, thread, step, mood, presenting,
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
         {map && !presenting && <Dock onMove={map.steer} />}
-        {!map && <Busy label="Building the regions…" overlay delay={0} />}
+        {noGl && <p role="alert" className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-soft">{NO_WEBGL}</p>}
+        {!map && !noGl && <Busy label="Building the regions…" overlay delay={0} />}
         <p className="sr-only" aria-live="polite">Showing {regions.length} regions</p>
       </div>
     </div>

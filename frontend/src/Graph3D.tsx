@@ -7,7 +7,7 @@ import { createCity, type City, type MapFile, type Place, type RepoMap } from '.
 import { fileName, stepName } from './steps'
 import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, regionsOf, startOf, type Building, type Island } from './three/layout'
 import { moodFor } from './three/mood'
-import RegionMap from './RegionMap'
+import RegionMap, { NO_WEBGL } from './RegionMap'
 import Dock from './Dock'
 import { Breadcrumb, CornerMap } from './Explore'
 import { useExplored } from './useExplored'
@@ -96,6 +96,7 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [city, setCity] = useState<City | null>(null)
+  const [noGl, setNoGl] = useState(false)  // the browser has no WebGL (turned off, or a blocked graphics card)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
   const [place, setPlace] = useState<Place>(ARCHIPELAGO)
   const [moved, setMoved] = useState(false)  // nothing to announce before that
@@ -115,15 +116,20 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
     const fileIds = new Set(map.files.map((f) => f.id))
     let c: City | null = null
     const cancel = afterPaint(() => {
-      const built = createCity(el, map, {
-        reduced,
-        onPick: (id) => {
-          if (fileIds.has(id) && pick.current.stepIn) built.enter(id)  // a keep: step inside; a desk: just open it
-          pick.current.onSelect(id)
-        },
-        onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
-        onPlace: (p) => { setPlace(p); setMoved(true) },
-      })
+      let built: City
+      try {
+        built = createCity(el, map, {
+          reduced,
+          onPick: (id) => {
+            if (fileIds.has(id) && pick.current.stepIn) built.enter(id)  // a keep: step inside; a desk: just open it
+            pick.current.onSelect(id)
+          },
+          onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
+          onPlace: (p) => { setPlace(p); setMoved(true) },
+        })
+      } catch {  // three.js throws when it gets no WebGL context: say so instead of building forever
+        return setNoGl(true)
+      }
       built.keepOut(() => {  // names stay clear of the dock and the map
         const d = dock.current?.getBoundingClientRect(), b = el.getBoundingClientRect()
         return d ? [{ x: d.left - b.left, y: d.top - b.top, w: d.width, h: d.height }] : []
@@ -304,7 +310,8 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
           </div>
         )}
         {error && !map && <p role="alert" className="absolute inset-0 grid place-items-center text-sm text-soft">{error}</p>}
-        {!error && !city && <Busy label="Building the city…" overlay delay={0} />}
+        {noGl && <p role="alert" className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-soft">{NO_WEBGL}</p>}
+        {!error && !city && !noGl && <Busy label="Building the city…" overlay delay={0} />}
       </div>
       {tip && (
         <div className="pointer-events-none fixed z-30 border-2 border-ink bg-bg px-2 py-0.5 font-display text-sm font-semibold text-ink"
