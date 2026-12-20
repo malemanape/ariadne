@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { API, api, askStream, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
@@ -85,6 +85,15 @@ export default function App() {
   const [blastRoot, setBlastRoot] = useState<string | null>(null)  // the file or function a blast radius starts from
   const [shown, setShown] = useState<number | null>(null)  // turn whose thread is on the graph
   const [impact, setImpact] = useState<Impact | null>(null)  // what the blast radius panel found
+  // Bumped whenever the repo changes, so a reply that was on its way for the old one is dropped, not shown in the new one.
+  const visit = useRef(0)
+  const asked = useRef<AbortController | null>(null)  // the question being answered, stopped when you leave its repo
+  const leave = () => {
+    visit.current++
+    asked.current?.abort()
+    setAsking(null)
+    setWritten('')
+  }
 
   const thread = stepsOf(shown === null ? undefined : turns[shown])
   // Player position, tied to the turn it was set for so switching threads starts from "all steps".
@@ -181,6 +190,8 @@ export default function App() {
   }, [repoId, busy])
 
   async function build(target: string) {
+    leave()
+    const v = visit.current
     setUrl(target)
     setRepo(null)
     setStarting(true)
@@ -197,12 +208,14 @@ export default function App() {
     setProgress(null)
     setLit(null)
     try {
-      setRepo(await api<Repo>('/repos', { url: target }))
+      const r = await api<Repo>('/repos', { url: target })
+      if (v === visit.current) setRepo(r)
     } catch (err) {
+      if (v !== visit.current) return
       setRepo(null)
       setRepoError((err as Error).message)
     } finally {
-      setStarting(false)
+      if (v === visit.current) setStarting(false)
     }
   }
 
@@ -220,6 +233,8 @@ export default function App() {
 
   // Back to the start screen; the link stays in the field to edit.
   function reset() {
+    leave()
+    setStarting(false)
     setRepo(null)
     setRepoError('')
     setProgress(null)
@@ -227,16 +242,18 @@ export default function App() {
 
   async function takeTour() {
     if (!repo) return
+    const v = visit.current
     setTouring(true)
     setTourError('')
     try {
       const r = await api<{ stops: TourStop[] }>(`/repos/${repo.id}/tour`)
+      if (v !== visit.current) return
       if (r.stops.length === 0) return setTourError('No files to tour in this repo.')
       setTour({ stops: r.stops, step: 1 })
       setShown(null)
       setSelected(null)
     } catch (err) {
-      setTourError((err as Error).message)
+      if (v === visit.current) setTourError((err as Error).message)
     } finally {
       setTouring(false)
     }
@@ -248,12 +265,15 @@ export default function App() {
   }
   async function send(q: string) {
     if (!repo || !q.trim() || asking !== null) return
+    const v = visit.current, stop = new AbortController()
+    asked.current = stop
     setQuestion('')
     setAsking(q)
     setAnnounced('')
     try {
       const res = await askStream<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q },
-        { onDelta: (text) => setWritten((w) => w + text) })
+        { onDelta: (text) => { if (v === visit.current) setWritten((w) => w + text) }, signal: stop.signal })
+      if (v !== visit.current) return
       setShown(turns.length)
       restart(false)
       setSelected(null)
@@ -261,10 +281,12 @@ export default function App() {
       setTurns((t) => [...t, { question: q, ...res }])
       setAnnounced('Answer ready')
     } catch (err) {
-      setTurns((t) => [...t, { question: q, error: (err as Error).message }])
+      if (v === visit.current) setTurns((t) => [...t, { question: q, error: (err as Error).message }])
     } finally {
-      setAsking(null)
-      setWritten('')
+      if (v === visit.current) {
+        setAsking(null)
+        setWritten('')
+      }
     }
   }
 
@@ -277,8 +299,9 @@ export default function App() {
 
   function loadHeat() {
     if (!repo) return
+    const v = visit.current
     setHeatError('')
-    api<Hotspots>(`/repos/${repo.id}/hotspots`).then(setHeat, (e: Error) => setHeatError(e.message))
+    api<Hotspots>(`/repos/${repo.id}/hotspots`).then((h) => { if (v === visit.current) setHeat(h) }, (e: Error) => { if (v === visit.current) setHeatError(e.message) })
   }
 
   function startBlast(id: string) {
@@ -294,14 +317,16 @@ export default function App() {
   const [opening, setOpening] = useState(false)  // looking up a file by its path
   async function openFile(path: string) {
     if (!repo || opening) return
+    const v = visit.current
     setOpening(true)
     try {
       const { nodes } = await api<{ nodes: { id: string; kind: string; path: string }[] }>(`/repos/${repo.id}/graph?level=file`)
+      if (v !== visit.current) return
       const file = nodes.find((n) => n.kind === 'file' && n.path === path)
       if (file) setSelected(file.id)
       else setHeatError(`${path} isn't in this city: it was deleted since, or it's a file Ariadne skips.`)
     } catch (err) {
-      setHeatError((err as Error).message)
+      if (v === visit.current) setHeatError((err as Error).message)
     } finally {
       setOpening(false)
     }

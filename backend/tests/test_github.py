@@ -20,7 +20,10 @@ def test_parse_repo_url(url):
     assert github.parse_repo_url(url) == ("octo", "hello-world")
 
 
-@pytest.mark.parametrize("url", ["https://gitlab.com/a/b", "https://github.com/onlyowner", "not a url"])
+@pytest.mark.parametrize(
+    "url",
+    ["https://gitlab.com/a/b", "https://github.com/onlyowner", "not a url", "https://github.com/../user", "github.com/o/.."],
+)
 def test_parse_repo_url_rejects(url):
     with pytest.raises(ValueError):
         github.parse_repo_url(url)
@@ -170,6 +173,31 @@ def test_no_token_header_by_default(fake_github, monkeypatch):
 def test_missing_repo_is_clear(fake_github):
     with pytest.raises(ValueError, match="missing or private"):
         github.fetch_repo("https://github.com/octo/nope")
+
+
+def test_a_used_up_limit_is_said_and_not_asked_again_until_it_resets(monkeypatch):
+    monkeypatch.setattr(github, "_limited_until", 0.0)
+    reset = int(github.time.time()) + 1200
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(403, headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(reset)})
+
+    monkeypatch.setattr(github, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(github.RateLimited, match="Try again in 20 minutes"):
+        github.recent_changes("octo", "hello")
+    with pytest.raises(github.RateLimited):
+        github.get_default_branch("octo", "hello")
+    assert len(calls) == 1
+
+
+def test_other_refusals_are_not_taken_for_the_limit(monkeypatch):
+    monkeypatch.setattr(github, "_limited_until", 0.0)
+    monkeypatch.setattr(github, "_client", httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(403))))
+    with pytest.raises(httpx.HTTPStatusError):
+        github.get_default_branch("octo", "hello")
+    assert github._limited_until == 0.0
 
 
 def test_recent_changes_counts_commits_per_file(fake_github):

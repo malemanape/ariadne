@@ -3,7 +3,7 @@
 import httpx
 
 from app.config import settings
-from app.github import TooBig
+from app.github import RateLimited, TooBig
 from app.visitor import BAD_KEY, has_key
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
@@ -27,6 +27,8 @@ def ai_problem(e: httpx.HTTPError) -> tuple[int, str]:
     """An AI provider's failure -> (status, message) for our own response."""
     if _host(e) == httpx.URL(settings.supabase_url).host:  # the database, read on the way to the AI
         return 503, DATABASE_DOWN
+    if isinstance(e, httpx.TimeoutException):
+        return 503, "The AI is taking too long right now. Try again in a minute."
     if not isinstance(e, httpx.HTTPStatusError):
         return 503, "Can't reach the AI right now. Try again in a minute."
     status = e.response.status_code
@@ -42,7 +44,7 @@ def ai_problem(e: httpx.HTTPError) -> tuple[int, str]:
 
 def indexing_problem(e: Exception) -> str:
     """Why a repo couldn't be indexed. Saved with the repo and shown on the problem screen."""
-    if type(e) in (ValueError, TooBig):  # ours, written to be read; subclasses (a JSON error, say) aren't
+    if type(e) in (ValueError, TooBig, RateLimited):  # ours, written to be read; subclasses (a JSON error, say) aren't
         return str(e)
     if from_gemini(e):
         return ai_problem(e)[1]

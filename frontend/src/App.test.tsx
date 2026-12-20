@@ -201,3 +201,22 @@ it('tries the hotspots again after an error, or goes to Blast radius instead', a
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
   expect(await screen.findByText('Where work happens')).toBeTruthy()
 })
+
+it('drops an answer still on its way when you open another repo, and stops asking for it', async () => {
+  localStorage.setItem('ariadne.intro', 'seen')
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.change(await screen.findByLabelText('Question'), { target: { value: 'How does signing work?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  const late = answer
+  const signal = (vi.mocked(fetch).mock.calls.findLast(([url]) => String(url).endsWith('/ask'))![1] as RequestInit).signal!
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Open another repo' }))
+  expect(signal.aborted).toBe(true)
+  fireEvent.click(screen.getByText('pallets/markupsafe'))
+  await screen.findByLabelText('Question')
+  await act(async () => late({ ok: true, json: async () => ({ answer: 'It signs.', sources: [], node_ids: [] }) }))
+  expect(screen.queryByText('It signs.')).toBeNull()
+  expect(screen.queryByText('How does signing work?')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Ask' }).getAttribute('aria-busy')).toBe('false')
+})

@@ -62,16 +62,20 @@ export async function askStream<T>(path: string, body: unknown, { onDelta, signa
 async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Event> {
   const reader = body.getReader(), decoder = new TextDecoder()
   let buffer = ''
-  for (;;) {
-    const { value, done } = await reader.read()
-    buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n?/g, '\n')
-    let end
-    while ((end = buffer.indexOf('\n\n')) >= 0) {
-      const event = parse(buffer.slice(0, end))
-      buffer = buffer.slice(end + 2)
-      if (event) yield event
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n?/g, '\n')
+      let end
+      while ((end = buffer.indexOf('\n\n')) >= 0) {
+        const event = parse(buffer.slice(0, end))
+        buffer = buffer.slice(end + 2)
+        if (event) yield event
+      }
+      if (done) return
     }
-    if (done) return
+  } finally {  // read up to `done` (or failed): let go of the connection instead of leaving it open until the server ends it
+    reader.cancel().catch(() => {})
   }
 }
 

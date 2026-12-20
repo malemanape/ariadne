@@ -37,7 +37,7 @@ Never commit `.env`. An empty value means "use the default".
 | `SUPABASE_URL` | yes, secret | Supabase project URL. |
 | `SUPABASE_KEY` | yes, secret | Supabase secret / service_role key. Full database access: backend only. |
 | `GEMINI_API_KEY` | yes, secret | The owner's Gemini key. |
-| `GITHUB_TOKEN` | recommended, secret | Raises GitHub's limit from 60 to 5,000 requests an hour. A token with no scopes is enough. |
+| `GITHUB_TOKEN` | recommended, secret | Raises GitHub's limit from 60 to 5,000 requests an hour. A token with no scopes is enough. Without it Hotspots soon stop working: each new repo's hotspots cost ~31 requests, and the 60 are per IP, which Render's free plan shares with other services. |
 | `FRONTEND_ORIGIN` | in production | The one browser origin allowed to call the API, e.g. `https://ariadne.vercel.app`. Exact: no wildcard, path or trailing slash. |
 | `PUBLIC_SITE` | in production | `true` turns on the rules for strangers: building a city, and asking about one that isn't an example, needs the visitor's own Gemini key. Off locally, where your key pays for everything. Needs `LLM_PROVIDER` and `EMBEDDING_PROVIDER` to be `gemini`, since visitors bring a Gemini key. |
 | `FREE_QUESTIONS_PER_DAY` | no (5) | Questions a visitor without a key may ask about the examples each day. Days are UTC. |
@@ -46,6 +46,8 @@ Never commit `.env`. An empty value means "use the default".
 | `CLIENT_IP_HEADER` | behind a proxy | Header holding the visitor's IP, for limits per visitor. `CF-Connecting-IP` on Render: check it after the first deploy (below). For a list like `X-Forwarded-For`, the last entry is used. Leave empty locally. |
 | `MALLOC_ARENA_MAX` | no | Read by Linux, not Ariadne: `2` keeps memory low with threads. |
 | `LLM_MAX_RETRIES` | no (3) | Retries when the LLM is busy. |
+| `LLM_FALLBACK_MODEL` | no | A second model from the same provider, e.g. `gemini-2.5-flash-lite`, tried when `LLM_MODEL` is still overloaded (503) after its retries. Must be one your Gemini key can use. |
+| `LLM_TIMEOUT` | no (90) | Seconds one LLM call may take, retries included; for a streamed answer, until its first words. |
 | `EMBEDDING_PROVIDER` | no (`gemini`) | `gemini` or `ollama`. |
 | `EMBEDDING_MODEL` | no (`gemini-embedding-001`) | Must give 768 dimensions. |
 | `EMBEDDING_BATCH_SIZE` | no (100) | Texts per embedding request. |

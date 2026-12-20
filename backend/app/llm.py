@@ -1,6 +1,9 @@
 import json
+import logging
 import re
+import time
 from collections.abc import Iterable, Iterator
+from functools import partial
 
 import httpx
 
@@ -8,10 +11,11 @@ from app.config import settings
 from app.retry import send_with_retry
 from app.visitor import gemini_key
 
+log = logging.getLogger(__name__)
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-_client = httpx.Client(timeout=120)
+_client = httpx.Client(timeout=120)  # each call sets its own, from LLM_TIMEOUT
 # One line of a numbered reply: "3: text", "[3] text", "3. text".
 NUMBERED_LINE = re.compile(r"^\s*\[?(\d+)\]?\s*[:.)-]\s*(.+?)\s*$", re.MULTILINE)
 
@@ -23,13 +27,37 @@ def _key(name: str) -> str:
     return key
 
 
-def _post(url: str, **kwargs) -> httpx.Response:
-    return send_with_retry(lambda: _client.post(url, **kwargs), settings.llm_max_retries, "LLM")
+def _deadline() -> float:
+    """When a call, retries included, must be done by: someone is waiting on it."""
+    return time.monotonic() + settings.llm_timeout
+
+
+def _timeout(deadline: float) -> httpx.Timeout:
+    """httpx times each connect and read, not a whole call: none of them may outlast the deadline."""
+    left = max(1.0, deadline - time.monotonic())
+    return httpx.Timeout(left, connect=min(10.0, left))
+
+
+def _send(prompt: str, system: str, stream: bool) -> httpx.Response:
+    """One call, retried on 429/503; if LLM_MODEL stays overloaded (503), LLM_FALLBACK_MODEL gets the rest of the time."""
+    deadline = _deadline()
+    fallback = settings.llm_fallback_model
+    models = [settings.llm_model] + ([fallback] if fallback and fallback != settings.llm_model else [])
+    for i, model in enumerate(models):
+        url, args = _request(prompt, system, stream, model)
+        try:
+            return send_with_retry(partial(_open if stream else _post, url, args, deadline), settings.llm_max_retries, "LLM", deadline)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 503 or i == len(models) - 1 or time.monotonic() >= deadline:
+                raise
+            log.warning("LLM %s is overloaded; trying %s", model, models[i + 1])
+    raise AssertionError("unreachable")
 
 
 def check_gemini_key() -> None:
     """Raises if Gemini refuses this request's key. Lists one model: free, and no prompt is sent."""
-    _client.get(GEMINI_URL, params={"pageSize": 1}, headers={"x-goog-api-key": gemini_key() or ""}).raise_for_status()
+    headers = {"x-goog-api-key": gemini_key() or ""}
+    _client.get(GEMINI_URL, params={"pageSize": 1}, headers=headers, timeout=15).raise_for_status()
 
 
 def numbered_lines(reply: str, ids: list[str]) -> dict[str, str]:
@@ -41,9 +69,9 @@ def numbered_lines(reply: str, ids: list[str]) -> dict[str, str]:
     return out
 
 
-def _request(prompt: str, system: str, stream: bool) -> tuple[str, dict]:
+def _request(prompt: str, system: str, stream: bool, model: str) -> tuple[str, dict]:
     """URL and httpx arguments for one call to the provider in LLM_PROVIDER."""
-    provider, model = settings.llm_provider, settings.llm_model
+    provider = settings.llm_provider
     messages = [{"role": "system", "content": system}] if system else []
     messages.append({"role": "user", "content": prompt})
 
@@ -66,8 +94,7 @@ def _request(prompt: str, system: str, stream: bool) -> tuple[str, dict]:
 
 def ask_llm(prompt: str, system: str = "") -> str:
     """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
-    url, args = _request(prompt, system, stream=False)
-    r = _post(url, **args).json()
+    r = _send(prompt, system, stream=False).json()
     if settings.llm_provider == "gemini":
         return r["candidates"][0]["content"]["parts"][0]["text"]
     if settings.llm_provider == "groq":
@@ -78,8 +105,7 @@ def ask_llm(prompt: str, system: str = "") -> str:
 def stream_llm(prompt: str, system: str = "") -> Iterator[str]:
     """ask_llm, but the reply arrives in pieces as the model writes it. Nothing is sent until the first piece is asked
     for; 429/503 are retried before the first piece only, since a reply can't be taken back once it's shown."""
-    url, args = _request(prompt, system, stream=True)
-    r = send_with_retry(lambda: _open(url, args), settings.llm_max_retries, "LLM")
+    r = _send(prompt, system, stream=True)  # LLM_TIMEOUT runs to the first piece; then each may take what was left
     try:
         if settings.llm_provider == "ollama":  # newline-delimited JSON, not SSE
             events = (json.loads(line) for line in r.iter_lines() if line.strip())
@@ -92,9 +118,13 @@ def stream_llm(prompt: str, system: str = "") -> Iterator[str]:
         r.close()
 
 
-def _open(url: str, args: dict) -> httpx.Response:
+def _post(url: str, args: dict, deadline: float) -> httpx.Response:
+    return _client.post(url, timeout=_timeout(deadline), **args)
+
+
+def _open(url: str, args: dict, deadline: float) -> httpx.Response:
     """Send without reading the body. A refusal is read whole, so retry.py can look at its text and raise with it."""
-    r = _client.send(_client.build_request("POST", url, **args), stream=True)
+    r = _client.send(_client.build_request("POST", url, timeout=_timeout(deadline), **args), stream=True)
     if r.is_error:
         r.read()
         r.close()

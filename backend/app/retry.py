@@ -11,15 +11,20 @@ RETRY_STATUSES = {429, 503}  # rate-limited, overloaded: both clear up if we wai
 MAX_BACKOFF = 60.0  # seconds
 
 
-def send_with_retry(send: Callable[[], httpx.Response], retries: int, what: str) -> httpx.Response:
-    """Call send(); on 429/503 wait (Retry-After, else exponential backoff) and retry. Raises on final failure."""
+def send_with_retry(
+    send: Callable[[], httpx.Response], retries: int, what: str, deadline: float | None = None,
+) -> httpx.Response:
+    """Call send(); on 429/503 wait (Retry-After, else exponential backoff; at most MAX_BACKOFF) and retry. Raises on
+    final failure. deadline: a time.monotonic() after which no retry starts, so a waiting user gets an answer."""
     for attempt in range(retries + 1):
         r = send()
         if r.status_code not in RETRY_STATUSES or attempt == retries:
             break
         if r.status_code == 429 and "PerDay" in r.text:  # Gemini's daily quota: waiting a minute won't help
             break
-        wait = _retry_after(r) or min(MAX_BACKOFF, 2.0**attempt)
+        wait = min(MAX_BACKOFF, _retry_after(r) or 2.0**attempt)  # a server may ask for an hour
+        if deadline is not None and time.monotonic() + wait >= deadline:
+            break
         log.warning("%s got %d; retry %d in %.1fs", what, r.status_code, attempt + 1, wait)
         time.sleep(wait)
     r.raise_for_status()
