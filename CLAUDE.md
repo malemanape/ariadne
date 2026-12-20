@@ -49,7 +49,7 @@ backend/
   app/
     main.py         # FastAPI app: /health, /repos, /events (SSE), /graph, /nodes (+ /summary), /ask (+ answer cache)
     config.py       # pydantic-settings, reads .env, fails fast on missing settings
-    llm.py          # ask_llm(prompt, system)
+    llm.py          # ask_llm(prompt, system), stream_llm(prompt, system)
     embeddings.py   # embed(texts) — batched
     retry.py        # 429/503 retry with Retry-After, shared by llm and embeddings
     github.py       # URL -> owner/repo, file tree, download .py files
@@ -74,7 +74,7 @@ frontend/           # Vite + React + TS
 
 ## Conventions
 
-- All LLM calls go only through `backend/app/llm.py::ask_llm()`; all embeddings only through `backend/app/embeddings.py::embed()`. Providers must stay swappable.
+- All LLM calls go only through `backend/app/llm.py` (`ask_llm()`, or `stream_llm()` for answers shown as they are written); all embeddings only through `backend/app/embeddings.py::embed()`. Providers must stay swappable.
 - The embedding dimension is locked in task 1.1 and baked into `nodes.embedding vector(N)`; changing it needs a migration.
 - Text files on the `app/languages.py` allow-list are indexed (Python first under the cap); only `.py` is parsed into classes and functions so far. Skip `venv`, `.venv`, `node_modules`, `__pycache__`, `migrations`, `tests` dirs, `test_*.py` files, files > ~200 KB; cap ~300 files.
 - Secrets live only in `.env` (gitignored); `.env.example` lists the keys with no values.
