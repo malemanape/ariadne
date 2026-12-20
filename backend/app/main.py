@@ -56,6 +56,7 @@ INDEX_LIMIT = (5, 3600)
 ASK_LIMIT = (6, 60)
 SUMMARY_LIMIT = (30, 60)  # one per file or function opened for the first time
 KEY_CHECK_LIMIT = (10, 60)
+HOTSPOTS_LIMIT = (10, 3600)  # a new repo's hotspots cost ~31 GitHub requests, from a limit the whole site shares
 NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
 NEEDS_KEY_TO_ASK = "This city runs on your own free Gemini key. Add one to ask questions, or try an example repo without one."
 FREE_QUESTIONS_USED = "You've used today's free questions. Add your own free Gemini key to keep asking, or come back tomorrow."
@@ -302,11 +303,12 @@ def repo_tour(repo_id: UUID, request: Request):
 
 
 @app.get("/repos/{repo_id}/hotspots")
-def repo_hotspots(repo_id: UUID):
+def repo_hotspots(repo_id: UUID, request: Request):
     """How many of the latest commits touched each file (from the GitHub API). Cached per repo."""
     repo = _repo_or_404(repo_id)
     if (cached := _cached(repo["id"], "hotspots")) is not None:
         return cached
+    ratelimit.check(request, "hotspots", *HOTSPOTS_LIMIT)
     try:
         result = github.recent_changes(repo["owner"], repo["name"])
     except (httpx.HTTPError, ValueError) as e:

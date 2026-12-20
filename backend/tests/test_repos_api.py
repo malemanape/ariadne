@@ -339,6 +339,19 @@ def test_hotspots_are_cached_and_failures_are_503(api, monkeypatch):
     assert r.status_code == 503 and "limit for Ariadne is used up. Try again in 10 minutes" in r.json()["detail"]
 
 
+def test_uncached_hotspots_are_rate_limited(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "url": "u", "owner": "o", "name": "r", "status": "ready"})
+    monkeypatch.setattr(main, "HOTSPOTS_LIMIT", (1, 3600))
+
+    def busy(owner, name):
+        raise ValueError("busy")
+
+    monkeypatch.setattr(main.github, "recent_changes", busy)
+    assert client.get(f"/repos/{ID}/hotspots").status_code == 503
+    assert client.get(f"/repos/{ID}/hotspots").status_code == 429
+
+
 def test_map_builds_from_nodes_and_edges(api, monkeypatch):
     client, _, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
