@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { afterPaint } from './afterPaint'
 import Busy from './Busy'
@@ -9,9 +9,9 @@ import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, regionsOf, s
 import { moodFor } from './three/mood'
 import RegionMap from './RegionMap'
 import Dock from './Dock'
-import { Breadcrumb, CornerMap, ExploredCounter } from './Explore'
+import { Breadcrumb, CornerMap } from './Explore'
 import { useExplored } from './useExplored'
-import Knot from './Knot'
+import Knot, { KnotGroup } from './Knot'
 import { moveFor } from './moves'
 import type { Section } from './three/builders'
 import { marks, routesOn, stops } from './three/marks'
@@ -43,7 +43,7 @@ type Props = {
   map?: RepoMap | null  // the parent's copy of /map; fetched here when not given
   jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
   lit?: string[]  // file paths to ring in `sky`: what an answer was based on
-  presenting?: boolean; onPresent?: () => void  // presenter mode: only the scene, its names and the thread
+  presenting?: boolean; onPresent?: () => void  // Present: only the scene, its names and the thread
 }
 
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
@@ -100,7 +100,10 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
   const [place, setPlace] = useState<Place>(ARCHIPELAGO)
   const [moved, setMoved] = useState(false)  // nothing to announce before that
   const [allCalls, setAllCalls] = useState(false)
-  const [keyOpen, setKeyOpen] = useState(false)
+  const [legendOpen, setLegendOpen] = useState(false)
+  const [more, setMore] = useState(false)  // phones: Simple view, Legend and Present wait behind "More"
+  const moreId = useId()
+  const dock = useRef<HTMLDivElement>(null)
   const reduced = useReducedMotion()
   const pick = useRef({ onSelect, stepIn })
   useEffect(() => { pick.current = { onSelect, stepIn } })
@@ -120,6 +123,10 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
         },
         onHover: (text, x, y) => setTip(text ? { text, x, y } : null),
         onPlace: (p) => { setPlace(p); setMoved(true) },
+      })
+      built.keepOut(() => {  // names stay clear of the dock and the map
+        const d = dock.current?.getBoundingClientRect(), b = el.getBoundingClientRect()
+        return d ? [{ x: d.left - b.left, y: d.top - b.top, w: d.width, h: d.height }] : []
       })
       c = built
       setCity(built)
@@ -146,19 +153,25 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
   }, [city, map, thread, step])
 
   // The thread stands out: raised arcs between its steps, a knot per step (HTML, pinned by the city each frame).
-  const knotEls = useRef<(HTMLButtonElement | null)[]>([])
+  // Steps on the same floor share one badge, pinned where the first of them is.
+  const knotEls = useRef<(HTMLElement | null)[]>([])
   const current = (step ?? thread.length) - 1
   const knotted = !impact && thread.length > 0
+  const knotGroups = useMemo(() => {
+    const by = new Map<string, number[]>()
+    if (map && knotted) stops(map, thread).forEach((s, i) => { if (s) by.set(`${s.file}\n${s.floor}`, [...(by.get(`${s.file}\n${s.floor}`) ?? []), i]) })
+    return [...by.values()]
+  }, [map, thread, knotted])
   useEffect(() => {
     if (!city || !map) return
     city.setKnots(knotted ? stops(map, thread) : [], current)
-    city.pinKnots(knotEls.current)
-  }, [city, map, thread, current, knotted])
+    city.pinKnots(thread.map((_, i) => knotEls.current[i] ?? null))
+  }, [city, map, thread, current, knotted, knotGroups])
   useEffect(() => { city?.setFocus(focus && knotted) }, [city, focus, knotted])
 
   useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
   useEffect(() => { city?.setPresenting(presenting) }, [city, presenting])
-  const [plain, setPlain] = useState(() => localStorage.getItem(PLAIN) === 'on')  // less scenery
+  const [plain, setPlain] = useState(() => localStorage.getItem(PLAIN) === 'on')  // Simple view
   useEffect(() => { city?.setScenery(!plain) }, [city, plain])
   const togglePlain = () => {
     setPlain(!plain)
@@ -183,16 +196,16 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
   const islands = useMemo(() => (map ? layout(map.files, map.imports) : []), [map])
   const island = islands.find((i) => i.path === place.island)
   const room = inside && roomOf(inside, map!, isDocs(buildingFor(inside)))
-  // One key row per method: every PUT or PATCH gate shares a colour, so they share a row.
+  // One legend row per method: every PUT or PATCH gate shares a colour, so they share a row.
   const methods = new Map<string, string[]>()
   for (const r of island && map ? routesOn(map, island) : []) {
     const m = r.name.split(' ')[0], same = methods.get(methodColor(r.name)) ?? []
     if (!same.includes(m)) methods.set(methodColor(r.name), [...same, m])
   }
-  // Outside, the Key names the buildings this repo has (in the Key's order), then the gates.
+  // Outside, the Legend names the buildings this repo has (in the Legend's order), then the gates.
   const kinds = new Set(map?.files.map(buildingFor))
   const buildings = (Object.keys(BUILDINGS) as Building[]).filter((b) => kinds.has(b)).map((b): [string, string] => [BUILDINGS[b].color, `${BUILDINGS[b].name}: ${BUILDINGS[b].job}`])
-  const key: [string, string][] = inside ? keyOf(inside, room!) : [...buildings, ...[...methods].map(([color, names]): [string, string] => [color, `Gate: ${names.join(' or ')} route`])]
+  const legend: [string, string][] = inside ? keyOf(inside, room!) : [...buildings, ...[...methods].map(([color, names]): [string, string] => [color, `Gate: ${names.join(' or ')} route`])]
 
   // Explore: what you've opened, or a thread passed through, clears its mist.
   const [seen, see] = useExplored(repoId)
@@ -224,7 +237,7 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
         <div className="relative z-20 flex flex-wrap items-center gap-2 border-b-2 border-slate bg-bg px-3 py-2 text-sm">
           <Breadcrumb parts={[
             ...(region ? [{ name: 'Regions', go: region.leave }] : []),
-            { name: region?.name ?? 'Archipelago', go: () => city.flyTo(null) },
+            { name: region?.name ?? 'Archipelago', go: () => city.flyTo(null), wide: true },
             ...(island ? [{ name: island.name, go: () => city.flyTo(island.path) }] : []),
             ...(place.block?.split('\n').slice(1).map((name, i) => ({ name, go: () => city.flyTo(place.block!.split('\n').slice(0, i + 2).join('\n')) })) ?? []),  // walled blocks
             ...(inside ? [{ name: fileName(inside.path), go: () => city.focus(null) }] : []),
@@ -236,51 +249,58 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
             )
           ) : (
             <>
-              <label className="flex items-center gap-2">
-                <span className="label text-light">Fly to an island</span>
-                <select className="field min-h-11 max-w-60" value={place.island ?? ALL} onChange={(e) => city.flyTo(e.target.value === ALL ? null : e.target.value)}>
+              <label className="flex items-center gap-2 max-sm:min-w-0 max-sm:flex-1">
+                <span className="label text-light max-sm:sr-only">Fly to an island</span>
+                <select className="field min-h-11 max-w-60 max-sm:min-w-0 max-sm:max-w-none max-sm:flex-1" value={place.island ?? ALL} onChange={(e) => city.flyTo(e.target.value === ALL ? null : e.target.value)}>
                   <option value={ALL}>The whole archipelago</option>
                   {islands.map((i) => <option key={i.path} value={i.path}>{i.name}</option>)}
                 </select>
               </label>
             </>
           )}
-          <button className="btn ml-auto min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={plain} onClick={togglePlain} title="Hide trees, clouds and animals">Less scenery</button>
-          {key.length > 0 && (
-            <div className="relative">
-              <button className="btn min-h-11" aria-expanded={keyOpen} onClick={() => setKeyOpen(!keyOpen)}>Key</button>
-              {keyOpen && (
-                <ul className="absolute top-full right-0 z-10 mt-2 w-72 space-y-1 panel p-3" aria-label="Key">
-                  {key.map(([color, text]) => (
-                    <li key={text} className="flex items-start gap-2">
-                      <span className="mt-1 size-3 shrink-0 border border-ink" style={{ background: color }} aria-hidden />
-                      {text}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+          <button className="btn min-h-11 sm:hidden" aria-expanded={more} aria-controls={moreId} onClick={() => setMore(!more)}><span aria-hidden>⋯</span> More</button>
+          <div id={moreId} className={`${more ? 'flex' : 'hidden'} flex-wrap items-center gap-2 max-sm:w-full sm:ml-auto sm:flex`}>
+            <button className="btn min-h-11 aria-pressed:bg-ink aria-pressed:text-bg" aria-pressed={plain} onClick={togglePlain} title="Hide trees, clouds and animals">Simple view</button>
+            {legend.length > 0 && (
+              <div className="relative">
+                <button className="btn min-h-11" aria-expanded={legendOpen} onClick={() => setLegendOpen(!legendOpen)}>Legend</button>
+                {legendOpen && (
+                  <ul className="absolute top-full right-0 z-10 mt-2 w-72 space-y-1 panel p-3 max-sm:left-0 max-sm:right-auto" aria-label="Legend">
+                    {legend.map(([color, text]) => (
+                      <li key={text} className="flex items-start gap-2">
+                        <span className="mt-1 size-3 shrink-0 border border-ink" style={{ background: color }} aria-hidden />
+                        {text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {onPresent && (
+              <button className="btn-primary min-h-11 border-impact bg-impact" onClick={onPresent} aria-keyshortcuts="P">
+                <span aria-hidden>▶</span> Present <kbd aria-hidden className="ml-1 border border-bg px-1 font-mono">P</kbd>
+              </button>
+            )}
+          </div>
         </div>
       )}
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
-        {city && map && !inside && !presenting && (
-          <ExploredCounter folders={islands.filter((i) => exploredFolders.has(i.path)).length} totalFolders={islands.length} files={exploredFiles} totalFiles={map.files.length} />
-        )}
-        {city && !presenting && <Dock onMove={city.steer}>{!inside && <CornerMap city={city} explored={exploredFolders} />}</Dock>}
-        {city && !presenting && onPresent && (
-          <button className="btn-primary absolute bottom-3 left-3 z-20 min-h-11 border-bg bg-impact px-4" onClick={onPresent} aria-keyshortcuts="P">
-            <span aria-hidden>▶</span> Presenter mode <kbd aria-hidden className="ml-1 border border-bg px-1 font-mono">P</kbd>
-          </button>
+        {city && !presenting && (
+          <Dock ref={dock} onMove={city.steer}>
+            {map && !inside && <CornerMap city={city} explored={exploredFolders} files={exploredFiles} totalFiles={map.files.length} />}
+          </Dock>
         )}
         <p className="sr-only" aria-live="polite">{moved && announce(island, inside, place.block)}</p>
         {city && knotted && (
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-            {thread.map((s, i) => (
-              <Knot key={i} ref={(el) => { knotEls.current[i] = el }} n={i + 1} step={s} state={i < current ? 'done' : i === current ? 'current' : 'next'}
-                onGo={() => onStep?.(i + 1)} style={{ visibility: 'hidden' }} />
-            ))}
+            {knotGroups.map((g) => {
+              const state = (i: number) => (i < current ? 'done' : i === current ? 'current' : 'next')
+              const pin = (el: HTMLElement | null) => { knotEls.current[g[0]] = el }
+              return g.length === 1
+                ? <Knot key={g[0]} ref={pin} n={g[0] + 1} step={thread[g[0]]} state={state(g[0])} onGo={() => onStep?.(g[0] + 1)} style={{ visibility: 'hidden' }} />
+                : <KnotGroup key={g[0]} ref={pin} steps={g.map((i) => ({ n: i + 1, step: thread[i], state: state(i) }))} onGo={(n) => onStep?.(n)} style={{ visibility: 'hidden' }} />
+            })}
           </div>
         )}
         {error && !map && <p role="alert" className="absolute inset-0 grid place-items-center text-sm text-soft">{error}</p>}
