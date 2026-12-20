@@ -4,6 +4,7 @@ services:
     name: ariadne-api
     runtime: python
     plan: free
+    region: singapore # next to the Supabase database and to visitors in Southeast Asia; Render can't move a service later
     rootDir: backend
     buildCommand: uv sync --locked --no-dev
     # One worker: the indexing queue, live progress and short rate limits live in this process.
