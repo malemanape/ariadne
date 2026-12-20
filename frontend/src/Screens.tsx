@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { PART, repoOf } from './api'
+import Busy from './Busy'
 import { openKeyDialog, wantsKey } from './key'
 import type { Stage, StageKind } from './three/stage'
 import { useReducedMotion } from './useReducedMotion'
@@ -61,11 +62,13 @@ function Examples({ disabled, onPick }: { disabled: boolean; onPick: (repo: stri
   )
 }
 
-export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: string) => void; onBuild: (url: string) => void }) {
+// `starting`: the server was asked for a city and hasn't answered yet, so a second click would ask twice.
+export function Start({ url, onUrl, onBuild, starting = false }: { url: string; onUrl: (url: string) => void; onBuild: (url: string) => void; starting?: boolean }) {
   const server = useWaking()
+  const closed = server !== 'up' || starting
   function submit(e: FormEvent) {
     e.preventDefault()
-    onBuild(url)
+    if (!starting) onBuild(url)
   }
   return (
     <Scene image="start">
@@ -74,9 +77,10 @@ export function Start({ url, onUrl, onBuild }: { url: string; onUrl: (url: strin
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="url" className="sr-only">GitHub repo link</label>
         <input id="url" className="field min-h-11 min-w-0 flex-1" placeholder="https://github.com/owner/repo" maxLength={300} value={url} onChange={(e) => onUrl(e.target.value)} required />
-        <button className="btn-primary min-h-11 whitespace-nowrap" disabled={server !== 'up'}>Build the city</button>
+        <button className="btn-primary min-h-11 whitespace-nowrap" disabled={closed} aria-busy={starting}>Build the city</button>
       </form>
-      <Examples disabled={server !== 'up'} onPick={(r) => onBuild(`https://github.com/${r}`)} />
+      <Examples disabled={closed} onPick={(r) => onBuild(`https://github.com/${r}`)} />
+      {starting && <Busy label="Opening the city…" delay={0} />}
       <div role="status">
         {server !== 'up' && (
           <div className="border-t-2 border-slate pt-4">

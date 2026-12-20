@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import Busy from './Busy'
 import ErrorNote from './ErrorNote'
 import type { ThreadStep } from './Graph'
 import { fileName } from './steps'
@@ -26,7 +27,7 @@ function Summary({ repoId, nodeId }: { repoId: string; nodeId: string }) {
     api<{ summary: string }>(`/repos/${repoId}/nodes/${nodeId}/summary`).then((r) => setSummary(r.summary), (e: Error) => setError(e.message))
   }, [repoId, nodeId])
   if (error) return <ErrorNote text={`No summary yet. ${error}`} />
-  return <p className={summary ? 'text-ink' : 'text-light'}>{summary ?? 'Summarizing…'}</p>
+  return summary ? <p className="text-ink">{summary}</p> : <Busy label="Summarizing…" />
 }
 
 // Lines the thread cites inside this node: its own steps (all of it), or the steps that fall in this file.
@@ -74,6 +75,7 @@ export default function NodePanel({ repoId, repoUrl, nodeId, onSelect, onClose, 
       </div>
       {onPlay && <button className="btn-primary self-start" onClick={onPlay}>Play the thread</button>}
       {error && <p role="alert" className="text-error">{error}</p>}
+      {!node && !error && <Busy label="Reading the code…" />}
       {node && (
         <>
           <p>

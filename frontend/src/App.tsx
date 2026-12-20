@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from
 import { API, api, repoName, repoOf } from './api'
 import Answer from './Answer'
 import BlastRadius from './BlastRadius'
+import Busy from './Busy'
 import ErrorNote from './ErrorNote'
 import KeyDialog from './KeyDialog'
 import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
@@ -51,7 +52,8 @@ export default function App() {
   const [repoError, setRepoError] = useState('')
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<string | null>(null)  // the question waiting for its answer
+  const [starting, setStarting] = useState(false)  // asked the server for a city, no answer yet
   const [selected, setSelected] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>('file')
   const [view, setView] = useState<View>('2D')  // lives here so the top bar can switch views without losing the step
@@ -100,12 +102,13 @@ export default function App() {
   const ready = repo?.status === 'ready'
 
   // The repo's files, classes and functions, once per repo: the city, Jump to and the empty states share it.
-  const [map, setMap] = useState<{ repo: string; map: RepoMap } | null>(null)
+  const [map, setMap] = useState<{ repo: string; map: RepoMap | null } | null>(null)  // null map: it failed
   useEffect(() => {
     if (!repoId || !ready) return
-    api<RepoMap>(`/repos/${repoId}/map`).then((m) => setMap({ repo: repoId, map: m }), () => {})
+    api<RepoMap>(`/repos/${repoId}/map`).then((m) => setMap({ repo: repoId, map: m }), () => setMap({ repo: repoId, map: null }))
   }, [repoId, ready])
   const repoMap = map && map.repo === repoId ? map.map : null
+  const mapLoading = ready && map?.repo !== repoId
   // Jump to: Ctrl K / Cmd K or the Search button.
   const [jumping, setJumping] = useState(false)
   const [jump, setJump] = useState<{ id: string; n: number } | null>(null)
@@ -156,6 +159,8 @@ export default function App() {
 
   async function build(target: string) {
     setUrl(target)
+    setRepo(null)
+    setStarting(true)
     setRepoError('')
     setTurns([])
     setSelected(null)
@@ -173,6 +178,8 @@ export default function App() {
     } catch (err) {
       setRepo(null)
       setRepoError((err as Error).message)
+    } finally {
+      setStarting(false)
     }
   }
 
@@ -214,10 +221,10 @@ export default function App() {
 
   async function ask(e: FormEvent) {
     e.preventDefault()
-    if (!repo || !question.trim()) return
+    if (!repo || !question.trim() || asking !== null) return
     const q = question
     setQuestion('')
-    setAsking(true)
+    setAsking(q)
     try {
       const res = await api<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q })
       setShown(turns.length)
@@ -228,7 +235,7 @@ export default function App() {
     } catch (err) {
       setTurns((t) => [...t, { question: q, error: (err as Error).message }])
     } finally {
-      setAsking(false)
+      setAsking(null)
     }
   }
 
@@ -252,8 +259,10 @@ export default function App() {
   // A click in the view: opens the code, except in blast radius mode, where it picks what changes.
   const pick = (id: string) => (mode === 'blast' ? startBlast(id) : setSelected(id))
 
+  const [opening, setOpening] = useState(false)  // looking up a file by its path
   async function openFile(path: string) {
-    if (!repo) return
+    if (!repo || opening) return
+    setOpening(true)
     try {
       const { nodes } = await api<{ nodes: { id: string; kind: string; path: string }[] }>(`/repos/${repo.id}/graph?level=file`)
       const file = nodes.find((n) => n.kind === 'file' && n.path === path)
@@ -261,6 +270,8 @@ export default function App() {
       else setHeatError(`${path} isn't in this city: it was deleted since, or it's a file Ariadne skips.`)
     } catch (err) {
       setHeatError((err as Error).message)
+    } finally {
+      setOpening(false)
     }
   }
 
@@ -311,13 +322,14 @@ export default function App() {
           onEnd={() => setTour(null)} onSelect={setSelected} />
       ) : (
         <div className="space-y-1">
-          <button className="btn min-h-11" onClick={takeTour} disabled={touring}>
+          <button className="btn min-h-11" onClick={takeTour} disabled={touring} aria-busy={touring}>
             {touring ? 'Preparing the tour…' : 'Take the tour'}
           </button>
+          {touring && <Busy label="Picking the stops for your tour…" />}
           {tourError && <ErrorNote text={tourError} />}
         </div>
       )}
-      {turns.length === 0 && !tour && (
+      {turns.length === 0 && !tour && asking === null && (
         <p className="text-sm text-soft">Ask how something works. The answer lights up the thread: a numbered path through the code.</p>
       )}
       {turns.map((t, i) => {
@@ -364,6 +376,12 @@ export default function App() {
           </article>
         )
       })}
+      {asking !== null && (
+        <article aria-label="Waiting for the answer" className="space-y-3 border-t-2 border-slate pt-3">
+          <h2 className="text-base">{asking}</h2>
+          <Busy label="Thinking about your question…" />
+        </article>
+      )}
     </>
   )
 
@@ -411,8 +429,8 @@ export default function App() {
       </header>
 
       {keying && <KeyDialog onSaved={keySaved} onClose={() => setKeying(false)} />}
-      {jumping && ready && <JumpTo map={repoMap} onGo={goJump} onClose={() => setJumping(false)} />}
-      {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} />}
+      {jumping && ready && <JumpTo map={repoMap} loading={mapLoading} onGo={goJump} onClose={() => setJumping(false)} />}
+      {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} starting={starting} />}
       {repo?.status === 'failed' && !repoError && progress?.parts?.length ? (
         <PickPart url={repo.url} error={repo.error ?? ''} parts={progress.parts} onPick={build} onRetry={reset} />
       ) : (repoError || repo?.status === 'failed') && (
@@ -425,8 +443,8 @@ export default function App() {
           <section aria-label="Code graph" className="relative flex h-[70dvh] min-w-0 flex-col md:h-auto md:flex-1">
             {presenting && <button autoFocus className="btn absolute top-3 right-3 z-30 min-h-11" onClick={() => present(false)} aria-keyshortcuts="P">Exit presenter mode <kbd aria-hidden className="ml-1 font-mono">P</kbd></button>}
             {intro && !presenting && <Intro onClose={() => setIntro(false)} />}
-            <div className="min-h-0 flex-1">
-              <Suspense fallback={<p role="status" className="p-3">Raising the city…</p>}>
+            <div className="relative min-h-0 flex-1">
+              <Suspense fallback={<Busy label="Raising the city…" overlay />}>
                 <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
                   selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                   thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
@@ -468,6 +486,7 @@ export default function App() {
             ) : (
               <>
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                  {opening && <Busy label="Opening the code…" />}
                   {mode === 'thread' && answers}
                   {mode === 'hotspots' && heat && (
                     <StartHere text="Pick a file to read its code. These changed most often, a good place to start:" onPick={(f) => openFile(f.path)}
@@ -477,6 +496,7 @@ export default function App() {
                   {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} />}
                   {mode === 'blast' && (blastRoot
                     ? <BlastRadius key={blastRoot} repoId={repo.id} rootId={blastRoot} onSelect={setSelected} onShow={setImpact} />
+                    : mapLoading ? <Busy label="Reading the file list…" />
                     : <StartHere text="Pick a file or function to see what may break if it changes. These are the most imported, a good place to start:"
                         items={mostImported(repoMap)} onPick={(f) => startBlast(f.id)} />)}
                 </div>
@@ -491,7 +511,7 @@ export default function App() {
                       value={question}
                       onChange={(e) => setQuestion(e.target.value)}
                     />
-                    <button className="btn-primary min-h-11" disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
+                    <button className="btn-primary min-h-11" disabled={asking !== null} aria-busy={asking !== null}>{asking !== null ? 'Asking…' : 'Ask'}</button>
                   </form>
                 )}
               </>

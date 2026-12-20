@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import Busy from './Busy'
 import { fileName } from './steps'
 import type { RepoMap } from './three/scene'
 
@@ -7,7 +8,10 @@ const MAX = 8
 
 // One search box over the dimmed view (Ctrl K / Cmd K): file, class and function names from /map, no network call.
 // ↑ ↓ choose, Enter goes there, Esc closes.
-export default function JumpTo({ map, onGo, onClose }: { map: RepoMap | null; onGo: (hit: Hit) => void; onClose: () => void }) {
+export default function JumpTo({ map, loading = false, onGo, onClose }: {
+  map: RepoMap | null; loading?: boolean  // loading: /map isn't here yet, so there is nothing to search
+  onGo: (hit: Hit) => void; onClose: () => void
+}) {
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const input = useRef<HTMLInputElement>(null)
@@ -64,7 +68,8 @@ export default function JumpTo({ map, onGo, onClose }: { map: RepoMap | null; on
               <span className="ml-auto truncate font-mono text-sm text-light">{h.path}</span>
             </li>
           ))}
-          {needle && hits.length === 0 && <li className="px-4 py-3 text-sm text-soft">No file, class or function named like “{q.trim()}”.</li>}
+          {loading && <li className="px-4 py-3"><Busy label="Reading the file list…" /></li>}
+          {needle && hits.length === 0 && !loading && <li className="px-4 py-3 text-sm text-soft">No file, class or function named like “{q.trim()}”.</li>}
         </ul>
         <div className="flex gap-4 border-t-2 border-slate px-4 py-2.5 text-sm text-light">
           <span>↑ ↓ choose</span><span>Enter: go there</span><span>Esc: close</span>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
+import Busy from './Busy'
 import type { Impact, ThreadStep } from './Graph'
 import { buildingOf, buildingLabel } from './three/layout'
 import type { MapFile, RepoMap } from './three/scene'
@@ -42,7 +43,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
     }
   }, [map])
 
-  if (!read) return <p className="p-3 text-sm text-soft" role={error ? 'alert' : undefined}>{error || 'Loading the list…'}</p>
+  if (!read) return error ? <p className="p-3 text-sm text-soft" role="alert">{error}</p> : <div className="p-3"><Busy label="Loading the list…" /></div>
 
   const steps = new Map<string, number[]>()
   thread.slice(0, step ?? thread.length).forEach((s, i) => steps.set(s.node_id, [...(steps.get(s.node_id) ?? []), i + 1]))

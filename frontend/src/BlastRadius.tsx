@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
+import Busy from './Busy'
 import ErrorNote from './ErrorNote'
 import type { Impact } from './Graph'
 import { fileName } from './steps'
@@ -47,7 +48,7 @@ export default function BlastRadius({ repoId, rootId, onSelect, onShow }: {
     }
   }
 
-  if (!root || !result) return error ? <p role="alert" className="text-sm text-error">{error}</p> : <p className="text-sm text-soft">Finding what may be affected…</p>
+  if (!root || !result) return error ? <p role="alert" className="text-sm text-error">{error}</p> : <Busy label="Finding what may be affected…" />
 
   const explained = result.affected.some((a) => a.reason)
   return (
@@ -63,8 +64,9 @@ export default function BlastRadius({ repoId, rootId, onSelect, onShow }: {
         From imports, calls and containment, up to {result.max_hops} steps away. Static analysis can miss dynamic calls.
       </p>
       {result.affected.length > 0 && !explained && (
-        <button className="btn min-h-11" onClick={explain} disabled={explaining}>{explaining ? 'Explaining…' : 'Explain why'}</button>
+        <button className="btn min-h-11" onClick={explain} disabled={explaining} aria-busy={explaining}>{explaining ? 'Explaining…' : 'Explain why'}</button>
       )}
+      {explaining && <Busy label="Writing why each one may break…" />}
       {error && <ErrorNote text={error} />}
       <ul className="space-y-2">
         {result.affected.map((a) => (

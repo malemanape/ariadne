@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
+import Busy from './Busy'
 import { savedKey, saveKey } from './key'
 
 // Bring your own key: checked once with Gemini (through the backend, which doesn't keep it), then saved in this browser.
@@ -59,9 +60,10 @@ export default function KeyDialog({ onSaved, onClose }: { onSaved: () => void; o
             value={key} onChange={(e) => setKey(e.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? 'key-error' : undefined} />
           {error && <p id="key-error" role="alert" className="text-sm text-error">{error}</p>}
           <div className="flex gap-2">
-            <button className="btn-primary min-h-11" disabled={checking || !key.trim()}>{checking ? 'Checking…' : 'Check and save'}</button>
+            <button className="btn-primary min-h-11" disabled={checking || !key.trim()} aria-busy={checking}>{checking ? 'Checking…' : 'Check and save'}</button>
             <button type="button" className="btn min-h-11" onClick={onClose}>Close</button>
           </div>
+          {checking && <Busy label="Checking your key with Gemini…" />}
         </form>
       </div>
     </div>

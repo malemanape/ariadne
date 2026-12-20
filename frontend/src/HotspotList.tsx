@@ -1,3 +1,4 @@
+import Busy from './Busy'
 import type { Hotspots } from './Graph'
 
 // Commits per file among the latest ones, busiest first, as bars.
@@ -5,7 +6,7 @@ const TOP = 30
 
 export default function HotspotList({ heat, error, onOpen }: { heat: Hotspots | null; error: string; onOpen: (path: string) => void }) {
   if (error) return <p role="alert" className="text-sm text-error">{error}</p>
-  if (!heat) return <p className="text-sm text-soft">Reading commit history…</p>
+  if (!heat) return <Busy label="Reading commit history…" />
   const files = Object.entries(heat.files).sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
   const most = files[0]?.[1] ?? 1
   return (
