@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import Busy from './Busy'
 import { fileName } from './steps'
+import { trapTab } from './trap'
 import type { RepoMap } from './three/scene'
 
 export type Hit = { id: string; kind: 'FILE' | 'CLASS' | 'FUNCTION'; name: string; path: string }
@@ -40,7 +41,7 @@ export default function JumpTo({ map, loading = false, onGo, onClose }: {
     else if (e.key === 'ArrowDown') setAt((pick + 1) % Math.max(1, hits.length))
     else if (e.key === 'ArrowUp') setAt((pick - 1 + hits.length) % Math.max(1, hits.length))
     else if (e.key === 'Enter' && hits[pick]) onGo(hits[pick])
-    else return
+    else return trapTab(e)
     e.preventDefault()
   }
   const mark = (name: string) => {

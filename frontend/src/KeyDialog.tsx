@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import Busy from './Busy'
 import { savedKey, saveKey } from './key'
+import { trapTab } from './trap'
 
 // Bring your own key: checked once with Gemini (through the backend, which doesn't keep it), then saved in this browser.
 export default function KeyDialog({ onSaved, onClose }: { onSaved: () => void; onClose: () => void }) {
@@ -40,7 +41,7 @@ export default function KeyDialog({ onSaved, onClose }: { onSaved: () => void; o
 
   return (
     <div className="fixed inset-0 z-50 bg-bg/60 pt-[15vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="key-title" onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
+      <div role="dialog" aria-modal="true" aria-labelledby="key-title" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); else trapTab(e) }}
         className="panel mx-auto w-[min(480px,92vw)] space-y-4 p-5">
         <h2 id="key-title" className="text-xl">Gemini key</h2>
         <p className="text-soft">
