@@ -67,6 +67,20 @@ def test_failed_repo_is_recreated(api):
     assert calls["deleted"] == ["old"] and len(calls["tasks"]) == 1
 
 
+def test_a_repo_added_twice_at_once_is_indexed_once(api, monkeypatch):
+    client, calls, state = api
+    theirs = {"id": ID, "url": "https://github.com/octo/hello", "status": "pending"}
+
+    def taken(url, owner, name):
+        state["existing"] = theirs  # the other request's row, there now
+        req = httpx.Request("POST", "http://localhost/rest/v1/repos")
+        raise httpx.HTTPStatusError("409", request=req, response=httpx.Response(409, request=req))
+
+    monkeypatch.setattr(main.db, "create_repo", taken)
+    r = client.post("/repos", json={"url": "https://github.com/octo/hello"})
+    assert r.status_code == 202 and r.json() == theirs and calls["tasks"] == []
+
+
 def test_get_repo(api, monkeypatch):
     client, _, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"} if rid == ID else None)

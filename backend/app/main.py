@@ -167,7 +167,12 @@ def add_repo(body: RepoIn, request: Request):
     ratelimit.check(request, "index", *INDEX_LIMIT)  # only new indexing costs quota; known repos above are free
     if existing:
         db.delete_repo(existing["id"])  # retry a failed index from scratch
-    repo = db.create_repo(url, owner, name)
+    try:
+        repo = db.create_repo(url, owner, name)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 409 or not (repo := db.find_repo(url)):  # 409: added at the same moment by another request
+            raise
+        return repo
     indexer.enqueue(repo["id"], url)
     return repo
 
