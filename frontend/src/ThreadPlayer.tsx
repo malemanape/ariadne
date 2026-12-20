@@ -66,7 +66,8 @@ export default function ThreadPlayer({ steps, step, onStep, autoplay = false, fo
       <p aria-live="polite" className="text-sm font-semibold">
         {step === undefined ? `All ${total} steps` : `Step ${current} of ${total} · ${stepPlace(steps[current - 1])}`}
       </p>
-      <div className="flex min-w-40 flex-1 items-center">
+      {/* Never narrower than its dots: on a narrow bar they wrap to their own row instead of sliding under the buttons. */}
+      <div className="flex min-w-fit flex-1 items-center">
         {steps.map((s, i) => {
           const n = i + 1, done = n <= current
           return (
