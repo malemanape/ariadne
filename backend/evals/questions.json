@@ -24,7 +24,12 @@
     {"kind": "where", "question": "Where is base64_encode used?", "expect": [["src/itsdangerous/signer.py", "Signer.get_signature"], ["src/itsdangerous/timed.py", "TimestampSigner.sign"], ["src/itsdangerous/url_safe.py", "URLSafeSerializerMixin.dump_payload"]]},
     {"kind": "where", "question": "Where is make_signer called?", "expect": [["src/itsdangerous/serializer.py", "Serializer.dumps"], ["src/itsdangerous/serializer.py", "Serializer.iter_unsigners"]]},
     {"kind": "where", "question": "Where is bytes_to_int used?", "expect": [["src/itsdangerous/timed.py", "TimestampSigner.unsign"]]},
-    {"kind": "where", "question": "Where is _make_keys_list used?", "expect": [["src/itsdangerous/signer.py", "Signer.__init__"], ["src/itsdangerous/serializer.py", "Serializer.__init__"]]}
+    {"kind": "where", "question": "Where is _make_keys_list used?", "expect": [["src/itsdangerous/signer.py", "Signer.__init__"], ["src/itsdangerous/serializer.py", "Serializer.__init__"]]},
+    {"kind": "this", "about": ["src/itsdangerous/signer.py", "Signer"], "question": "What does this do?", "expect": [["src/itsdangerous/signer.py", "Signer"]]},
+    {"kind": "this", "about": ["src/itsdangerous/encoding.py", "base64_encode"], "question": "Where is this used?", "expect": [["src/itsdangerous/signer.py", "Signer.get_signature"], ["src/itsdangerous/timed.py", "TimestampSigner.sign"], ["src/itsdangerous/url_safe.py", "URLSafeSerializerMixin.dump_payload"]]},
+    {"kind": "this", "about": ["src/itsdangerous/signer.py", "Signer.derive_key"], "question": "What calls this?", "expect": [["src/itsdangerous/signer.py", "Signer.get_signature"], ["src/itsdangerous/signer.py", "Signer.verify_signature"]]},
+    {"kind": "this", "about": ["src/itsdangerous/signer.py", "Signer.unsign"], "question": "How does this work?", "expect": [["src/itsdangerous/signer.py", "Signer.unsign"], ["src/itsdangerous/signer.py", "Signer.verify_signature"]]},
+    {"kind": "this", "about": ["src/itsdangerous/url_safe.py", "src/itsdangerous/url_safe.py"], "question": "What is in this file?", "expect": [["src/itsdangerous/url_safe.py", "URLSafeSerializerMixin"], ["src/itsdangerous/url_safe.py", "URLSafeSerializer"], ["src/itsdangerous/url_safe.py", "URLSafeTimedSerializer"]]}
   ],
   "fastapi/full-stack-fastapi-template": [
     {"kind": "name", "question": "What does get_current_user do?", "expect": [["backend/app/api/deps.py", "get_current_user"]]},

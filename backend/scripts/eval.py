@@ -109,7 +109,7 @@ def cite(todo: list[tuple[dict, set[tuple], retrieval.Asked]]) -> None:
 
 def run(answers: int) -> dict | None:
     """Score every question whose repo is indexed. None if there are none, or one expects a node that isn't there."""
-    rows, repo_ids, spans, missing, skipped = [], [], [], [], {}
+    rows, repo_ids, spans, viewed, missing, skipped = [], [], [], [], [], {}
     for name, questions in json.loads(QUESTIONS.read_text(encoding="utf-8")).items():
         repo = db.find_repo(f"https://github.com/{name}")
         if not repo or repo["status"] != "ready":
@@ -121,11 +121,14 @@ def run(answers: int) -> dict | None:
             skipped[name] = "it was indexed without Markdown sections; index it again"
             continue
         for q in questions:
-            expected = [find_expected(path, node, nodes) for path, node in q["expect"]]
-            missing += [f"{name}: {path} {node}" for (path, node), n in zip(q["expect"], expected) if not n]
+            about = [q["about"]] if "about" in q else []  # what the visitor is looking at when they ask
+            wanted = q["expect"] + about
+            there = [find_expected(path, node, nodes) for path, node in wanted]
+            missing += [f"{name}: {path} {node}" for (path, node), n in zip(wanted, there) if not n]
             rows.append({"repo": name, "kind": q["kind"], "question": q["question"]})
             repo_ids.append(repo["id"])
-            spans.append({span(n) for n in expected if n})
+            spans.append({span(n) for n in there[: len(q["expect"])] if n})
+            viewed.append(there[-1] if about else None)
     for name, why in skipped.items():
         print(f"Skipped {name}: {why}")
     if missing:  # scored, it would look like retrieval's fault
@@ -134,9 +137,11 @@ def run(answers: int) -> dict | None:
     if not rows:
         return None
 
-    vectors = question_vectors([r["question"] for r in rows])
+    texts = [r["question"] for r in rows]
+    vectors = question_vectors([retrieval.search_text(t, v) for t, v in zip(texts, viewed)])
+    viewed = [v and db.get_node(v["id"]) for v in viewed]  # with its code this time
     with ThreadPoolExecutor(WORKERS) as pool:
-        asked = list(pool.map(retrieval.prepare, repo_ids, [r["question"] for r in rows], vectors))
+        asked = list(pool.map(retrieval.prepare, repo_ids, texts, vectors, viewed))
     for row, expected, a in zip(rows, spans, asked):
         row["recall"] = found(expected, a.hits)
         row["mrr"] = reciprocal_rank(expected, a.hits)

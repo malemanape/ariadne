@@ -19,7 +19,8 @@ def test_the_real_questions_are_well_formed():
     for questions in repos.values():
         assert 20 <= len(questions) <= 30
         assert len({q["question"] for q in questions}) == len(questions)
-        assert {q["kind"] for q in questions} == {"name", "how", "where"}
+        assert {q["kind"] for q in questions} - {"this"} == {"name", "how", "where"}
+        assert all(len(q.get("about", [])) == (2 if q["kind"] == "this" else 0) for q in questions)
         assert all(q["expect"] and all(len(e) == 2 for e in q["expect"]) for q in questions)
 
 
@@ -143,6 +144,17 @@ def test_an_expected_node_that_is_not_indexed_stops_the_run(world, capsys):
     evaluation.QUESTIONS.write_text(json.dumps({"o/r": [{"kind": "name", "question": "?", "expect": [["a.py", "typo"]]}]}), encoding="utf-8")
     assert evaluation.main([]) == 1
     assert "o/r: a.py typo" in capsys.readouterr().out and saved() == [] and world["embedded"] == []
+
+
+def test_a_question_about_what_is_in_view_is_asked_with_that_node(world, capsys):
+    question = {"kind": "this", "question": "What does this do?", "about": ["a.py", "b"], "expect": [["a.py", "b"]]}
+    evaluation.QUESTIONS.write_text(json.dumps({"o/r": [question]}), encoding="utf-8")
+    assert evaluation.main([]) == 0
+    row = saved()[0]["questions"][0]
+    assert row["hits"] == ["a.py b", "a.py a"] and row["mrr"] == 1  # the search itself only finds a
+    assert world["embedded"] == ["What does this do? (function `b`)"]
+    evaluation.QUESTIONS.write_text(json.dumps({"o/r": [question | {"about": ["a.py", "typo"]}]}), encoding="utf-8")
+    assert evaluation.main([]) == 1 and "o/r: a.py typo" in capsys.readouterr().out
 
 
 def test_a_docs_repo_indexed_without_sections_is_skipped(world, capsys):
