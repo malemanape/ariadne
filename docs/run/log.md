@@ -359,3 +359,29 @@ What each unattended step left for the owner, newest last.
 - Real GitHub: a request to its public API was refused in this run, so short commit hashes, tags and branch names with a slash are tested on a mocked GitHub only. A good first try is `pallets/itsdangerous`, `2.1.0` with `main`.
 - How it looks in a browser, 3D and phones included.
 - `npx vitest run --maxWorkers=3` passed as one command (46 files, 211 tests). After the last small edits the same tests ran as three shards and passed.
+
+## 12.1 Faded past threads (24 Dec 2026)
+
+**What changed**
+- In 3D, while an answer's thread shows, the threads of your other questions stay on the ground as thin, dim lines from door to door, over the bridges and stepping stones between islands. On a folder's plate, a line to a file elsewhere runs to the gate or walled block it leaves by. The Legend says what the lines are.
+- All of them are one mesh. In the test with 300 files, 40 lines add exactly one draw call.
+- Nothing about them moves, so reduced motion needs no special case.
+- `preview.html` takes `?past=a.py,b.py;b.py,c.py` for screenshots.
+
+**Decisions to check**
+- They are plain `plum` with no outline, 4 px wide against the thread's 11. The spec only says "thin and faded". `plum` because no district ground has that colour.
+- At most the 5 latest, and a way that several threads took is drawn once. No numbers and no direction on them, and they don't react to a click: "Show thread" in the panel brings one back.
+- They show in Thread mode only, and not while presenting, recording a clip or on a tour. "Hide thread" hides them too.
+- 3D only: the 2D view and the List have no ground, so nothing changed there.
+
+**Known limits**
+- A thread that stays inside one file leaves no line.
+- In a repo big enough for regions, the region map shows none; they are inside a region.
+- A line runs straight across a plaza or plate, so a building in between hides part of it.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: starting a dev server was refused in this run. Please check that the lines are visible but quieter than the thread. The colour (`pastMat`) and height (`PAST_Y`) are next to each other in `scene.ts`; the Legend's swatch in `Graph3D.tsx` should match the colour.
+- Frame rate on a real device; only the draw calls are counted.
+- Running Python scripts inline was refused too, so all edits were made with the edit tool. `npx vitest run --maxWorkers=3` passed as one command (46 files, 215 tests); after the last small edits the same tests ran as three shards and passed.
