@@ -557,7 +557,7 @@ export default function App() {
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
             ) : (
               <>
-                <div className={`min-h-0 flex-1 space-y-4 overflow-y-auto p-4 ${mode === 'thread' ? 'max-md:pb-24' : ''}`}>
+                <div className={`relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4 ${mode === 'thread' ? 'max-md:pb-24' : ''}`}>
                   {opening && <Busy label="Opening the code…" />}
                   {mode === 'thread' && answers}
                   {mode === 'hotspots' && heat && (

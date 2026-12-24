@@ -35,7 +35,7 @@ function Scene({ image, built = 0, bare = false, children }: { image: StageKind;
   }, [built])
   return (
     <section
-      className="relative grid min-h-[80vh] flex-1 place-items-end justify-items-center bg-bg bg-cover bg-center p-4 [image-rendering:pixelated] lg:place-items-center lg:justify-items-end lg:bg-[length:130%_auto] lg:bg-right lg:pr-16"
+      className="relative grid min-h-[80vh] flex-1 place-items-end justify-items-center bg-bg bg-cover bg-center bg-no-repeat p-4 [image-rendering:pixelated] lg:place-items-center lg:justify-items-end lg:bg-[length:max(130%,160dvh)_auto] lg:bg-right lg:pr-16"
       style={{ backgroundImage: `url(/screens/${image}.png)` }}
     >
       <div ref={box} aria-hidden className="absolute inset-0" />
