@@ -165,3 +165,26 @@ What each unattended step left for the owner, newest last.
 - A real refresh against GitHub, Gemini and Supabase, and how long the swap takes on a big city.
 - How the strip looks in a real browser, phones included: only component tests.
 - Two commands were refused (hashing a sample file with git, and a separate type check). The hash is tested against a known example from the Pro Git book, and `npm run build` does the type check.
+
+## 10.3 Export a thread (24 Dec 2026)
+
+**What changed**
+- A finished answer with a thread has two new buttons under it: "Save as picture" and "Save as clip" (`frontend/src/exportThread.ts`). Both files are made in the browser, with no new dependency; nothing is sent anywhere.
+- The picture is a PNG, 1200 px wide and as tall as it needs: Ariadne, the repo, the question, then the numbered steps with their files.
+- The clip is a WebM of the 3D view playing the thread from step 1, with a caption bar (step, function, file, repo, question). It takes as long as Play does: 2.6 seconds a step, 5 for a step in another folder, and a bit more on the last one.
+- "Save as clip" is hidden where the browser can't record a canvas as WebM, older Safari for example.
+
+**Decisions to check**
+- The spec shows none of this. The buttons, the recording strip and the picture use the app's own colours, fonts and parts. Please add them to the canvas, or say what they should look like.
+- The clip records the view you are looking at, so it switches to 3D and you watch it being made. Going elsewhere (2D, another mode, a step, open code) or "Cancel the clip" stops it, and nothing is saved. A hidden tab pauses it.
+- File names on buildings and the numbered knots are HTML over the 3D canvas, so they are not in the clip. The caption names the step instead.
+- With reduced motion the button stays, but the clip cuts from step to step, as the 3D view does: Ariadne doesn't walk in it.
+- An answer that cites nothing has no thread, so it gets neither button.
+
+**Migrations to run:** none.
+
+**Not tested**
+- Anything in a real browser: looking for an installed one was refused. The tests use a stand-in canvas and recorder. Please save one picture and one clip in Chrome and in Firefox, and check how the picture looks, that the clip plays smoothly and that Ariadne is in it.
+- File size and speed. The recorder is asked for up to 6 Mbit/s, so 20 seconds could be about 15 MB; a slow device may drop frames.
+- Chrome's recorder is known to leave the length out of a WebM, so some players may not let you skip through it.
+- Clips on phones, and of a repo big enough for regions: a thread that crosses regions holds still in the clip while the next one is built.
