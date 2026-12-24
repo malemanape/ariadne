@@ -61,6 +61,7 @@ backend/
     retrieval.py    # top-k (similarity + keyword) + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
     summaries.py    # lazy node summaries, cached in nodes.summary
     impact.py       # blast radius: parsed edges walked backwards, optional one-call LLM reasons
+    pr.py           # explain a pull request: its hunks -> changed nodes, their blast radius, one LLM call -> the thread
     repo_map.py     # files -> classes (floors) -> functions (rooms), for the 3D view
     tour.py         # guided tour: stops from the import graph, one-call LLM blurbs
     ratelimit.py    # per-IP sliding-window limits, request size limit

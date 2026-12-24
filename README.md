@@ -64,6 +64,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Walk it in 3D.** The repo becomes a pixel city: folders are islands and districts, files are keeps (one floor per class), imports are roads and bridges, recent commits light the windows. Ariadne walks the answer leaving red yarn. **Present mode** flies the camera along the thread.
 - **Step inside a file.** Click a keep: floors are classes, rooms are functions, with the code one click away.
 - **See what a change may break.** "Show what may be affected" walks imports, calls and containment backwards from a node and lights up the blast radius; "Explain why" adds a one-line reason for the nearest ones. It says *may*: static analysis misses dynamic calls.
+- **Explain a pull request.** Paste the link of a pull request, on the start screen or in the panel of its repo's city. The functions and files it changes light up with their blast radius, and a thread runs through the change. The files and lines come from GitHub and the parsed graph; the LLM only writes the explanation.
 - **Spot the hotspots.** Files shaded by how many of the latest 30 commits changed them, so you see where work and risk gather.
 - **Take the tour.** Key files in reading order (entry points first, then the most-imported), one stop at a time with a short blurb.
 - **Explore your way.** 2D graph (Files / Functions), 3D city, or a plain **List**; `Ctrl K` jumps to any file or function.
@@ -83,7 +84,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **It's repeatable.** The same commit always gives the same map.
 - **It's cheap and fast.** Parsing a few hundred files takes seconds and costs nothing.
 
-The LLM does only the jobs it's good at: **summarizing** a node, **answering** a question from retrieved code, and short blurbs for the tour and blast radius. Even then, the thread it returns has to point at real nodes, because it can only cite excerpts it was given.
+The LLM does only the jobs it's good at: **summarizing** a node, **answering** a question from retrieved code, **explaining** a pull request, and short blurbs for the tour and blast radius. Even then, the thread it returns has to point at real nodes, because it can only cite excerpts it was given.
 
 ### Retrieval
 
@@ -133,6 +134,7 @@ Browser (React + React Flow + three.js)                                 │
   ├─ GET  /repos/{id}/nodes/{node}/impact  blast radius (+ ?explain) ◀──┤
   ├─ GET  /repos/{id}/tour   guided tour stops + blurbs (cached) ◀───────┤
   ├─ GET  /repos/{id}/hotspots  changes per file, latest commits (GitHub)
+  ├─ POST /repos/{id}/pr     a pull request: changed places, blast radius, explanation (cached)
   └─ POST /repos/{id}/ask   Accept: text/event-stream → SSE `delta` … `done` {answer, sources, node_ids}
 ```
 
@@ -141,7 +143,7 @@ Browser (React + React Flow + three.js)                                 │
 | API, rate limits, answer cache, streamed answers (SSE) | `backend/app/main.py`, `ratelimit.py` |
 | Fetch → parse → embed → store, live progress | `github.py`, `parser.py`, `lang/`, `indexer.py` |
 | Retrieval and the thread | `retrieval.py` |
-| Summaries · blast radius · tour · 3D map data | `summaries.py` · `impact.py` · `tour.py` · `repo_map.py` |
+| Summaries · blast radius · pull requests · tour · 3D map data | `summaries.py` · `impact.py` · `pr.py` · `tour.py` · `repo_map.py` |
 | The only LLM calls / the only embedding call | `llm.py::ask_llm()` and `stream_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama, swappable via `.env`) |
 | The graph as tools for coding agents (MCP) | `mcp_server.py` |
 | Database (Supabase REST) | `db.py`, `migrations/*.sql` |
