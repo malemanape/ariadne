@@ -29,3 +29,27 @@ What each unattended step left for the owner, newest last.
 - The docs questions against real sections. Their names come from running the parser on the README stored in the database.
 - Citations rest on 10 answers from one run, so small changes in that number mean little.
 - Cloning the three repos to read them was refused, so the questions were checked against the source stored in the database, not today's GitHub version.
+
+## 9.3 Hybrid search (24 Dec 2026)
+
+**What changed**
+- `retrieval.search()`: when a question names code, a keyword search (`db.nodes_with_words()`, one PostgREST filter) runs next to the similarity search and the two lists are merged by rank. What is called that comes first, then the smallest piece of code that uses it.
+- Kept, because it gained on the same 51 questions: recall@8 0.789 → 0.922, MRR 0.642 → 0.749, in the prompt 0.845 → 0.938. All of the recall gain is in "where is X used" (0.481 → 1.000). No question scored lower. Cited 0.850 → 0.900 over the same 10 answers, which is one question better.
+
+**Decisions to check**
+- Only words that look like code start a keyword search: an underscore, a dot or a capital inside, brackets after it, or backticks. Plain words (`Signer`, `authenticate`) are left to the similarity search, because matching every plain word would bring in noise. Those questions search exactly as before.
+- `FUSED` (24 hits from each list) and `RRF_K` (60, the usual value) were set once, not tuned on the questions.
+- A file that uses a name both inside a function and at the top level shows up only through the function.
+
+**Needs you**
+- Answers cached before this change stay as they were until their repo is indexed again.
+
+**For 9.4**
+- What is still missed is all in "how does X work" (recall 0.818, in the prompt 0.856); the other two kinds are at 1.000.
+
+**Migrations to run:** none.
+
+**Not tested**
+- The docs repo's questions: still skipped, it needs the re-index from 9.2.
+- Speed on a big repo. A question that names code makes one or two more database requests; the scored repos are small.
+- `npx vitest run --maxWorkers=3` hung once with no test file finished, while the lint, build and backend tests ran beside it. I stopped it and ran the same suite as three shards (`--shard=1/3` and so on, one worker each): all 43 files, 177 tests passed. The cause of the hang is unknown; this step changes nothing in the frontend.

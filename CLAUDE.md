@@ -58,7 +58,7 @@ backend/
     lang/           # one spec per language: parse (definitions, calls, imports, routes) + import/call resolvers
     db.py           # insert/query helpers
     indexer.py      # fetch -> parse -> embed -> store, edges (contains/imports/calls), live PROGRESS
-    retrieval.py    # top-k + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
+    retrieval.py    # top-k (similarity + keyword) + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
     summaries.py    # lazy node summaries, cached in nodes.summary
     impact.py       # blast radius: parsed edges walked backwards, optional one-call LLM reasons
     repo_map.py     # files -> classes (floors) -> functions (rooms), for the 3D view
