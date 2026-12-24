@@ -1,14 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import App from './App'
-import type { Mode } from './Graph'
+import type { Change, Mode } from './Graph'
 import { fakeCanvas } from './test/canvas'
 
 // The views need a canvas or React Flow's measuring; stand in for them and show what they were given.
 vi.mock('./Graph', () => ({
-  default: ({ mode, thread, heat, impact, onSelect, onFrame }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; onSelect: (id: string) => void; onFrame?: (canvas: HTMLCanvasElement) => void }) => (
+  default: ({ mode, thread, heat, impact, change, onSelect, onFrame }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; change?: Change; onSelect: (id: string) => void; onFrame?: (canvas: HTMLCanvasElement) => void }) => (
     <>
       <p>view: {mode}, {thread.length} steps, heat {heat ? 'on' : 'off'}, blast {impact ? 'on' : 'off'}</p>
+      {change && <p>lit: {change.changed.map((c) => c.id).join(' ')}; near: {change.affected.map((a) => a.id).join(' ')}</p>}
       <button onClick={() => onSelect('signer')}>Signer in the view</button>
       {onFrame && <button onClick={() => onFrame(document.createElement('canvas'))}>Draw a frame</button>}
     </>
@@ -19,7 +20,7 @@ let answer: (res: unknown) => void = () => {}  // /ask waits until a test answer
 let hotFails = false
 let commit: { commit_sha?: string } = {}  // empty: a server whose database can't refresh
 let refused = ''  // why /refresh says no
-vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') ? new Promise((done) => { answer = done })
+vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') || url.endsWith('/pr') ? new Promise((done) => { answer = done })
   : hotFails && url.endsWith('/hotspots') ? { ok: false, json: async () => ({ detail: 'GitHub is busy.' }) }
   : refused && url.endsWith('/refresh') ? { ok: false, json: async () => ({ detail: refused }) } : ({
   ok: true,
@@ -318,6 +319,58 @@ it('offers no clip where a canvas cannot be recorded, and nothing to save for an
   } finally {
     fake.undo()
   }
+})
+
+it('explains a pull request: its places light up with their blast radius, and a thread runs through them', async () => {
+  localStorage.clear()
+  render(<App />)
+  // Its link opens the city of its repo, with the pull request ready; nothing is asked yet.
+  const link = 'https://github.com/o/r/pull/12'
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: link } })
+  fireEvent.click(screen.getByRole('button', { name: 'Build the city' }))
+  const field = await screen.findByLabelText('Pull request link') as HTMLInputElement
+  expect(field.value).toBe(link)
+  const sent = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/r/pr')).map(([, init]) => JSON.parse(String((init as RequestInit).body)))
+  expect(sent()).toEqual([])
+
+  const explain = () => fireEvent.click(screen.getByRole('button', { name: 'Explain' }))
+  explain()
+  expect(await screen.findByText('Reading the pull request…')).toBeTruthy()
+  expect((screen.getByRole('button', { name: 'Asking…' }) as HTMLButtonElement).disabled).toBe(true)  // one thing at a time
+  await act(async () => answer({ ok: false, json: async () => ({ detail: 'GitHub is busy.' }) }))
+  expect(screen.getByRole('alert').textContent).toBe('GitHub is busy.')
+  expect(field.value).toBe(link)  // still there, to try again
+
+  explain()
+  const place = (id: string, name: string, path: string, kind = 'function') => ({ id, kind, name, path, start_line: 1, end_line: 2 })
+  const pull = {
+    number: 12, title: 'Keyed digests', total: 3, truncated: false,
+    files: [
+      { path: 'pkg/a.py', status: 'modified', places: [place('s1', 'Signer.digest', 'pkg/a.py')] },
+      { path: 'pkg/keys.py', status: 'added', places: [] },
+      { path: 'pkg/old.py', status: 'removed', places: [place('old', 'pkg/old.py', 'pkg/old.py', 'file')] },
+    ],
+    affected: [{ ...place('s2', 'Signer.sign', 'pkg/a.py'), hops: 1, via: 'calls', from: 's1' }],
+  }
+  const source = { node_id: 's1', kind: 'function', name: 'Signer.digest', file_path: 'pkg/a.py', start_line: 1, end_line: 2 }
+  await act(async () => answer({ ok: true, json: async () => ({ answer: 'It keys the digest [1].', sources: [source], node_ids: ['s1'], pull }) }))
+  expect(sent()).toEqual([{ link }, { link }])
+  expect(screen.getByRole('heading', { name: 'Pull request #12: Keyed digests' })).toBeTruthy()
+  expect(screen.getByText('view: thread, 1 steps, heat off, blast off')).toBeTruthy()
+  expect(screen.getByText('lit: s1 old; near: s2')).toBeTruthy()  // also what the thread doesn't cite
+  const files = screen.getByRole('region', { name: 'Pull request #12' })
+  expect([...files.querySelectorAll('details:first-of-type > ul > li')].map((li) => li.textContent)).toEqual([
+    'Changedpkg/a.pySigner.digest()', 'Newpkg/keys.py · not in this city', 'Deletedpkg/old.pyOpen the file',
+  ])
+  expect(files.textContent).toContain('May be affected (1)')
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
+  expect(screen.queryByLabelText('Pull request link')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide thread' }))
+  expect(screen.queryByText(/^lit:/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Show thread' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
+  expect(screen.queryByText(/^lit:/)).toBeNull()  // each mode shows its own thing
 })
 
 it('shows that the city is opening after an example is picked, and takes no second click', async () => {
