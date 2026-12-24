@@ -80,3 +80,30 @@ What each unattended step left for the owner, newest last.
 - Speed on a big repo: up to 12 neighbours are fetched with their code instead of 6, to have spare ones.
 - `npx vitest run --maxWorkers=3` as one command: run as three shards with one worker each instead, because of the hang in 9.3. All 43 files, 177 tests passed.
 - Some shell commands were refused (inline Python, an in-place `sed`, `cd` followed by git). The same edits and commits were made with the edit tool and plain git; no check was left out.
+
+## 9.5 Ask about what you're looking at (24 Dec 2026)
+
+**What changed**
+- `POST /repos/{id}/ask` takes an optional `node_id`. That node is always the first hit, its neighbours take the six neighbour places before anyone else's, and its kind and name are added to what is searched for, as "what does this do?" alone finds nothing useful. The prompt says that "this" is excerpt [1].
+- The answer cache key includes the node. A question without one keeps its old key, so cached answers still work. A node from another city gives a 404, before any quota is used.
+- The Ask box now also shows under open code. The chip above it names the open code, or else the step the thread or tour is at. Its ✕ is a normal button (Tab, Enter) and moves the focus to the question.
+- Measured on five new "this" questions about itsdangerous, before → after: recall@8 0.267 → 0.800, MRR 0.090 → 0.667, in the prompt 0.267 → 1.000. "What does this do?" with `Signer` open went from 4th to 1st. The other 51 questions didn't move (0.922, 0.749, 0.961).
+
+**Decisions to check**
+- The spec doesn't show this chip. It is a slate box with a stone border, like the repo chip in the top bar. Please add it to the canvas, or say what it should look like.
+- Asking from open code closes the code, so you can see the answer being written, and switches to Thread mode if you were in Hotspots or Blast radius.
+- A removed chip comes back when you look at something else, the next thread step included. With "all steps" showing there is no chip.
+- The chip appears once the code has loaded. A question sent before that goes without it.
+- On the folded rail, "Ask" no longer closes the open code, so that you can ask about it.
+- The five questions make 56 in the evaluation, so its "all" line can't be compared with older runs; `--compare` only uses the shared ones. In two of the five the open code is itself an expected node, so part of the gain is by design.
+
+**For later**
+- For an open class the six neighbours are mostly its own methods, whose code is partly in the class already. It gives the thread smaller steps to light up, but can leave out its base class and its file.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks in a real browser, phones included: only component tests. On a phone the chip makes the pinned Ask box taller; the space kept free under the page (160 px) is an estimate, and a very long name could need more.
+- Whether answers got better. One run with `--answers 10` gave cited 0.900, but on another set of 10 questions than in 9.4, only one of them a "this" question (0.5).
+- `npx vitest run --maxWorkers=3` as one command: run as three shards with one worker each, because of the hang in 9.3. All 43 files, 179 tests passed.
+- Some shell commands were refused (an in-place `sed`, `wait`, some with two git commands). The edit tool and separate commands did the same; no check was left out.
