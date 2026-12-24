@@ -68,13 +68,14 @@ export function createLabels(container: HTMLElement) {
 
   function add(kind: LabelKind, text: string, { at, parent, show = () => true, color, small, side = 'above', rank = () => RANK[kind], onClick }: {
     at: THREE.Vector3; parent: THREE.Object3D; show?: () => boolean
-    color?: string  // a gate's edge, a plaque's shadow
+    color?: string  // a gate's edge, a compared file's left edge, a plaque's shadow
     small?: string  // a plaque's line above the name
     side?: 'above' | 'left'; rank?: () => number; onClick?: () => void
   }): Label {
     const el = document.createElement(onClick ? 'button' : 'div')
     el.className = `absolute top-0 left-0 origin-top-left px-2 py-0.5 font-display text-sm leading-5 font-semibold whitespace-nowrap ${LOOK[kind]}`
     if (kind === 'gate') el.style.borderColor = color ?? ''
+    if (kind === 'file' && color) el.style.borderLeft = `8px solid ${color}`
     if (kind === 'plaque') el.style.boxShadow = `4px 4px 0 ${color}`
     if (small) {
       const line = document.createElement('div')
