@@ -451,6 +451,31 @@ def test_a_cached_answer_is_one_delta_and_done_without_the_llm(streaming, monkey
     assert client.post(f"/repos/{ID}/ask", json={"question": "how?"}).json() == first[-1][1]  # the JSON route shares the cache
 
 
+def test_what_an_answer_took_is_logged_and_sent_only_when_asked_for(streaming, monkeypatch, caplog):
+    client, calls, _ = streaming
+    caplog.set_level("INFO", logger="uvicorn.error")
+    spent = {"embedding_ms": 200, "search_ms": 90, "input_tokens": 900}
+    asked = main.retrieval.Asked("prompt", [], [], spent)
+    monkeypatch.setattr(main.retrieval, "prepare", lambda rid, q, viewed: asked)
+
+    def ask(question, headers=STREAM, **dev):
+        return client.post(f"/repos/{ID}/ask", json={"question": question} | dev, headers=headers | {"X-Gemini-Key": "AIza-visitor-key"})
+
+    stats = events(ask("Where is the zebra?", dev=True))[-1][1]["stats"]
+    assert stats == spent | {"from_cache": False, "total_ms": stats["total_ms"]}
+    again = events(ask("Where is the zebra?", dev=True))[-1][1]["stats"]
+    assert set(again) == {"from_cache", "total_ms"} and again["from_cache"] is True  # not what the first one took
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: {"answer": "A", "stats": dict(spent)})
+    assert ask("Is it a zebra?", {}, dev=True).json()["stats"]["embedding_ms"] == 200
+    assert "stats" not in ask("A zebra?", {}).json()
+    assert "stats" not in events(ask("Where is the zebra?"))[-1][1]
+    assert all("stats" not in cached for cached in calls["cache"].values())
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
+    assert len(lines) == 5 and lines[0] == f"Answer: {json.dumps(stats)}"  # logged each time, asked for or not
+    assert "zebra" not in caplog.text and "AIza" not in caplog.text
+
+
 def test_limits_refuse_before_streaming_starts(streaming, monkeypatch):
     client, _, state = streaming
     monkeypatch.setattr(main, "ASK_LIMIT", (1, 60))

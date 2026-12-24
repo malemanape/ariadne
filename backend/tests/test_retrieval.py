@@ -65,8 +65,9 @@ def test_answer_builds_prompt_and_sources(monkeypatch):
         seen["match"] = (repo_id, len(emb), k)
         return nodes
 
-    def llm(prompt, system):
+    def llm(prompt, system, usage):
         seen["prompt"] = prompt
+        usage["input_tokens"] = 900
         return "It signs."
 
     monkeypatch.setattr(retrieval, "embed", lambda texts, timeout=None: [[0.1] * 768 for _ in texts])
@@ -77,6 +78,8 @@ def test_answer_builds_prompt_and_sources(monkeypatch):
     monkeypatch.setattr(retrieval.db, "get_nodes", lambda ids: [n3] if ids == ["n3"] else [])
 
     out = retrieval.answer("r1", "How does signing work?")
+    stats = out.pop("stats")
+    assert set(stats) == {"embedding_ms", "search_ms", "input_tokens"} and stats["input_tokens"] == 900
     assert out == {  # no citations: sources are the hits, no thread
         "answer": "It signs.",
         "sources": [
@@ -106,7 +109,7 @@ def test_answer_returns_thread_node_ids(monkeypatch):
     monkeypatch.setattr(retrieval.db, "match_nodes", lambda *a, **k: nodes)
     monkeypatch.setattr(retrieval.db, "edges_touching", lambda ids: [])
     monkeypatch.setattr(retrieval.db, "get_nodes", lambda ids: [])
-    monkeypatch.setattr(retrieval, "ask_llm", lambda p, s: "Starts in [2], ends in [1].")
+    monkeypatch.setattr(retrieval, "ask_llm", lambda p, s, usage: "Starts in [2], ends in [1].")
     out = retrieval.answer("r1", "q")
     assert out["node_ids"] == ["n2", "n1"] and [s["node_id"] for s in out["sources"]] == ["n2", "n1"]
     assert out["answer"] == "Starts in [1], ends in [2]."
@@ -192,6 +195,7 @@ def test_a_group_drops_numbers_that_are_no_excerpt():
 
 def test_a_slow_step_is_logged_by_name(monkeypatch, caplog):
     monkeypatch.setattr(retrieval, "SLOW", 0)
-    monkeypatch.setattr(retrieval, "stream_llm", lambda p, s: iter(["a", "b"]))
-    assert list(retrieval.stream(retrieval.Asked("p", [], []))) == ["a", "b"]
+    monkeypatch.setattr(retrieval, "stream_llm", lambda p, s, usage: iter(["a", "b"]))
+    asked = retrieval.Asked("p", [], [])
+    assert list(retrieval.stream(asked)) == ["a", "b"] and set(asked.stats) == {"first_words_ms"}
     assert [r.getMessage().split(" took")[0] for r in caplog.records] == ["Slow answer: first words from the LLM"]

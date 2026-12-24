@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from typing import Literal
@@ -34,6 +35,9 @@ from app.github import PART, parse_repo_url, part_of
 from app.lang.base import SECTION_SEP
 
 log = logging.getLogger(__name__)
+# Uvicorn prints its own logger at INFO. The app's loggers show warnings only, and turning INFO on for all of them would
+# also print httpx's request URLs, which can hold words of a question.
+server_log = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -72,6 +76,7 @@ class RepoIn(BaseModel):
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_QUESTION)
     node_id: UUID | None = None  # what the visitor is looking at: "this" in the question
+    dev: bool = False  # send `stats` with the answer, for the ?dev=1 panel
 
 
 @app.exception_handler(RequestValidationError)
@@ -226,31 +231,44 @@ async def repo_events(repo_id: UUID):
 @app.post("/repos/{repo_id}/ask")
 def ask(repo_id: UUID, body: AskIn, request: Request):
     """The answer as JSON; or, with `Accept: text/event-stream`, as it's written (see _answer_events)."""
+    start = time.monotonic()
     repo = _ready_repo(repo_id)
     streaming = "text/event-stream" in request.headers.get("accept", "")
     # Same repo + same question (case and spacing ignored) + same thing in view -> the same answer, free and not rate-limited.
     same = " ".join(body.question.lower().split()) + (f"\n{body.node_id}" if body.node_id else "")
     key = "ask:" + hashlib.sha256(same.encode()).hexdigest()
     if (cached := _cached(repo["id"], key)) is not None:
+        cached = _measured(cached, {}, start, body.dev, from_cache=True)
         return _sse([_event("delta", {"text": cached["answer"]}), _event("done", cached)]) if streaming else cached
     viewed = _node_or_404(repo_id, body.node_id) if body.node_id else None
     _allow_ai(request, repo, "question")
     if not streaming:
         with _ai_errors("Ask"):
             result = retrieval.answer(repo["id"], body.question, viewed)
+        stats = result.pop("stats", {})  # about this request, so not part of what is cached
         _remember(repo["id"], key, result)
-        return result
+        return _measured(result, stats, start, body.dev)
     # Everything up to the first piece runs before the response starts, so its failures get the JSON route's statuses.
     with _ai_errors("Ask", ValueError):  # ValueError: a streamed event that isn't JSON, or an error event
         asked = retrieval.prepare(repo["id"], body.question, viewed=viewed)
         pieces = retrieval.stream(asked)
         if (first := next(pieces, None)) is None:
             raise KeyError("no text")
-    return _sse(_answer_events(repo["id"], key, asked, first, pieces))
+    return _sse(_answer_events(repo["id"], key, asked, first, pieces, start, body.dev))
 
 
-def _answer_events(repo_id: str, key: str, asked: retrieval.Asked, first: str, rest: Iterator[str]) -> Iterator[str]:
-    """`delta` {text} per piece, then `done` {answer, sources, node_ids, read}; `error` {detail} if the reply breaks off."""
+def _measured(result: dict, stats: dict, start: float, dev: bool, from_cache: bool = False) -> dict:
+    """Logs what an answer took and cost (never the question or a key), and adds it to the answer if `dev` asked for it."""
+    stats = stats | {"from_cache": from_cache, "total_ms": round((time.monotonic() - start) * 1000)}
+    server_log.info("Answer: %s", json.dumps(stats))
+    return result | {"stats": stats} if dev else result
+
+
+def _answer_events(
+    repo_id: str, key: str, asked: retrieval.Asked, first: str, rest: Iterator[str], start: float, dev: bool,
+) -> Iterator[str]:
+    """`delta` {text} per piece, then `done` {answer, sources, node_ids, read, and stats if `dev`}; `error` {detail} if the
+    reply breaks off."""
     pieces = [first]
     yield _event("delta", {"text": first})
     try:
@@ -265,7 +283,7 @@ def _answer_events(repo_id: str, key: str, asked: retrieval.Asked, first: str, r
         return
     result = retrieval.finish(asked, "".join(pieces))
     _remember(repo_id, key, result)
-    yield _event("done", result)
+    yield _event("done", _measured(result, asked.stats, start, dev))
 
 
 def _event(name: str, data: dict) -> str:

@@ -3,7 +3,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app import db
 from app.embeddings import embed
@@ -54,26 +54,30 @@ class Asked:
     prompt: str
     hits: list[dict]
     nodes: list[dict]  # hits, then neighbours; excerpt [i] is nodes[i - 1]
+    # What it took: embedding_ms, search_ms, first_words_ms, and the LLM's token counts. Numbers only: it is logged.
+    stats: dict[str, int] = field(default_factory=dict)
 
 
 def answer(repo_id: str, question: str, viewed: dict | None = None) -> dict:
     """Embed the question -> top-k similar nodes + their 1-hop neighbours -> ask the LLM with them as context."""
     asked = prepare(repo_id, question, viewed=viewed)
-    return finish(asked, ask_llm(asked.prompt, SYSTEM))
+    return finish(asked, ask_llm(asked.prompt, SYSTEM, asked.stats)) | {"stats": asked.stats}
 
 
 def stream(asked: Asked) -> Iterator[str]:
     """The reply to a prepared question, piece by piece; pass the joined pieces to finish()."""
     start = time.monotonic()
-    for i, piece in enumerate(stream_llm(asked.prompt, SYSTEM)):
+    for i, piece in enumerate(stream_llm(asked.prompt, SYSTEM, asked.stats)):
         if i == 0:
-            _note_slow("first words from the LLM", start)
+            asked.stats["first_words_ms"] = _took("first words from the LLM", start)
         yield piece
 
 
-def _note_slow(what: str, start: float) -> None:
+def _took(what: str, start: float) -> int:
+    """Milliseconds since start; a slow step is logged by name."""
     if (took := time.monotonic() - start) >= SLOW:
         log.warning("Slow answer: %s took %.1fs", what, took)
+    return round(took * 1000)
 
 
 def search_text(question: str, viewed: dict | None) -> str:
@@ -85,23 +89,24 @@ def prepare(repo_id: str, question: str, vector: list[float] | None = None, view
     """vector: the embedding of search_text(), when there is one already (scripts/eval.py keeps them).
     viewed: the node the visitor is looking at, with its code: always the first hit, its neighbours before others'."""
     text = search_text(question, viewed)
+    stats = {}
     start = time.monotonic()
     if vector is None:
         vector = embed([text], timeout=EMBED_TIMEOUT)[0]
-        _note_slow("embedding the question", start)
+        stats["embedding_ms"] = _took("embedding the question", start)
     start = time.monotonic()
     hits = search(repo_id, text, vector)
     if viewed:
         hits = [viewed, *(n for n in hits if n["id"] != viewed["id"])][:TOP_K]
         question = f'{question}\n(The reader is looking at excerpt [1], the {viewed["kind"]} {viewed["name"]}: "this" or "it" means that.)'
     nodes = hits + neighbors(hits, viewed and viewed["id"])
-    _note_slow("searching the database", start)
+    stats["search_ms"] = _took("searching the database", start)
     context = "\n\n".join(
         f"[{i}] {n['path']}:{n['start_line']}-{n['end_line']} ({n['kind']} {n['name']})\n"
         f"```{language_of(n['path']) or ''}\n{n['code'][: MAX_CODE_CHARS if i <= len(hits) else NEIGHBOR_CODE_CHARS]}\n```"
         for i, n in enumerate(nodes, 1)
     )
-    return Asked(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", hits, nodes)
+    return Asked(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", hits, nodes, stats)
 
 
 def search(repo_id: str, question: str, vector: list[float]) -> list[dict]:
