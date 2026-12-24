@@ -55,7 +55,7 @@ backend/
     retry.py        # 429/503 retry with Retry-After, shared by llm and embeddings
     github.py       # URL -> owner/repo, file tree, download .py files
     parser.py       # file -> nodes: a language spec (lang/) if there is one, else plain file + chunks
-    lang/           # one spec per language: parse (definitions, calls, imports, routes) + import/call resolvers
+    lang/           # one spec per language: parse (definitions, calls, imports, routes) + import/call resolvers; routes.py: Express, Spring, Django
     db.py           # insert/query helpers
     indexer.py      # fetch -> parse -> embed -> store, edges (contains/imports/calls), live PROGRESS
     retrieval.py    # top-k (similarity + keyword) + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
