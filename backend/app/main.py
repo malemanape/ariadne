@@ -63,6 +63,7 @@ SUMMARY_LIMIT = (30, 60)  # one per file or function opened for the first time
 KEY_CHECK_LIMIT = (10, 60)
 HOTSPOTS_LIMIT = (10, 3600)  # a new repo's hotspots cost ~31 GitHub requests, from a limit the whole site shares
 PR_LIMIT = (20, 3600)  # one or two GitHub requests each, from the same limit
+COMPARE_LIMIT = (20, 3600)  # two GitHub requests to list the versions, four or more to compare two, from the same limit
 NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
 NEEDS_KEY_TO_REFRESH = "Refreshing a city needs your own free Gemini key, like building one."
 NO_REFRESH = "Refresh isn't set up on this server yet."  # migrations/012_refresh.sql hasn't been run
@@ -99,6 +100,8 @@ def invalid_request(_: Request, e: RequestValidationError):
         message = "Paste a GitHub repo link, like https://github.com/owner/repo."
     elif "link" in fields:
         message = github.NOT_A_PR
+    elif fields & {"old", "new"}:
+        message = "Name two versions to compare: branches, tags or commits."
     else:
         message = "Ariadne didn't understand that request."
     return JSONResponse({"detail": message}, 422)
@@ -424,6 +427,38 @@ def explain_pull_request(repo_id: UUID, body: PullIn, request: Request):
     result["pull"] = {"number": number, "title": pull["title"], "total": pull["changed_files"]} | traced
     _remember(repo["id"], key, result)
     return result
+
+
+@app.get("/repos/{repo_id}/versions")
+def repo_versions(repo_id: UUID, request: Request):
+    """The branches and latest commits of this repo, to pick two from. Not cached: they move."""
+    repo = _ready_repo(repo_id)
+    ratelimit.check(request, "versions", *COMPARE_LIMIT)
+    with _github_errors(repo, "Couldn't read the branches from GitHub; it may be busy. Try again later."):
+        return github.versions(repo["owner"], repo["name"])
+
+
+@app.get("/repos/{repo_id}/compare")
+def compare_versions(repo_id: UUID, request: Request, old: str = Query(min_length=1, max_length=200), new: str = Query(min_length=1, max_length=200)):
+    """The files added, removed and changed between two branches, tags or commits. From GitHub's file lists alone: no
+    embeddings, no LLM, and nothing is stored."""
+    repo = _ready_repo(repo_id)
+    ratelimit.check(request, "compare", *COMPARE_LIMIT)
+    with _github_errors(repo, "Couldn't read the two versions from GitHub; it may be busy. Try again later."):
+        return github.compare(repo["owner"], repo["name"], old.strip(), new.strip(), part_of(repo["url"]))
+
+
+@contextmanager
+def _github_errors(repo: dict, busy: str):
+    try:
+        yield
+    except github.RateLimited as e:
+        raise HTTPException(503, str(e)) from None
+    except ValueError as e:  # a name GitHub doesn't know
+        raise HTTPException(404, str(e)) from None
+    except httpx.HTTPError as e:
+        log.warning("Reading versions of %s failed: %r", repo["url"], e)
+        raise HTTPException(503, busy) from None
 
 
 @app.get("/repos/{repo_id}/map")
