@@ -53,7 +53,7 @@ backend/
     llm.py          # ask_llm(prompt, system), stream_llm(prompt, system)
     embeddings.py   # embed(texts) — batched
     retry.py        # 429/503 retry with Retry-After, shared by llm and embeddings
-    github.py       # URL -> owner/repo, file tree, download .py files
+    github.py       # URL -> owner/repo, file tree, download .py files; compare(): files that differ between two versions
     parser.py       # file -> nodes: a language spec (lang/) if there is one, else plain file + chunks
     lang/           # one spec per language: parse (definitions, calls, imports, routes) + import/call resolvers; routes.py: Express, Spring, Django
     db.py           # insert/query helpers

@@ -65,6 +65,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Step inside a file.** Click a keep: floors are classes, rooms are functions, with the code one click away.
 - **See what a change may break.** "Show what may be affected" walks imports, calls and containment backwards from a node and lights up the blast radius; "Explain why" adds a one-line reason for the nearest ones. It says *may*: static analysis misses dynamic calls.
 - **Explain a pull request.** Paste the link of a pull request, on the start screen or in the panel of its repo's city. The functions and files it changes light up with their blast radius, and a thread runs through the change. The files and lines come from GitHub and the parsed graph; the LLM only writes the explanation.
+- **Compare two versions.** Name two branches, tags or commits: the buildings added, removed or changed between them are listed, and tagged with those words in 2D, 3D and the List. It only compares GitHub's file lists, so it needs no key and no LLM.
 - **Spot the hotspots.** Files shaded by how many of the latest 30 commits changed them, so you see where work and risk gather.
 - **Take the tour.** Key files in reading order (entry points first, then the most-imported), one stop at a time with a short blurb.
 - **Explore your way.** 2D graph (Files / Functions), 3D city, or a plain **List**; `Ctrl K` jumps to any file or function.
@@ -135,6 +136,7 @@ Browser (React + React Flow + three.js)                                 │
   ├─ GET  /repos/{id}/tour   guided tour stops + blurbs (cached) ◀───────┤
   ├─ GET  /repos/{id}/hotspots  changes per file, latest commits (GitHub)
   ├─ POST /repos/{id}/pr     a pull request: changed places, blast radius, explanation (cached)
+  ├─ GET  /repos/{id}/compare  ?old=&new=  files added, removed, changed (GitHub; names to pick from: /versions)
   └─ POST /repos/{id}/ask   Accept: text/event-stream → SSE `delta` … `done` {answer, sources, node_ids}
 ```
 

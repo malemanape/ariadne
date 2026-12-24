@@ -434,7 +434,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     el.style.cursor = p || gate || plate !== undefined ? 'pointer' : ''
     if (gate) return opts.onHover(`${gate.name} · goes to ${handlerOf(gate)}`, e.clientX, e.clientY)
     const land = plate !== undefined ? `Open ${plateName(plate)} · ${count(filesIn(plate).length)}` : null
-    opts.onHover(p ? `${p.file.path} · ${buildingLabel(p.file)}` : land, e.clientX, e.clientY)
+    const what = p && marked.tags?.get(p.file.id)
+    opts.onHover(p ? `${p.file.path} · ${buildingLabel(p.file)}${what ? ` · ${what}` : ''}` : land,e.clientX, e.clientY)
   }
   let down: [number, number] | null = null
   const onDown = (e: PointerEvent) => { down = e.button === 0 ? [e.clientX, e.clientY] : null }
@@ -589,7 +590,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       on.set(l.id, p)
       const top = new THREE.Box3().setFromObject(p.keep.group).max.y + 0.15
       names.push(labels.add('file', basename(p.file.path), {  // pointed at, on the thread, the entry, then the bigger the sooner
-        at: new THREE.Vector3(l.x, top, l.z), parent: group, show, rank: () => (over === l.id ? -1 : shown.includes(l.id) ? 2.5 : l.id === plan.entry ? 3.5 : 7 - p.file.lines / longest),
+        at: new THREE.Vector3(l.x, top, l.z), parent: group, show: () => show() && !marked.tags?.has(l.id), rank: () => (over === l.id ? -1 : shown.includes(l.id) ? 2.5 : l.id === plan.entry ? 3.5 : 7 - p.file.lines / longest),
       }))
     }
     for (const d of plan.districts) names.push(labels.add('district', `${d.name} · ${count(d.files)}`, { at: new THREE.Vector3(d.x + d.w / 2, 0.9, d.z + d.w / 2), parent: group, show }))  // at its front corner
@@ -1128,11 +1129,12 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     }
   }
   let hot: THREE.MeshLambertMaterial[] = []  // lit windows that breathe at night
-  type Marked = { floors?: Map<string, number[]>; rings?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number> }
+  let tagNames: Label[] = []  // "added · signer.py" over the buildings that differ between two versions
+  type Marked = { floors?: Map<string, number[]>; rings?: Map<string, string>; tags?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number> }
   let marked: Marked = {}
   function show(marks: Marked) {
     marked = marks
-    const { floors = new Map(), rings = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map(), walk: ids = [], warmth = new Map() } = marks
+    const { floors = new Map(), rings = new Map(), tags = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map(), walk: ids = [], warmth = new Map() } = marks
     guide.ball.scale.setScalar(left)
     const o = standing(origin)
     bull.group.visible = !!o
@@ -1175,6 +1177,17 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const ring = mesh(new THREE.TorusGeometry(b.w * 0.75, 0.15, 6, 40), mat(color, color), open!.group.position.x + b.x, 0.1, open!.group.position.z + b.z)
       ring.rotation.x = Math.PI / 2
       ringGroup.add(ring)
+    }
+    labels.remove(tagNames)
+    const tag = (text: string, x: number, y: number, z: number, id?: string) =>
+      labels.add('file', text, { at: new THREE.Vector3(x, y, z), parent: world, show: () => !inside && !fading, rank: () => (id && over === id ? -1 : 3.2) })  // pointed at, else after the islands' names
+    tagNames = [...tags].flatMap(([id, what]) => {
+      const p = standing(id)
+      return p ? [tag(`${what} · ${basename(p.file.path)}`, p.x, p.height + 0.6, p.z, id)] : []
+    })
+    for (const b of open?.plan.blocks ?? []) {
+      const n = b.ids.filter((id) => tags.has(id)).length
+      if (n) tagNames.push(tag(`${n} ${n === 1 ? 'file differs' : 'files differ'}`, open!.group.position.x + b.x, 1.6, open!.group.position.z + b.z))
     }
     const road = new THREE.Color()
     for (const r of roads.values()) paving.setColorAt(r.i, road.set(linked.has(r.a) && linked.has(r.b) ? pathColor : C.light))  // pale stone: sand would read as thread orange at golden hour

@@ -47,6 +47,10 @@ class TooBig(ValueError):
         self.parts = parts
 
 
+class NoFolder(ValueError):
+    """The folder a city was built from isn't there at this commit."""
+
+
 class RateLimited(ValueError):
     """GitHub's API limit is used up until `reset` (time.time() seconds)."""
 
@@ -116,28 +120,41 @@ def list_files(owner: str, repo: str, ref: str, part: str = "") -> dict[str, str
     """{path: git's hash of its content} of the indexable files (languages.py) in the repo at a commit or branch, or in
     one folder of it (`part`), filtered and capped; Python first and binaries last, so code wins the cap. Raises TooBig
     over TOO_MANY_FILES."""
-    for name in part.split("/") if part else ():  # down to the folder, one listing per level
-        ref = next((i["sha"] for i in _tree(owner, repo, ref) if i["path"] == name and i["type"] == "tree"), None)
-        if not ref:
-            raise ValueError(f"Folder not found in this repo: {part}")
     prefix = f"{part}/" if part else ""
-    tree = [item | {"path": prefix + item["path"]} for item in _tree(owner, repo, ref, "?recursive=1")]
+    tree = _whole_tree(owner, repo, ref, part)
     files = sum(item["type"] == "blob" for item in tree)
     if files > TOO_MANY_FILES and (parts := _parts(tree, prefix)):  # no folders to pick from: index it, capped
         raise TooBig(files, parts)
     found = sorted(
-        ((item["path"] + ("/" if item["type"] == "commit" else ""), item["sha"])  # a submodule: a marker, never fetched
-        for item in tree
-        if item["type"] in ("blob", "commit")
-        and language_of(item["path"] + ("/" if item["type"] == "commit" else ""))
-        and item.get("size", 0) <= MAX_FILE_BYTES
-        and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
-        and not TEST_FILE.search(item["path"].rpartition("/")[2])),
+        _indexable(tree).items(),
         key=lambda f: (  # Python, what other files' imports need to resolve, other text, markers
             language_of(f[0]) != "python", language_of(f[0]) in MARKERS, not PROJECT_FILE.fullmatch(f[0].removeprefix(prefix)), f[0],
         ),
     )
     return dict(found[:MAX_FILES])
+
+
+def _whole_tree(owner: str, repo: str, ref: str, part: str) -> list[dict]:
+    """Everything in the repo, or in one folder of it, with paths from the top of the repo."""
+    for name in part.split("/") if part else ():  # down to the folder, one listing per level
+        ref = next((i["sha"] for i in _tree(owner, repo, ref) if i["path"] == name and i["type"] == "tree"), None)
+        if not ref:
+            raise NoFolder(f"Folder not found in this repo: {part}")
+    prefix = f"{part}/" if part else ""
+    return [item | {"path": prefix + item["path"]} for item in _tree(owner, repo, ref, "?recursive=1")]
+
+
+def _indexable(tree: list[dict]) -> dict[str, str]:
+    """{path: git's hash} of the files in a listing that a city can show."""
+    return {
+        item["path"] + ("/" if item["type"] == "commit" else ""): item["sha"]  # a submodule: a marker, never fetched
+        for item in tree
+        if item["type"] in ("blob", "commit")
+        and language_of(item["path"] + ("/" if item["type"] == "commit" else ""))
+        and item.get("size", 0) <= MAX_FILE_BYTES
+        and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
+        and not TEST_FILE.search(item["path"].rpartition("/")[2])
+    }
 
 
 def _parts(tree: list[dict], prefix: str) -> list[dict]:
@@ -192,6 +209,61 @@ def pull_files(owner: str, repo: str, number: int) -> list[dict]:
     """The files a pull request changes: {filename, status, previous_filename if renamed, patch unless binary or too big}."""
     # shortcut: the first 100 files, one request; read more pages if bigger pull requests matter.
     return _get(f"{API}/repos/{owner}/{repo}/pulls/{number}/files?per_page=100").json()
+
+
+def versions(owner: str, repo: str) -> dict:
+    """What to pick from when comparing: {branches: [name], commits: [{sha, title, date}]}, the newest commits first."""
+    branches = _get(f"{API}/repos/{owner}/{repo}/branches?per_page=100").json()
+    commits = _get(f"{API}/repos/{owner}/{repo}/commits?per_page=30").json()
+    return {
+        "branches": [b["name"] for b in branches],
+        "commits": [
+            {"sha": c["sha"], "title": c["commit"]["message"].partition("\n")[0], "date": c["commit"]["committer"]["date"]} for c in commits
+        ],
+    }
+
+
+def compare(owner: str, repo: str, old: str, new: str, part: str = "") -> dict:
+    """Two branches, tags or commits -> {old, new, added, removed, changed}: the paths of the files that differ, by
+    git's hashes, among those a city can show. No file is read, and MAX_FILES doesn't count: a cut list would invent
+    differences. A moved file is both removed and added."""
+    before, after = _commit(owner, repo, old), _commit(owner, repo, new)
+    was, now = _files_at(owner, repo, before["sha"], part), _files_at(owner, repo, after["sha"], part)
+    if part and not was and not now:
+        raise ValueError(f"Neither version has files in the folder this city shows, {part}.")
+    return {
+        "old": before,
+        "new": after,
+        "added": sorted(now.keys() - was.keys()),
+        "removed": sorted(was.keys() - now.keys()),
+        "changed": sorted(path for path in was.keys() & now.keys() if was[path] != now[path]),
+    }
+
+
+def _files_at(owner: str, repo: str, sha: str, part: str) -> dict[str, str]:
+    try:
+        return _indexable(_whole_tree(owner, repo, sha, part))
+    except NoFolder:  # it came later, or is gone: all of its files were added, or removed
+        return {}
+
+
+def _commit(owner: str, repo: str, ref: str) -> dict:
+    """A branch, tag or (short) commit hash -> {ref, sha, date} of the commit it means now."""
+    missing = ValueError(f"GitHub has no branch, tag or commit called “{ref}” in this repo.")
+    if ref in ("", ".", ".."):  # would ask the API for something else; no branch can have these names
+        raise missing
+    try:
+        r = _get(f"{API}/repos/{owner}/{repo}/commits/{quote(ref, safe='')}?per_page=1")  # 1: of the files it changed
+    except RateLimited:
+        raise
+    except ValueError:
+        raise missing from None
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 422:  # GitHub's other way to say it doesn't know the name
+            raise missing from None
+        raise
+    commit = r.json()
+    return {"ref": ref, "sha": commit["sha"], "date": commit["commit"]["committer"]["date"]}
 
 
 def recent_changes(owner: str, repo: str, max_commits: int = HOTSPOT_COMMITS) -> dict:

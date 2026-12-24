@@ -57,6 +57,13 @@ describe('marks', () => {
     expect(m.floors).toEqual(new Map([['b', [0]], ['a', [1]]]))
   })
 
+  it('two versions compared: a word and a ring for each file that differs', () => {
+    const m = marks(MAP, { thread: [], versions: new Map([['a.py', 'added'], ['c.py', 'changed'], ['gone.py', 'removed']] as const) })
+    expect(m.tags).toEqual(new Map([['a', 'added'], ['c', 'changed']]))
+    expect(m.rings).toEqual(new Map([['a', C.lime], ['c', C.thread]]))
+    expect([m.mood, m.walk]).toEqual(['golden', []])
+  })
+
   it('beads flow from caller to callee', () => {
     const calls = [{ source_id: 'fb', target_id: 'Am' }]
     expect(flows({ ...MAP, calls })).toEqual(new Set(['b\na']))

@@ -212,8 +212,9 @@ Each on its own branch, with a mockup or screenshot in `docs/design/` when it ad
 - ✅ **11.4 Explain this PR:** paste a pull request link of an indexed repo: its changed files light up with their blast radius, and a thread runs through the change. The files and lines come from the GitHub API and the graph; one LLM call explains.
   **Done when:** a mocked PR lights up the right nodes, also when it adds or deletes files.
   Checked (24 Dec 2026) by tests with a mocked GitHub, database and LLM; not yet with a real pull request or in a browser. No migration.
-- **11.5 Compare two versions:** pick two commits or branches of an indexed repo: buildings added, removed or changed. Structure only: no embeddings, no LLM.
+- ✅ **11.5 Compare two versions:** pick two commits or branches of an indexed repo: buildings added, removed or changed. Structure only: no embeddings, no LLM.
   **Done when:** two fixture trees give the right three lists, and the view shows them with more than colour.
+  Checked (24 Dec 2026) by tests with a mocked GitHub; not yet with a real repo or in a browser. No migration.
 
 ## Phase 12 — Design touches
 Small, with reduced motion respected, and none may slow the 3D view.

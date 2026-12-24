@@ -65,6 +65,32 @@ it('shows a pull request with its thread: changed files, how far its blast reach
   expect(['a', 'b', 'c', 'd'].map((id) => card(id).style.opacity)).toEqual(['', '', '', '0.3'])
 })
 
+it('writes added, removed or changed on the cards that differ between two versions, and dims the rest', async () => {
+  const reply = (nodes: unknown[]) => vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ nodes, edges: [] }) } as Response)
+  const file = (path: string) => ({ ...NODES[0], id: path[0], name: path, path })
+  const card = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!
+  const props = { repoId: 'r', onLevel: () => {}, selectedId: null, onSelect: () => {}, thread: [] }
+  const versions = new Map([['a.py', 'added'], ['b.py', 'removed'], ['c.py', 'changed'], ['z.py', 'added']] as const)
+
+  reply(['a.py', 'b.py', 'c.py', 'd.py'].map(file))
+  const files = render(<Graph {...props} level="file" versions={versions} />)
+  await screen.findByText('d.py')
+  expect(['a', 'b', 'c', 'd'].map((id) => card(files.container, id).textContent)).toEqual(['addeda.py', 'removedb.py', 'changedc.py', 'd.py'])
+  expect(['a', 'b', 'c', 'd'].map((id) => card(files.container, id).style.opacity)).toEqual(['', '', '', '0.3'])
+  files.unmount()
+
+  reply([{ ...file('c.py'), id: 'f', kind: 'function', name: 'sign' }])
+  const functions = render(<Graph {...props} level="function" versions={versions} />)
+  await screen.findByText('sign')
+  expect(card(functions.container, 'f').textContent).toBe('file changedsign')  // which of its functions changed isn't known
+  functions.unmount()
+
+  reply([file('d.py')])
+  const none = render(<Graph {...props} level="file" versions={versions} />)
+  await screen.findByText('d.py')
+  expect(card(none.container, 'd').style.opacity).toBe('')  // nothing to point at: nothing dims
+})
+
 describe('Graph 2D cards', () => {
   it('shows file names, keeping the path for the hover card', async () => {
     vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ nodes: [{ ...NODES[0], path: 'pkg/deep/a.py', name: 'pkg/deep/a.py' }], edges: [] }) } as Response)

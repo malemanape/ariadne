@@ -1,5 +1,6 @@
 // What the city shows for the current mode, worked out from the map alone (no three.js, so it is testable):
 // the mood, the floors that glow, rings around keeps, the files the thread walks through and the keep that pulses.
+import { TINT, type What } from '../compared'
 import type { Change, Impact, ThreadStep } from '../Graph'
 import type { Island } from './layout'
 import { moodFor, type Mood } from './mood'
@@ -12,6 +13,7 @@ type Marks = {
   mood: Mood
   floors: Map<string, number[]>  // file id -> lit floor indexes
   rings: Map<string, string>  // file id -> ring colour
+  tags: Map<string, What>  // file id -> a word over its building: what happened to it between two versions
   hops: Map<string, number>  // file id -> how many hops from a blast's origin: its ring arrives in that order
   linked: Set<string>  // files whose import paths between each other light up
   pathColor: string
@@ -50,8 +52,8 @@ export function stops(map: RepoMap, thread: ThreadStep[]): Stop[] {
   })
 }
 
-export function marks(map: RepoMap, { thread, step, impact, change, heat }: {
-  thread: ThreadStep[]; step?: number; impact?: Impact | null; change?: Change; heat?: Record<string, number> | null
+export function marks(map: RepoMap, { thread, step, impact, change, versions, heat }: {
+  thread: ThreadStep[]; step?: number; impact?: Impact | null; change?: Change; versions?: Map<string, What>; heat?: Record<string, number> | null
 }): Marks {
   const byPath = new Map(map.files.map((f) => [f.path, f]))
   const floorOf = new Map<string, number>()  // class or function id -> its floor
@@ -59,7 +61,7 @@ export function marks(map: RepoMap, { thread, step, impact, change, heat }: {
     for (const id of [s.class?.id, ...s.functions.map((fn) => fn.id)]) if (id) floorOf.set(id, Math.min(i, MAX_FLOORS - 1))
   })
   const all = (path: string) => Array.from({ length: Math.min(MAX_FLOORS, Math.max(1, byPath.get(path)?.sections.length ?? 1)) }, (_, i) => i)
-  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), hops: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, warmth: new Map(), hottest: null, yarn: 1, visited: null }
+  const out: Marks = { mood: moodFor({ impact: !!impact, heat: !!heat }), floors: new Map(), rings: new Map(), tags: new Map(), hops: new Map(), linked: new Set(), pathColor: C.sky, walk: [], pulse: null, warmth: new Map(), hottest: null, yarn: 1, visited: null }
 
   if (impact) {  // dusk: a thread ring at the origin, impact rings on everything that may be affected
     const root = byPath.get(impact.root.path)
@@ -107,6 +109,12 @@ export function marks(map: RepoMap, { thread, step, impact, change, heat }: {
     if (!f) continue
     out.rings.set(f.id, C.thread)
     out.floors.set(f.id, [...new Set([...(out.floors.get(f.id) ?? []), ...(floorOf.has(c.id) ? [floorOf.get(c.id)!] : all(c.path))])])
+  }
+  for (const f of versions ? map.files : []) {
+    const what = versions!.get(f.path)
+    if (!what) continue
+    out.rings.set(f.id, C[TINT[what]])
+    out.tags.set(f.id, what)
   }
   if (thread.length) out.yarn = 1 - 0.7 * ((step ?? thread.length) / thread.length)
   if (out.hottest && !out.walk.length) out.walk = [out.hottest]

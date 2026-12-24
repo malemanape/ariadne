@@ -4,6 +4,7 @@ import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import Busy from './Busy'
 import { H, landmarks, languageDot, layoutGraph, loners, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
+import { TINT, type What } from './compared'
 import type { Film } from './exportThread'
 import type { RepoMap } from './three/scene'
 import ListView from './ListView'
@@ -128,7 +129,7 @@ const EDGE_TYPES = { thread: ThreadEdge }
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, change, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent, onFrame }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, change, versions, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent, onFrame }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
@@ -136,6 +137,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
   impact?: Impact | null  // a blast radius to show
   change?: Change  // the pull request the thread runs through
+  versions?: Map<string, What>  // two versions compared: file path -> what happened to it
   heat?: Hotspots | null  // commits per file to show
   onStep?: (step: number) => void  // a click on a knot
   focus?: boolean  // dim everything but the thread
@@ -176,7 +178,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
     const blast = impact ? hopsByNode(graph.nodes, { changed: [impact.root], affected: impact.affected }) : change ? hopsByNode(graph.nodes, change) : null
     const changes = heat ? heat.files : null
     const busiest = changes ? Math.max(0, ...graph.nodes.map((n) => changes[n.path] ?? 0)) : 0
-    const active = blast !== null || thread.length > 0
+    const active = blast !== null || thread.length > 0 || (!!versions && graph.nodes.some((n) => versions.has(n.path)))
     const read = lit ? new Set(lit) : null
     const shown = impact ? [] : thread
     const cur = (step ?? shown.length) - 1  // the current step, 0-based: walked up to here
@@ -192,8 +194,10 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       const label = n.kind === 'file' ? marked.names.get(n.id) : n.kind === 'route' ? <RouteLabel name={n.name} />
         : n.kind === 'skill' ? <><span className="mr-1 bg-lime px-1 text-[0.7em] text-bg">SKILL</span>{n.name}</> : n.name
       // Thread steps carry a knot beside the card instead of a badge; the blast radius keeps its hop badges.
-      const badge = hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
-      const color = steps.length ? (steps[0] - 1 <= cur ? THREAD : WINE) : hop !== undefined ? IMPACT : null
+      // Versions are compared by file: of a function in a changed one, only that is known.
+      const what = versions?.get(n.path)
+      const badge = what ? (what === 'changed' && n.kind !== 'file' ? 'file changed' : what) : hop === 0 ? 'changed' : hop !== undefined ? `+${hop}` : null
+      const color = what ? `var(--color-${TINT[what]})` : steps.length ? (steps[0] - 1 <= cur ? THREAD : WINE) : hop !== undefined ? IMPACT : null
       if (badge || steps.length) tagged.push({ n, badge, color })
       const [dotColor, language] = languageDot(n.path)
       const file = n.kind === 'file' || n.kind === 'skill' ? filesAt.get(n.path) ?? { path: n.path } : null  // its category comes from /map
@@ -269,9 +273,9 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       return n ? [{ n, steps: path.flatMap((p, i) => (p === id ? [i] : [])) }] : []
     })
     // What to bring into view: the whole blast radius, or the thread / tour step being played.
-    const goTo = step !== undefined && path[cur] ? [path[cur]!] : blast ? [...blast.keys()] : []
+    const goTo = step !== undefined && path[cur] ? [path[cur]!] : blast ? [...blast.keys()] : versions ? tagged.map((t) => t.n.id) : []
     return { nodes, edges, focus: goTo, tagged, knots, cur }
-  }, [graph, marked, thread, step, impact, change, heat, selectedId, hover, reduced, zoom, close, focus, line, lit, filesAt])
+  }, [graph, marked, thread, step, impact, change, versions, heat, selectedId, hover, reduced, zoom, close, focus, line, lit, filesAt])
 
   // Zoomed out: names over the cards, at a fixed size on screen. What's shown right now first, then the landmarks,
   // then the folders; ones that would cover another move aside.
@@ -360,14 +364,14 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   if (as === 'List') {
     return (
       <div className="flex h-full flex-col">
-        <ListView repoId={repoId} thread={thread} step={step} impact={impact} change={change} heat={heat?.files ?? null} onSelect={onSelect} />
+        <ListView repoId={repoId} thread={thread} step={step} impact={impact} change={change} versions={versions} heat={heat?.files ?? null} onSelect={onSelect} />
       </div>
     )
   }
   if (as === '3D') {
     return (
       <Suspense fallback={<div className="relative h-full"><Busy label="Raising the city…" overlay /></div>}>
-        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} change={change} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} onFrame={onFrame} />
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} change={change} versions={versions} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} onFrame={onFrame} />
       </Suspense>
     )
   }

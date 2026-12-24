@@ -108,6 +108,29 @@ it('opens a folder as a plate with only its files, goes through a gate to the ne
   expect(seen.camera.zoom).toBeCloseTo(1)
 })
 
+it('writes what happened to a building over it, on the islands and on a plate, until the marks go', () => {
+  const { box, city } = build()
+  const tags = () => [...box.querySelectorAll('div')].filter((e) => !e.children.length && / · \w+\.py$/.test(e.textContent!)).map((e) => e.textContent)
+  city.show({ tags: new Map([['src/a.py', 'added'], ['lib/x.py', 'removed']]) })
+  frames(1)
+  expect(tags()).toEqual(['added · a.py', 'removed · x.py'])
+  city.flyTo('src')
+  frames()
+  expect(tags()).toEqual(['added · a.py'])  // the other isn't on this plate
+  city.show({})
+  expect(tags()).toEqual([])
+})
+
+it('says how many files differ in a walled block of a plate', () => {
+  const many = (dir: string, n: number) => Array.from({ length: n }, (_, i) => `app/pages/deep/${dir}/f${i}.py`)
+  const { box, city } = build(repo(['app/main.py', 'app/pages/x.py', ...many('ui', 100), ...many('lib', 30)]))
+  city.show({ tags: new Map([['app/pages/deep/ui/f5.py', 'changed'], ['app/pages/deep/ui/f6.py', 'added'], ['app/pages/deep/lib/f7.py', 'removed']]) })
+  city.flyTo('app/pages/deep')
+  frames()
+  expect(box.textContent).toContain('2 files differ')
+  expect(box.textContent).toContain('1 file differs')
+})
+
 it('opens the plate first when a file is opened from afar, and keeps up with commands given on the way', () => {
   const { city, places } = build()
   city.enter('src/a.py', 1)

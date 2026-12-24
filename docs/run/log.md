@@ -332,3 +332,30 @@ What each unattended step left for the owner, newest last.
 - How good the explanations are: not measured.
 - `npx vitest run --maxWorkers=3` ran as one command: 46 files, 205 tests passed. After the last small edit the same tests ran in two halves and passed.
 - `backend/probe_scratch.py` from 11.2 is still there, uncommitted.
+
+## 11.5 Compare two versions (24 Dec 2026)
+
+**What changed**
+- "Compare two versions" sits next to "Explain a pull request". Name an older and a newer version: the repo's branches and its latest 30 commits are suggested, and any other branch, tag or commit can be typed. The panel lists the files added, removed and changed; "Hide marks" clears them from the view.
+- The words stand on the buildings too: on the cards in 2D, over the roofs in 3D ("added · signer.py", with a ring), and in the List. Lime is added, pale grey is removed, thread orange is changed.
+- `GET /repos/{id}/compare?old=&new=` reads GitHub's file list at both commits and compares git's hashes (`github.compare()`). No file is downloaded, nothing is saved, and it uses neither the LLM nor embeddings. `GET /repos/{id}/versions` gives the suggestions.
+
+**Decisions to check**
+- **A building that isn't in the city is only listed, not drawn.** The city shows one version, so comparing it with an older one lists the removed files as "not in this city". Drawing them as ruins or outlines would show all three kinds on the map, but it needs a look from the canvas first.
+- It works by file, as a file is a building. In the 2D Functions view, a function in a changed file says "file changed", since which functions changed isn't known.
+- A moved file counts as removed and added; the panel says so.
+- It lists the same kinds of files as a city (no tests, lock files or files over 200 KB), but without the 300-file cap, as a cut list would invent differences. A file that grows past 200 KB counts as removed.
+- It needs no Gemini key and doesn't count as a question. At most 20 comparisons an hour per visitor, because each takes four or more GitHub requests from the limit everyone shares.
+- The spec shows none of this. The form, lists and tags are the app's own parts, and as it adds no screen there is no mockup. Please add it to the canvas, or say what it should look like.
+
+**Known limits**
+- The panel shows the first 100 files of each list; the views mark all that are in the city.
+- GitHub cuts a file list off past about 100,000 entries, so differences in a repo that big can be wrong.
+- In 3D, names that would cover each other hide, tags included; pointing at a building always says its word. A walled block says how many of its files differ. In a repo big enough for regions, the region map shows no marks; they are inside a region.
+
+**Migrations to run:** none.
+
+**Not tested**
+- Real GitHub: a request to its public API was refused in this run, so short commit hashes, tags and branch names with a slash are tested on a mocked GitHub only. A good first try is `pallets/itsdangerous`, `2.1.0` with `main`.
+- How it looks in a browser, 3D and phones included.
+- `npx vitest run --maxWorkers=3` passed as one command (46 files, 211 tests). After the last small edits the same tests ran as three shards and passed.
