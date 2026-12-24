@@ -27,3 +27,7 @@ const PAIRS = [
 test.each(PAIRS)('%s text on %s meets 4.5:1', (text, bg) => {
   expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5)
 })
+
+test('every colour ships, also one that no class name uses', () => {
+  expect(css).toContain('@theme static {')  // Portrait.tsx reads its colours by variable, which Tailwind can't see
+})

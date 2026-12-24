@@ -2,7 +2,8 @@
 
 /* docs/design/spec.md: Sweetie 16 plus warm ramps. The thread and the current step are always `thread`;
    a blast radius ("may be affected") is `impact`. Text/background pairs are checked in theme.test.ts. */
-@theme {
+/* static: keep every colour in the build. Tailwind drops the ones no class name uses, and Portrait.tsx reads some by variable. */
+@theme static {
   --color-*: initial;
   --color-bg: #1a1c2c;
   --color-plum: #5d275d;
