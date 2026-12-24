@@ -409,3 +409,31 @@ What each unattended step left for the owner, newest last.
 - How it looks: not opened in a browser. Please watch the change from sunset to night halfway through, where the moon and sun share one disc.
 - Frame rate on a real device.
 - Git commands combined with a folder change were refused, so git ran on its own from inside the repo. All checks passed: 46 files and 221 frontend tests in one command, 415 backend tests, both linters and the build.
+
+## 12.3 Ariadne reacts (24 Dec 2026)
+
+**What changed**
+- **She looks up.** In 3D, when a step lights a floor, she walks to that building, turns to it and tilts her head up for about a second and a half, then turns back. If the step is in another folder, she waits until its plate is up.
+- **She steps back.** In Blast radius, once the Minotaur's axe is down, she takes a step away from him, leans back and stays there, facing him, until the blast goes.
+- **She waves.** In the indexing scene, when the city stands and Daedalus flies off, she comes out of the middle keep and waves for two and a half seconds, again every five seconds until the city opens.
+- With reduced motion she doesn't look up, step back or wave. She still faces the Minotaur, and stands in front of the keep at the end of indexing.
+- The city view draws no more than before.
+
+**Decisions to check**
+- The wave starts at the "Link" step, the last one before "Ready". At "Ready" the scene closes at once and the city opens in 2D, where she isn't drawn. The alternative is to hold the scene for a second or two at the end, which makes everyone wait.
+- She looks up at any building that lights up where she stands, so also by the busiest file in Hotspots. The same floors shown again don't count.
+- If the step back would take her into the building behind her, she steps sideways instead.
+- The spec doesn't describe these moves. The sizes and times are mine: `LOOK_S` and `STEP_BACK` in `scene.ts`, `greet()` in `stage.ts`.
+- Also fixed: in Blast radius she turned towards the Minotaur from where she stood before, not from where she stands now.
+
+**Known limits**
+- If linking takes under a second or so, the wave is cut short or not seen.
+- The step is 0.7 units at any zoom, so from far out, where she is drawn bigger, it is small on screen.
+- "Refresh from GitHub" has no indexing scene, so no wave.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: starting a dev server was refused again. `preview.html?stage=indexing&built=1&reduced=0` shows the wave; for the other two, play a thread and pick a file in Blast radius. Please check that the head tilt can be seen from behind, as she turns her back to the camera to look at the building.
+- How long linking takes on a real repo, and frame rate on a real device.
+- All checks passed: 46 files and 226 frontend tests in one command, 415 backend tests, both linters and the build.
