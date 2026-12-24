@@ -101,9 +101,12 @@ def _request(prompt: str, system: str, stream: bool, model: str) -> tuple[str, d
     return f"{settings.ollama_url}/api/chat", {"json": {"model": model, "messages": messages, "stream": stream}}
 
 
-def ask_llm(prompt: str, system: str = "") -> str:
-    """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
+def ask_llm(prompt: str, system: str = "", usage: dict | None = None) -> str:
+    """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER.
+    usage: a dict to add the tokens used to (see _tokens)."""
     r = _send(prompt, system, stream=False).json()
+    if usage is not None:
+        usage.update(_tokens(r))
     if settings.llm_provider == "gemini":
         # A long reply can come in several parts; one without any text is an error, as it was with parts[0].
         texts = [p["text"] for p in r["candidates"][0]["content"]["parts"] if "text" in p and not p.get("thought")]
@@ -115,9 +118,10 @@ def ask_llm(prompt: str, system: str = "") -> str:
     return r["message"]["content"]
 
 
-def stream_llm(prompt: str, system: str = "") -> Iterator[str]:
+def stream_llm(prompt: str, system: str = "", usage: dict | None = None) -> Iterator[str]:
     """ask_llm, but the reply arrives in pieces as the model writes it. Nothing is sent until the first piece is asked
-    for; 429/503 are retried before the first piece only, since a reply can't be taken back once it's shown."""
+    for; 429/503 are retried before the first piece only, since a reply can't be taken back once it's shown.
+    usage is complete once the last piece is read."""
     r = _send(prompt, system, stream=True)  # LLM_TIMEOUT runs to the first piece; then each may take what was left
     try:
         if settings.llm_provider == "ollama":  # newline-delimited JSON, not SSE
@@ -125,6 +129,8 @@ def stream_llm(prompt: str, system: str = "") -> Iterator[str]:
         else:
             events = (json.loads(d) for d in sse_data(r.iter_lines()) if d != "[DONE]")  # [DONE]: Groq's last event
         for event in events:
+            if usage is not None:
+                usage.update(_tokens(event))  # Gemini counts up in every event, the others say it once at the end
             if text := _piece(event):
                 yield text
     finally:
@@ -155,6 +161,21 @@ def sse_data(lines: Iterable[str]) -> Iterator[str]:
             data = []
     if data:
         yield "\n".join(data)
+
+
+def _tokens(reply: dict) -> dict[str, int]:
+    """The tokens a reply (or one streamed event) says it used, whichever provider sent it; what it doesn't say is left out.
+    cached_tokens: the part of input_tokens the provider had in its own cache."""
+    if settings.llm_provider == "gemini":
+        u = reply.get("usageMetadata") or {}
+        written = (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0)  # thinking is paid for too
+        counts = (u.get("promptTokenCount"), written, u.get("cachedContentTokenCount"))
+    elif settings.llm_provider == "groq":  # x_groq: where a stream has it
+        u = reply.get("usage") or (reply.get("x_groq") or {}).get("usage") or {}
+        counts = (u.get("prompt_tokens"), u.get("completion_tokens"), (u.get("prompt_tokens_details") or {}).get("cached_tokens"))
+    else:
+        counts = (reply.get("prompt_eval_count"), reply.get("eval_count"), None)
+    return {name: n for name, n in zip(("input_tokens", "output_tokens", "cached_tokens"), counts) if n}
 
 
 def _piece(event: dict) -> str:
