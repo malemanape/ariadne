@@ -57,6 +57,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 ## 🧵 What you can do
 
 - **Ask how something works.** Starter questions, made from the parsed code, get you going. The answer **streams in** as it's written and cites its steps as `[1]`, `[2]`, …; the same numbers appear on the map, the path between them is drawn in thread orange, and everything else dims.
+- **Ask about what you're looking at.** With code open, or at a step of the thread, "what does this do?" is enough: a chip above the Ask box says what "this" is, and you can take it away.
 - **Play the thread.** Step through an answer one stop at a time (Play, ‹ ›), or press `F` to see only the thread.
 - **Walk it in 3D.** The repo becomes a pixel city: folders are islands and districts, files are keeps (one floor per class), imports are roads and bridges, recent commits light the windows. Ariadne walks the answer leaving red yarn. **Present mode** flies the camera along the thread.
 - **Step inside a file.** Click a keep: floors are classes, rooms are functions, with the code one click away.
@@ -105,6 +106,8 @@ question ─▶ embed() ─▶ top-k nodes by similarity (pgvector)
 | `fastapi/full-stack-fastapi-template` | 26 | 0.89 → 0.96 | 0.69 → 0.80 | 0.89 → 0.98 |
 
 *Recall@8*: the share of the expected nodes among the 8 hits. *MRR*: 1 / the rank of the first expected one. *In the prompt*: the share that reaches the LLM once neighbours in the graph are added. Over 10 answers from `gemini-3.5-flash-lite`, the citations covered 0.85 of the expected nodes before and 0.90 after; that is a small sample, so read it as a rough check.
+
+Five more questions are about the code that is open ("What does this do?" with `Signer` selected). Sending what is open took them from 0.27 to 0.80 recall, and from 0.27 to 1.00 in the prompt. In two of the five the open code is itself an expected node, so part of that gain is by design.
 
 It is strict: a class or file that contains the expected function doesn't count. 25 more questions, on the docs repo `jlevy/the-art-of-command-line`, are written but not scored yet, because the copy in the database was indexed before Markdown had sections.
 
