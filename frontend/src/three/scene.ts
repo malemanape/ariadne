@@ -8,7 +8,7 @@ import { bake, instances, merged } from './bake'
 import { createBatch, type One } from './batch'
 import { board, walledBlock } from './board'
 import { createEye, FLY_S } from './camera'
-import { ariadne as buildAriadne, minotaur } from './characters'
+import { ariadne as buildAriadne, gesture, minotaur } from './characters'
 import { createCritters, skyBird } from './critters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
@@ -325,6 +325,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
 
   const guide = buildAriadne({ ballR: 0.13 })
   guide.group.scale.setScalar(0.7)
+  guide.group.rotation.order = 'YXZ'  // she leans back from what she faces
   world.add(guide.group)
   const start = placed.get(islands[0]?.frontDoor ?? '') ?? placed.values().next().value  // by the first island's front door
   if (start) guide.group.position.copy(door(start, 0))
@@ -1070,7 +1071,33 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     walk = null
     stretch(host, 1)
     host = null
-    if (p) guide.group.position.copy(door(p, 0))
+    guide.group.rotation.x = 0
+    if (!p) return
+    post.copy(door(p, 0))
+    guide.group.position.copy(post)
+    if (!bull.group.visible) return
+    retreat.subVectors(post, bull.group.position).setY(0).normalize()  // away from the Minotaur
+    facing = Math.atan2(-retreat.x, -retreat.z)  // she turns to look
+    const front = new THREE.Vector3(Math.sin(FRONT), 0, Math.cos(FRONT))
+    retreat.addScaledVector(front, Math.max(0, -retreat.dot(front))).setLength(STEP_BACK)  // but not into the building behind her
+  }
+
+  // ---- Her reactions: a building that lights up makes her look up, a blast makes her step back --------
+  const LOOK_S = 1.6, STEP_BACK = 0.7
+  let facing = 0  // which way she stands when nothing catches her eye
+  const post = new THREE.Vector3(), retreat = new THREE.Vector3()  // her place, and her step away from it
+  let look: { id: string; start: number | null } | null = null  // the building that lit up; no start until she's there
+  function react(t: number) {
+    const lit = look && !walk && !fading && !arrive ? standing(look.id) : undefined
+    let up = 0, turn = 0
+    if (look && lit) {
+      const s = t - (look.start ??= t), to = Math.atan2(lit.x - post.x, lit.z - post.z) - facing
+      up = gesture(s, LOOK_S)
+      turn = Math.atan2(Math.sin(to), Math.cos(to))  // the short way round
+      if (s >= LOOK_S) look = null
+    }
+    guide.head.rotation.x = -0.5 * up
+    guide.group.rotation.y = facing + turn * up
   }
   // The same thread and marks, on whichever buildings stand now.
   function repaint() {
@@ -1149,12 +1176,19 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       r.m.visible = u > 0
       r.m.scale.setScalar(0.5 + u * 0.5)
     }
+    const back = THREE.MathUtils.smoothstep(since, 0.25, 0.85)  // Ariadne, once the axe is down; she stays there
+    guide.group.position.copy(post).addScaledVector(retreat, back)
+    guide.group.rotation.x = -0.2 * back
   }
   let hot: THREE.MeshLambertMaterial[] = []  // lit windows that breathe at night
   let tagNames: Label[] = []  // "added · signer.py" over the buildings that differ between two versions
   type Marked = { floors?: Map<string, number[]>; rings?: Map<string, string>; tags?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number> }
   let marked: Marked = {}
   function show(marks: Marked) {
+    if (marks !== marked) {  // not a repaint
+      const last = marks.walk?.at(-1), before = marked.floors?.get(last ?? '')
+      look = last && !opts.reduced && marks.floors?.get(last)?.some((i) => !before?.includes(i)) ? { id: last, start: null } : null
+    }
     marked = marks
     const { floors = new Map(), rings = new Map(), tags = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map(), walk: ids = [], warmth = new Map() } = marks
     guide.ball.scale.setScalar(left)
@@ -1163,7 +1197,6 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     if (o) {
       bull.group.position.set(o.x + Math.sin(FRONT - 0.9) * (o.reach + 0.4), 0, o.z + Math.cos(FRONT - 0.9) * (o.reach + 0.4))
       bull.group.rotation.y = FRONT
-      guide.group.rotation.y = Math.atan2(bull.group.position.x - guide.group.position.x, bull.group.position.z - guide.group.position.z)  // she turns to look
     }
     visited = at
     inside?.visit(at)
@@ -1383,8 +1416,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const here = alongPath(walk.pts, u), ahead = alongPath(walk.pts, Math.min(1, u + 0.02))
       guide.group.position.set(here.x, Math.abs(Math.sin(u * Math.PI * 6)) * 0.08, here.z)
       for (const br of bridges) br.deck.emissive.set(u < 1 && onBridge(br, here) ? C.thread : '#000000')  // it glows under her feet
-      if (ahead.distanceTo(here) > 1e-4) guide.group.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z)
+      if (ahead.distanceTo(here) > 1e-4) facing = Math.atan2(ahead.x - here.x, ahead.z - here.z)
       if (u === 1) {
+        post.copy(here)
         walk = null
         arrived = t
       }
@@ -1394,6 +1428,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       stretch(host, 1 + up * 0.1)
       if (u === 1) host = null
     }
+    react(t)
     if (inside && !opts.reduced) inside.move(t)
     if (fading) moveFade((t - fading.start) / FADE_S)
     if (open) open.group.position.y = (open.rise.opacity - 1) * 4

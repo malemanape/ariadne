@@ -267,6 +267,70 @@ it('opens on its mood without a turn, and cuts to every other with reduced motio
   expect(weather().sun).toBe(LIGHTS.dusk.sun)
 })
 
+const guide = () => seen.scene.getObjectByName('ariadne')!
+const lookingUp = () => guide().getObjectByName('head')!.rotation.x < -0.4
+// What Graph3D does with a mode's marks.
+const mark = (city: ReturnType<typeof build>['city'], marks: Parameters<typeof city.show>[0]) => {
+  city.show(marks)
+  city.setThread(marks.walk ?? [])
+}
+
+it('makes Ariadne look up at a building that lights up, once she is there', () => {
+  const { city } = build(), one = { floors: new Map([['src/a.py', [0]]]), walk: ['src/a.py'] }
+  const looks = (n: number) => Array.from({ length: n }, () => { frames(1); return lookingUp() })
+  mark(city, {})
+  expect(looks(3)).not.toContain(true)
+  mark(city, one)
+  expect(looks(6)).toEqual([false, true, true, false, false, false])  // about a second and a half
+  mark(city, { ...one })  // the same floors, still lit
+  expect(looks(4)).not.toContain(true)
+  mark(city, { floors: new Map([['src/a.py', [0, 1]]]), walk: ['src/a.py'] })  // another floor
+  expect(looks(3)).toContain(true)
+  mark(city, { floors: new Map([['src/a.py', [0]], ['src/b.py', [0]]]), walk: ['src/a.py', 'src/b.py'] })
+  expect(looks(1)).toEqual([false])  // on her way
+  const from = guide().position.clone()
+  expect(looks(12)).toContain(true)
+  expect(guide().position.distanceTo(from)).toBeGreaterThan(1)
+  city.follow({ file: 'lib/x.py', node: 'lib/x.py', small: '', name: '' }, '#fff', true)  // the next step is in another folder
+  mark(city, { floors: new Map([['lib/x.py', [0]]]), walk: ['src/a.py', 'src/b.py', 'lib/x.py'] })
+  const onPlate = Array.from({ length: 24 }, () => { frames(1); return lookingUp() && standing().length === 4 })
+  expect(onPlate).toContain(true)  // she waits for the plate to come up
+})
+
+it('makes Ariadne step back from a blast, facing it, and return after it', () => {
+  const { city } = build()
+  mark(city, {})
+  frames(1)
+  const home = guide().position.clone()  // by the entry
+  for (const origin of PATHS) {  // the one she stands at too
+    mark(city, { pulse: origin })
+    loop!()
+    expect(guide().position.distanceTo(home)).toBeLessThan(0.01)  // the axe isn't down yet
+    frames(3)
+    const step = guide().position.clone().sub(home), { x: lean, y } = guide().rotation
+    expect(step.length()).toBeCloseTo(0.7)
+    expect(step.x * Math.sin(y) + step.z * Math.cos(y)).toBeLessThanOrEqual(1e-6)  // never towards it
+    expect(step.x + step.z).toBeGreaterThanOrEqual(-1e-6)  // nor into the building behind her
+    expect(lean).toBeLessThan(-0.1)
+    mark(city, {})
+    frames(1)
+    expect(guide().position.distanceTo(home)).toBeCloseTo(0)
+    expect(guide().rotation.x).toBeCloseTo(0)
+  }
+})
+
+it('keeps Ariadne still with reduced motion', () => {
+  const { city } = build(undefined, true)
+  mark(city, { floors: new Map([['src/a.py', [0]]]), walk: ['src/a.py'] })
+  const at = guide().position.clone()
+  for (let i = 0; i < 4; i++) { frames(1); expect(lookingUp()).toBe(false) }
+  mark(city, { pulse: 'src/a.py' })
+  const post = guide().position.clone()
+  frames(4)
+  expect(guide().position).toEqual(post)
+  expect(at.y).toBe(0)
+})
+
 it('draws a big repo in few calls: buildings that look the same are one batch, and far islands plain roofs', () => {
   const { city } = build(repo(Array.from({ length: 300 }, (_, i) => `pkg${i % 6}/f${i}.py`)))
   const calls = () => {

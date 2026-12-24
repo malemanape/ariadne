@@ -4,11 +4,15 @@ import * as THREE from 'three'
 import { around, box, mat, mesh } from './builders'
 import { C } from './palette'
 
-export type Ariadne = { group: THREE.Group; ball: THREE.Mesh; lantern: (on: boolean) => void }
+export type Ariadne = { group: THREE.Group; head: THREE.Group; ball: THREE.Mesh; lantern: (on: boolean) => void; wave: (up: number, t: number) => void }
+
+// How far into a gesture of `length` seconds she is after `s` of them: 0 to 1 in 0.3 s, held, and back to 0 at its end.
+export const gesture = (s: number, length: number) => THREE.MathUtils.clamp(Math.min(s, length - s) / 0.3, 0, 1)
 
 // Ariadne: a bell-shaped dress, a red-thread belt, a yarn ball in hand; at night a lantern held up high in the other.
 export function ariadne({ ballR = 0.22 } = {}): Ariadne {
   const g = new THREE.Group()
+  g.name = 'ariadne'
   const dress = [[0, 0], [0.55, 0], [0.52, 0.25], [0.38, 0.8], [0.24, 1.15], [0, 1.2]].map(([x, y]) => new THREE.Vector2(x, y))
   g.add(mesh(new THREE.LatheGeometry(dress, 20), mat(C.ink)))
   const belt = mesh(new THREE.TorusGeometry(0.25, 0.06, 6, 20), mat(C.thread), 0, 1.02, 0)
@@ -21,12 +25,15 @@ export function ariadne({ ballR = 0.22 } = {}): Ariadne {
     g.add(arm)
     return arm
   })
-  g.add(mesh(new THREE.SphereGeometry(0.28, 16, 12), mat(C.skin), 0, 1.86, 0))
-  const hair = mesh(new THREE.SphereGeometry(0.31, 16, 12), mat(C.plum), 0, 1.93, -0.06)
+  const head = new THREE.Group()  // turns at the neck
+  head.name = 'head'
+  head.position.y = 1.62
+  head.add(mesh(new THREE.SphereGeometry(0.28, 16, 12), mat(C.skin), 0, 0.24, 0))
+  const hair = mesh(new THREE.SphereGeometry(0.31, 16, 12), mat(C.plum), 0, 0.31, -0.06)
   hair.scale.set(1, 0.95, 1)
-  g.add(hair)
-  g.add(mesh(new THREE.SphereGeometry(0.16, 12, 8), mat(C.plum), 0, 2.08, -0.3))  // bun
-  for (const side of [-1, 1]) g.add(box(0.06, 0.08, 0.04, mat(C.bg), side * 0.1, 1.88, 0.27))
+  head.add(hair, mesh(new THREE.SphereGeometry(0.16, 12, 8), mat(C.plum), 0, 0.46, -0.3))  // and a bun
+  for (const side of [-1, 1]) head.add(box(0.06, 0.08, 0.04, mat(C.bg), side * 0.1, 0.26, 0.27))
+  g.add(head)
   const ball = mesh(new THREE.SphereGeometry(ballR, 14, 10), mat(C.thread), -0.32, 1.12, 0.42)
   g.add(ball)
   const lamp = new THREE.Group()
@@ -36,12 +43,16 @@ export function ariadne({ ballR = 0.22 } = {}): Ariadne {
   lamp.position.set(0.62, 2.05, 0.12)
   lamp.visible = false
   g.add(lamp)
+  const raise = (up: number, swing = 0) => {  // the free arm, from her side (0) to over her head (1)
+    arms[1].position.y = 1.32 + 0.3 * up
+    arms[1].rotation.z = 0.25 + 2.35 * up + swing
+  }
   const lantern = (on: boolean) => {
     lamp.visible = on
-    arms[1].position.y = on ? 1.62 : 1.32
-    arms[1].rotation.z = on ? 2.6 : 0.25
+    raise(on ? 1 : 0)
   }
-  return { group: g, ball, lantern }
+  const wave = (up: number, t: number) => raise(up, up * 0.35 * Math.sin(t * 9))
+  return { group: g, head, ball, lantern, wave }
 }
 
 // The Minotaur: where a blast radius starts. Bulky, horned, a gold nose ring, glowing eyes, a labrys in hand.
