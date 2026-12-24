@@ -31,6 +31,7 @@ LINK_WORTH = {
     "file contains": (2, 1),  # what a file defines, the file around it
 }
 OTHER_WORTH = (2, 2)  # imports, links, sections and the rest
+VIEWED_WORTH = 1000  # added to a neighbour of the node the visitor is looking at: more than any sum of the above
 # shortcut: each node's code is cut so whole-file nodes don't blow the prompt; raise if answers miss details.
 MAX_CODE_CHARS = 4000
 EMBED_TIMEOUT = 20.0  # seconds to embed one short question, retries included; normally well under one
@@ -55,9 +56,9 @@ class Asked:
     nodes: list[dict]  # hits, then neighbours; excerpt [i] is nodes[i - 1]
 
 
-def answer(repo_id: str, question: str) -> dict:
+def answer(repo_id: str, question: str, viewed: dict | None = None) -> dict:
     """Embed the question -> top-k similar nodes + their 1-hop neighbours -> ask the LLM with them as context."""
-    asked = prepare(repo_id, question)
+    asked = prepare(repo_id, question, viewed=viewed)
     return finish(asked, ask_llm(asked.prompt, SYSTEM))
 
 
@@ -75,15 +76,25 @@ def _note_slow(what: str, start: float) -> None:
         log.warning("Slow answer: %s took %.1fs", what, took)
 
 
-def prepare(repo_id: str, question: str, vector: list[float] | None = None) -> Asked:
-    """vector: the question's embedding, when there is one already (scripts/eval.py keeps them)."""
+def search_text(question: str, viewed: dict | None) -> str:
+    """What to search for: "what does this do?" alone says nothing, so it gets the name of what "this" is."""
+    return f"{question} ({viewed['kind']} `{viewed['name']}`)" if viewed else question
+
+
+def prepare(repo_id: str, question: str, vector: list[float] | None = None, viewed: dict | None = None) -> Asked:
+    """vector: the embedding of search_text(), when there is one already (scripts/eval.py keeps them).
+    viewed: the node the visitor is looking at, with its code: always the first hit, its neighbours before others'."""
+    text = search_text(question, viewed)
     start = time.monotonic()
     if vector is None:
-        vector = embed([question], timeout=EMBED_TIMEOUT)[0]
+        vector = embed([text], timeout=EMBED_TIMEOUT)[0]
         _note_slow("embedding the question", start)
     start = time.monotonic()
-    hits = search(repo_id, question, vector)
-    nodes = hits + neighbors(hits)
+    hits = search(repo_id, text, vector)
+    if viewed:
+        hits = [viewed, *(n for n in hits if n["id"] != viewed["id"])][:TOP_K]
+        question = f'{question}\n(The reader is looking at excerpt [1], the {viewed["kind"]} {viewed["name"]}: "this" or "it" means that.)'
+    nodes = hits + neighbors(hits, viewed and viewed["id"])
     _note_slow("searching the database", start)
     context = "\n\n".join(
         f"[{i}] {n['path']}:{n['start_line']}-{n['end_line']} ({n['kind']} {n['name']})\n"
@@ -165,8 +176,9 @@ def thread(text: str, count: int) -> tuple[str, list[int]]:
     return CITATION.sub(renumber, text), order
 
 
-def neighbors(hits: list[dict]) -> list[dict]:
-    """Nodes one edge away from the hits (not hits themselves), ranked by how they are linked to them."""
+def neighbors(hits: list[dict], viewed_id: str | None = None) -> list[dict]:
+    """Nodes one edge away from the hits (not hits themselves), ranked by how they are linked to them; those of the
+    viewed node first."""
     rank = {n["id"]: i for i, n in enumerate(hits)}
     worth = Counter()
     # The best hit's edges first: of neighbours worth the same, the first one counted wins.
@@ -175,7 +187,7 @@ def neighbors(hits: list[dict]) -> list[dict]:
         as_source, as_target = LINK_WORTH.get(kind, OTHER_WORTH)
         for end, other, points in ((e["source_id"], e["target_id"], as_source), (e["target_id"], e["source_id"], as_target)):
             if end in rank and other not in rank:
-                worth[other] += points
+                worth[other] += points + (VIEWED_WORTH if end == viewed_id else 0)
     ids = [i for i, _ in worth.most_common(2 * MAX_NEIGHBORS)]  # spare ones, as some may be dropped below
     by_id = {n["id"]: n for n in db.get_nodes(ids)}
     kept = {}  # by place: a route and its handler are the same lines, so one of them is enough

@@ -71,6 +71,7 @@ class RepoIn(BaseModel):
 
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_QUESTION)
+    node_id: UUID | None = None  # what the visitor is looking at: "this" in the question
 
 
 @app.exception_handler(RequestValidationError)
@@ -227,19 +228,21 @@ def ask(repo_id: UUID, body: AskIn, request: Request):
     """The answer as JSON; or, with `Accept: text/event-stream`, as it's written (see _answer_events)."""
     repo = _ready_repo(repo_id)
     streaming = "text/event-stream" in request.headers.get("accept", "")
-    # Same repo + same question (case and spacing ignored) -> the same answer, free and not rate-limited.
-    key = "ask:" + hashlib.sha256(" ".join(body.question.lower().split()).encode()).hexdigest()
+    # Same repo + same question (case and spacing ignored) + same thing in view -> the same answer, free and not rate-limited.
+    same = " ".join(body.question.lower().split()) + (f"\n{body.node_id}" if body.node_id else "")
+    key = "ask:" + hashlib.sha256(same.encode()).hexdigest()
     if (cached := _cached(repo["id"], key)) is not None:
         return _sse([_event("delta", {"text": cached["answer"]}), _event("done", cached)]) if streaming else cached
+    viewed = _node_or_404(repo_id, body.node_id) if body.node_id else None
     _allow_ai(request, repo, "question")
     if not streaming:
         with _ai_errors("Ask"):
-            result = retrieval.answer(repo["id"], body.question)
+            result = retrieval.answer(repo["id"], body.question, viewed)
         _remember(repo["id"], key, result)
         return result
     # Everything up to the first piece runs before the response starts, so its failures get the JSON route's statuses.
     with _ai_errors("Ask", ValueError):  # ValueError: a streamed event that isn't JSON, or an error event
-        asked = retrieval.prepare(repo["id"], body.question)
+        asked = retrieval.prepare(repo["id"], body.question, viewed=viewed)
         pieces = retrieval.stream(asked)
         if (first := next(pieces, None)) is None:
             raise KeyError("no text")

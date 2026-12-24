@@ -122,6 +122,27 @@ def test_neighbors_rank_by_links_and_skip_hits(monkeypatch):
     assert neighbors_of(monkeypatch, ["h1", "h2"], edges) == ["b", "a"]
 
 
+def test_what_the_visitor_looks_at_is_the_first_hit_and_its_neighbours_lead(monkeypatch):
+    signer = node("Signer", 1, 9, path="signer.py", kind="class") | {"code": "class Signer"}
+    similar = [node(f"s{i}", i, i) | {"code": ""} for i in range(retrieval.TOP_K)]
+    edges = [edge("s0", "calls", f"c{i}") for i in range(9)] + [edge("s1", "calls", "c0"), edge("signer.py", "contains", "Signer", "file")]
+    seen = {"found": [*similar[:3], signer, *similar[3:]]}
+    monkeypatch.setattr(retrieval, "embed", lambda texts, timeout=None: seen.update(texts=texts) or [[0.1]])
+    monkeypatch.setattr(retrieval.db, "match_nodes", lambda repo_id, vector, k: seen["found"][:k])
+    monkeypatch.setattr(retrieval.db, "nodes_with_words", lambda repo_id, words: seen.update(words=words) or [])
+    monkeypatch.setattr(retrieval.db, "edges_touching", lambda ids: edges)
+    monkeypatch.setattr(retrieval.db, "get_nodes", lambda ids: [node(i, n, n, path="b.py") | {"code": ""} for n, i in enumerate(ids)])
+
+    for found in (seen["found"], similar):  # found by the search too, or not at all
+        seen["found"] = found
+        asked = retrieval.prepare("r1", "what does this do?", viewed=signer)
+        assert [n["id"] for n in asked.hits] == ["Signer", *(f"s{i}" for i in range(retrieval.TOP_K - 1))]
+        assert [n["id"] for n in asked.nodes[retrieval.TOP_K :]][:2] == ["signer.py", "c0"]  # though the others are worth more
+    assert seen["texts"] == ["what does this do? (class `Signer`)"] and seen["words"] == ["Signer"]
+    assert asked.prompt.startswith("Code excerpts:\n\n[1] signer.py:1-9 (class Signer)")
+    assert "Question: what does this do?\n(The reader is looking at excerpt [1], the class Signer:" in asked.prompt
+
+
 def edge(source, kind, target, source_kind="function"):
     return {"source_id": source, "target_id": target, "kind": kind, "source": {"kind": source_kind}}
 

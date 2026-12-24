@@ -32,7 +32,7 @@ def site(monkeypatch):
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready", "is_example": True})
     monkeypatch.setattr(main.db, "get_cached", lambda rid, key: cache.get(key))
     monkeypatch.setattr(main.db, "set_cached", lambda rid, key, value: cache.update({key: value}))
-    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q: {"answer": q})
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: {"answer": q})
     return TestClient(main.app), used
 
 
