@@ -167,7 +167,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, a Supabase project, a
    ```powershell
    cd frontend; npm install; npm run dev
    ```
-5. Click an example (e.g. `pallets/itsdangerous`), wait for the city, then ask *"How does signing work?"* or pick a starter question.
+5. Click an example (e.g. `pallets/itsdangerous`), wait for the city, then ask *"How does signing work?"* or pick a starter question. With `?dev=1` in the address, each new answer also shows its time per step, its tokens and whether it came from the cache; the backend logs the same numbers for every answer.
 
 **Checks** (the same as CI). Tests mock every external call (GitHub, LLM, Supabase), so they need no keys:
 ```powershell

@@ -183,6 +183,37 @@ it('asks about the open code, named in a chip that can be taken away', async () 
   await act(async () => answer({ ok: true, json: async () => ({ answer: 'It signs.', sources: [], node_ids: [] }) }))
 })
 
+it('shows what an answer took and cost with ?dev=1, and nothing without it', async () => {
+  localStorage.clear()
+  const stats = { from_cache: false, embedding_ms: 212, search_ms: 90, first_words_ms: 1140, total_ms: 3260, input_tokens: 4812, output_tokens: 312 }
+  // The backend's side: stats only for a question that asks for them.
+  const reply = () => ({ ok: true, json: async () => ({ answer: 'It signs.', sources: [], node_ids: [], ...(lastAsked().dev && { stats }) }) })
+  const ask = async () => {
+    const { unmount } = render(<App />)
+    fireEvent.click(screen.getByText('pallets/itsdangerous'))
+    fireEvent.change(await screen.findByLabelText('Question'), { target: { value: 'How?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    await act(async () => answer(reply()))
+    await screen.findByText('It signs.')
+    return unmount
+  }
+  const unmount = await ask()
+  expect(lastAsked()).toEqual({ question: 'How?' })
+  expect(screen.queryByRole('region', { name: 'Cost and speed' })).toBeNull()
+  unmount()
+
+  history.replaceState(null, '', '/?dev=1')
+  try {
+    await ask()
+    const panel = screen.getByRole('region', { name: 'Cost and speed' })
+    const rows = [...panel.querySelectorAll('dl > div')].map((r) => [...r.children].map((c) => c.textContent))
+    expect(rows).toEqual([['Answer cache', 'miss'], ['Embedding', '212 ms'], ['Search', '90 ms'], ['Wait for first words', '1.1 s'], ['Total', '3.3 s'],
+      ['Tokens in', '4,812'], ['Tokens out', '312']])  // what the provider didn't say is left out
+  } finally {
+    history.replaceState(null, '', '/')
+  }
+})
+
 it('asks about the step the thread is at', async () => {
   localStorage.clear()
   render(<App />)

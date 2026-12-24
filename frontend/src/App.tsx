@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { API, api, askStream, repoName, repoOf } from './api'
 import Answer from './Answer'
+import AnswerStats, { type Stats } from './AnswerStats'
 import BlastRadius from './BlastRadius'
 import Busy from './Busy'
 import ErrorNote from './ErrorNote'
@@ -27,7 +28,7 @@ import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
 const Graph = lazy(() => import('./Graph'))
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
-type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; error?: string }
+type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; stats?: Stats; error?: string }
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
 const MODES: [Mode, string, string][] = [
@@ -281,8 +282,9 @@ export default function App() {
     setAnnounced('')
     setMode('thread')  // asked from the code panel: the answer is written where the code was
     setSelected(null)
+    const dev = new URLSearchParams(location.search).get('dev') === '1' || undefined  // the backend sends `stats` only for this
     try {
-      const res = await askStream<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q, node_id: about?.node_id },
+      const res = await askStream<{ answer: string; sources: Source[]; node_ids: string[]; stats?: Stats }>(`/repos/${repo.id}/ask`, { question: q, node_id: about?.node_id, dev },
         { onDelta: (text) => { if (v === visit.current) setWritten((w) => w + text) }, signal: stop.signal })
       if (v !== visit.current) return
       setShown(turns.length)
@@ -455,6 +457,7 @@ export default function App() {
                 </ul>
               </div>
             )}
+            {t.stats && <AnswerStats stats={t.stats} />}
           </article>
         )
       })}
