@@ -35,7 +35,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
       for (const e of edges) if (names.has(e.target_id)) out.set(e.source_id, [...(out.get(e.source_id) ?? []), e.target_id])
       return out
     }
-    const serves = new Map<string, string>()  // handler function -> its routes
+    const serves = new Map<string, string>()  // handler (a function, or a Django class view) -> its routes
     for (const r of map.routes) if (r.handler) serves.set(r.handler, serves.has(r.handler) ? `${serves.get(r.handler)}, ${r.name}` : r.name)
     return {
       names, serves, folders: [...folders].sort(([a], [b]) => a.localeCompare(b)),
@@ -57,6 +57,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
       {!impact && steps.has(id) && <span className="label ml-2 bg-thread px-1 text-bg">Step {steps.get(id)!.join(', ')}</span>}
     </>
   )
+  const serves = (id: string) => read.serves.has(id) && <span className="text-light"> serves <span className="font-mono">{read.serves.get(id)}</span></span>
   // "calls want_bytes (encoding.py)": a place in another file says which.
   const refs = (verb: string, ids: string[] | undefined, from: string) => ids && (
     <span className="text-light"> {verb}{' '}
@@ -96,11 +97,11 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
                       <p>{item(f.id, 'Open the file')}{refs('imports', read.imports.get(f.id), f.path)}{refs('links to', read.links.get(f.id), f.path)}</p>
                       {f.sections.map((s, i) => (
                         <div key={s.class?.id ?? i}>
-                          {s.class && <p>{code ? 'class ' : ''}{item(s.class.id, s.class.name)}{refs('inherits from', read.inherits.get(s.class.id), f.path)}{refs('links to', read.links.get(s.class.id), f.path)}</p>}
+                          {s.class && <p>{code ? 'class ' : ''}{item(s.class.id, s.class.name)}{serves(s.class.id)}{refs('inherits from', read.inherits.get(s.class.id), f.path)}{refs('links to', read.links.get(s.class.id), f.path)}</p>}
                           {s.functions.length > 0 && (
                             <ul className={s.class ? 'ml-4 space-y-1' : 'space-y-1'}>
                               {s.functions.map((fn) => (
-                                <li key={fn.id}>{item(fn.id, code ? `${fn.name}()${overloads.has(fn.id) ? ' (overload)' : ''}` : fn.name)}{read.serves.has(fn.id) && <span className="text-light"> serves <span className="font-mono">{read.serves.get(fn.id)}</span></span>}{refs('calls', read.calls.get(fn.id), f.path)}{refs('links to', read.links.get(fn.id), f.path)}</li>
+                                <li key={fn.id}>{item(fn.id, code ? `${fn.name}()${overloads.has(fn.id) ? ' (overload)' : ''}` : fn.name)}{serves(fn.id)}{refs('calls', read.calls.get(fn.id), f.path)}{refs('links to', read.links.get(fn.id), f.path)}</li>
                               ))}
                             </ul>
                           )}

@@ -78,5 +78,7 @@ def build(
         out.append({"id": f["id"], "path": f["path"], "lines": f["end_line"], "category": kind, "sections": sections})
     pairs = {kind: [{"source_id": e["source_id"], "target_id": e["target_id"]} for e in es] for kind, es in edges.items()}
     handler = {e["source_id"]: e["target_id"] for e in handles}
-    gates = [{"id": r["id"], "name": r["name"], "path": r["path"], "handler": handler.get(r["id"])} for r in routes]
+    # A gate stands by its handler, which Express and Django often keep in another file than the route.
+    home = {n["id"]: n["path"] for n in (*functions, *classes)}
+    gates = [{"id": r["id"], "name": r["name"], "path": home.get(handler.get(r["id"]), r["path"]), "handler": handler.get(r["id"])} for r in routes]
     return {"files": out, "routes": gates, **details, **pairs}

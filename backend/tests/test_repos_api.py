@@ -266,6 +266,9 @@ def test_graph(api, monkeypatch):
     assert [n["kind"] for n in functions["nodes"]] == ["route", "function"]  # routes first, so they lead the layout
     assert [e["kind"] for e in functions["edges"]] == ["handles", "calls"]
     assert client.get(f"/repos/{ID}/graph?level=class").status_code == 422
+    # A class shows among the functions only if a route leads to it.
+    monkeypatch.setattr(main.db, "list_nodes", lambda rid, kind: [{"id": "f2", "kind": kind}, {"id": "f3", "kind": kind}] if kind == "class" else [])
+    assert client.get(f"/repos/{ID}/graph?level=function").json()["nodes"] == [{"id": "f2", "kind": "class"}]
 
 
 def test_node_summary(api, monkeypatch):

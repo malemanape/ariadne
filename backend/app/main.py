@@ -408,10 +408,11 @@ def graph(repo_id: UUID, level: Literal["file", "function"] = "file"):
         # Code imports, doc links, and each skill with the files it uses (skills first, so they lead their cluster).
         edges = db.list_edges(rid, "imports") + db.list_edges(rid, "links") + db.list_edges(rid, "uses")
         return {"nodes": db.list_nodes(rid, "skill") + db.list_nodes(rid, "file"), "edges": edges}
-    return {
-        "nodes": db.list_nodes(rid, "route") + db.list_nodes(rid, "function"),
-        "edges": db.list_edges(rid, "handles") + db.list_edges(rid, "calls"),
-    }
+    routes, functions, handles = db.list_nodes(rid, "route"), db.list_nodes(rid, "function"), db.list_edges(rid, "handles")
+    # A Django route may lead to a class; the other classes have no place here.
+    views = {e["target_id"] for e in handles} - {f["id"] for f in functions}
+    classes = [c for c in db.list_nodes(rid, "class") if c["id"] in views] if views else []
+    return {"nodes": routes + classes + functions, "edges": handles + db.list_edges(rid, "calls")}
 
 
 def _node_or_404(repo_id: UUID, node_id: UUID) -> dict:
