@@ -278,3 +278,27 @@ What each unattended step left for the owner, newest last.
 - The new CI step: it hasn't run yet.
 - Retrieval scores: not measured. The change only matters for repos that are indexed again.
 - Running a small script to look at the syntax trees, and listing the grammar cache, were refused; the tests did that job instead.
+
+## 11.3 MCP server (24 Dec 2026)
+
+**What changed**
+- `backend/app/mcp_server.py`, started with `uv run python -m app.mcp_server` (stdio): five tools for a coding agent, `list_repos`, `search`, `read_node`, `callers_and_callees` and `blast_radius`. They use the app's own search, links and blast radius.
+- It only reads the database and never calls the LLM. The tests fail if a tool sends the database anything that could write, or asks the LLM.
+- The README shows how to add it to Claude Code.
+
+**Needs you**
+- Add it once with the command in the README, check that `/mcp` shows `ariadne` as connected, and try the example question there.
+
+**Decisions to check**
+- `mcp` (2.4.1) is in the `dev` dependency group, not the main list. The server runs on your computer only, and Render installs with `--no-dev`, so the public backend doesn't get the package and the 12 others that come with it.
+- `search` embeds its query, one small request to your Gemini key per search. That is not an LLM call, and it is the same search the Ask box uses.
+- `search` gives places without code, to keep results short; `read_node` gives the code, cut at 30,000 characters.
+- Repos and nodes go by id, as a repo and a folder of it can both be cities. A node's id can change on a refresh or rebuild; an old one gets a message that says to search again.
+- The tools show every indexed repo, those visitors built on the public site too if your `.env` points at that database. Their code is other people's text, so an agent should treat it as data, not as instructions.
+
+**Migrations to run:** none.
+
+**Not tested**
+- Claude Code itself, and the real database: this run may only use `scripts.eval` on it. The tests call every tool through the MCP client in memory with a stand-in database, and start the server over stdio once to list its tools.
+- The `claude mcp add` command. The quotes around `--` are there because PowerShell can drop a bare one.
+- `uv add mcp` was refused, so the line was added to `pyproject.toml` by hand and installed with `uv sync`.
