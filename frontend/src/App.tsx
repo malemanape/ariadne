@@ -450,7 +450,7 @@ export default function App() {
         <article aria-label={written ? 'The answer so far' : 'Waiting for the answer'} aria-busy className="space-y-3 border-t-2 border-slate pt-3">
           <h2 className="text-base">{asking}</h2>
           {/* Citations stay plain numbers until the answer is done and its thread is known. */}
-          {written ? <Answer text={written} /> : <Busy label="Thinking about your question…" />}
+          {written ? <Answer text={written} /> : <Busy label="Thinking about your question…" slow="Still thinking. The free AI can take a minute when it's busy…" />}
         </article>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announced}</p>
@@ -557,7 +557,7 @@ export default function App() {
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
             ) : (
               <>
-                <div className={`min-h-0 flex-1 space-y-4 overflow-y-auto p-4 ${mode === 'thread' ? 'max-md:pb-24' : ''}`}>
+                <div className={`relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4 ${mode === 'thread' ? 'max-md:pb-24' : ''}`}>
                   {opening && <Busy label="Opening the code…" />}
                   {mode === 'thread' && answers}
                   {mode === 'hotspots' && heat && (

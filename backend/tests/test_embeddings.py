@@ -153,3 +153,16 @@ def test_batch_size_and_delay_from_settings(monkeypatch, clock):
     assert len(embed(["a", "b", "c", "d", "e"])) == 5
     assert [len(b["requests"]) for b in bodies] == [2, 2, 1]
     assert clock["sleeps"] == [5.0, 5.0]  # none before the first request, then 5s between each
+
+
+def test_a_timeout_covers_the_whole_call(monkeypatch, clock):
+    seen = []
+
+    def handler(request):
+        seen.append(request.extensions["timeout"]["read"])
+        return httpx.Response(429, headers={"retry-after": "30"})
+
+    monkeypatch.setattr(embeddings, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(httpx.HTTPStatusError):  # waiting 30 s would pass the 20 s: say so now instead
+        embed(["q"], timeout=20)
+    assert len(seen) == 1 and seen[0] <= 20

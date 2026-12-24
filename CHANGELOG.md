@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Questions about a small repo can't come back empty once the database holds many repos: search within a repo is exact.
+- Embedding a question has its own 20 s limit; it could wait for minutes before.
+- `LLM_FALLBACK_MODEL` also takes over from a model that goes silent, not only one that says it's overloaded.
+- A citation group with a number that is no excerpt no longer points at the wrong step.
+- Long Gemini replies that come in several parts are read whole (tours, summaries, JSON answers).
+- No second scrollbar on the page after an answer; the start screen's still picture doesn't repeat in tall windows.
+
+### Added
+- Slow steps of an answer are logged by name; a long wait says it's still working; optional `LLM_THINKING_LEVEL`.
+
+### Upgrading
+- Run `backend/migrations/011_exact_search.sql`. No re-index needed.
+
 ## v2.0.0 — 2026-12-20: live on the web
 
 Ariadne is public: [ariadne-dun.vercel.app](https://ariadne-dun.vercel.app).
