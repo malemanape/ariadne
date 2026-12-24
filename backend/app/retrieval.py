@@ -59,10 +59,12 @@ def _note_slow(what: str, start: float) -> None:
         log.warning("Slow answer: %s took %.1fs", what, took)
 
 
-def prepare(repo_id: str, question: str) -> Asked:
+def prepare(repo_id: str, question: str, vector: list[float] | None = None) -> Asked:
+    """vector: the question's embedding, when there is one already (scripts/eval.py keeps them)."""
     start = time.monotonic()
-    vector = embed([question], timeout=EMBED_TIMEOUT)[0]
-    _note_slow("embedding the question", start)
+    if vector is None:
+        vector = embed([question], timeout=EMBED_TIMEOUT)[0]
+        _note_slow("embedding the question", start)
     start = time.monotonic()
     hits = db.match_nodes(repo_id, vector, k=TOP_K)
     nodes = hits + neighbors(hits)
