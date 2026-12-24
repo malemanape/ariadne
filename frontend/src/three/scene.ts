@@ -16,7 +16,7 @@ import { island as buildIsland } from './island'
 import { createLabels, type Label, type Rect } from './labels'
 import { basename, buildingFor, buildingOf, BUILDINGS, canEnter, connections, doorRank, ENTRY_NAMES, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Island, type Spot } from './layout'
 import type { Stop } from './marks'
-import { GLOW, LIGHTS, PANE, type Mood } from './mood'
+import { createTurn, GLOW, light, only, PANE, tint, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPace, SLOW } from './pace'
 import { createPixelRenderer } from './pixel'
@@ -1095,25 +1095,24 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     sky.thin(slow >= SLOW.sea)
   }
   const pace = createPace((level) => { slow = level; dress() })
+  let shows = only(mood)  // the moods in the sky now: two of them while it turns
   const paint = (room: Interior) => {
-    const [glass, glow] = PANE[mood]
-    room.glass.color.set(glass)
-    room.glass.emissive.set(glow)
+    tint(room.glass.color, shows, (m) => PANE[m][0])
+    tint(room.glass.emissive, shows, (m) => PANE[m][1])
   }
+  const turn = createTurn(opts.reduced, (b) => {
+    shows = b
+    sky.paint(b)
+    light(b, { fill, sun, rim })
+    if (inside) paint(inside)
+  })
   function setMood(m: Mood) {
     mood = m
-    const l = LIGHTS[m]
-    sky.setMood(m)
-    fill.color.set(l.sky)
-    fill.intensity = l.fill
-    sun.color.set(l.sun)
-    sun.intensity = l.sunPower
-    rim.intensity = l.rim
+    turn.set(m)
     dress()
     guide.lantern(m === 'night')
-    if (inside) paint(inside)
   }
-  setMood('golden')
+  dress()
   setTargets(here)
 
   // What glows in this mode: lit floors (file id -> floor indexes) in the mood's window colour, rings around keeps
@@ -1361,6 +1360,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
     pace(t)
+    turn.move(t)
     moveClearings(t)  // with reduced motion too: then it is a short fade
     if (!opts.reduced) {
       critters.move(t, camera)

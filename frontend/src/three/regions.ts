@@ -9,7 +9,7 @@ import { createCritters } from './critters'
 import { islet } from './island'
 import { createLabels, type Label } from './labels'
 import { MAX_ISLETS, seedOf, type Region } from './layout'
-import { LIGHTS, type Mood } from './mood'
+import { createTurn, light, type Mood } from './mood'
 import { createPace, SLOW } from './pace'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
@@ -144,19 +144,15 @@ export function createRegions(container: HTMLElement, regions: Region[], { reduc
   function setMood(m: Mood) {
     mood = m
     dress()
-    const l = LIGHTS[m]
-    sky.setMood(m)
-    fill.color.set(l.sky)
-    fill.intensity = l.fill
-    sun.color.set(l.sun)
-    sun.intensity = l.sunPower
-    rim.intensity = l.rim
+    turn.set(m)
   }
-  setMood('golden')
+  const turn = createTurn(reduced, (b) => { sky.paint(b); light(b, { fill, sun, rim }) })
+  dress()
 
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
     pace(t)
+    turn.move(t)
     eye.tick()
     critters.move(t, camera)
     sky.follow(camera)

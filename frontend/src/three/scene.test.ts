@@ -12,6 +12,7 @@ vi.mock('./pixel', () => ({
   },
 }))
 const { createCity } = await import('./scene')
+const { LIGHTS } = await import('./mood')
 const { C } = await import('./palette')
 
 const file = (path: string, floors = 1) => ({ id: path, path, lines: 9, sections: Array.from({ length: floors }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [{ id: `${path}#f${i}`, name: `f${i}` }] })) })
@@ -228,6 +229,42 @@ it('leaves earlier threads on the ground as one mesh, on the islands and on a pl
   expect(strands()).toHaveLength(1)
   city.setStrands([])
   expect(strands()).toHaveLength(0)
+})
+
+// The sun's colour and the strength of the moon in the sky, as they are now.
+const weather = () => {
+  let sun = '', moon = -1
+  seen.scene.traverse((o) => {
+    if ((o as THREE.DirectionalLight).isDirectionalLight && o.castShadow) sun = `#${(o as THREE.DirectionalLight).color.getHexString()}`
+    moon = ((o as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms?.moon?.value ?? moon
+  })
+  return { sun, moon }
+}
+
+it('turns the sunset to night and the sun red over a second', () => {
+  const { city } = build(), day = { sun: LIGHTS.golden.sun, moon: 0 }, night = { sun: LIGHTS.night.sun, moon: 1 }
+  city.setMood('golden')
+  frames(1)
+  expect(weather()).toEqual(day)
+  city.setMood('night')
+  frames(2)
+  expect(weather().moon).toBeCloseTo(0.5)
+  frames(1)
+  expect(weather()).toEqual(night)
+  city.setMood('dusk')
+  frames(3)
+  expect(weather()).toEqual({ sun: LIGHTS.dusk.sun, moon: 0 })
+})
+
+it('opens on its mood without a turn, and cuts to every other with reduced motion', () => {
+  build().city.setMood('night')
+  frames(1)
+  expect(weather().moon).toBe(1)
+  const { city } = build(undefined, true)
+  city.setMood('golden')
+  city.setMood('dusk')
+  frames(1)
+  expect(weather().sun).toBe(LIGHTS.dusk.sun)
 })
 
 it('draws a big repo in few calls: buildings that look the same are one batch, and far islands plain roofs', () => {

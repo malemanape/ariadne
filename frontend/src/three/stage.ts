@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { around, box, crate, keep, mat, mesh } from './builders'
 import { ariadne, bird, daedalus, scaffold } from './characters'
 import { island } from './island'
-import { LIGHTS } from './mood'
+import { LIGHTS, only } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
 import { createSky } from './sky'
@@ -24,7 +24,7 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
   const scene = new THREE.Scene()
   const light = LIGHTS.golden
   const R = kind === 'problem' ? 4.5 : 7.5, sky = createSky(scene, [{ x: 0, z: 0, r: R }], R * 2)
-  sky.setMood('golden')
+  sky.paint(only('golden'))
   scene.add(new THREE.HemisphereLight(light.sky, C.slate, light.fill))
   const sun = new THREE.DirectionalLight(light.sun, light.sunPower)
   sun.position.set(-8, 14, 22)
