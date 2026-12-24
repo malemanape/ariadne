@@ -1,15 +1,19 @@
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, StringConstraints, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
+# A key or token, sent in a header. A line break pasted along with it is dropped; anything else a header can't hold stops
+# the start, because httpx would refuse every request and quote the whole key in its error, which ends up in the log.
+Key = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[!-~]+$")]
+
 
 class Settings(BaseSettings):
-    # Empty values (copied from .env.example) mean "use the default".
-    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", env_ignore_empty=True)
+    # Empty values (copied from .env.example) mean "use the default". Spaces and line breaks around a value are pasted ones.
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", env_ignore_empty=True, str_strip_whitespace=True)
 
     llm_provider: Literal["gemini", "groq", "ollama"]
     llm_model: str
@@ -19,7 +23,7 @@ class Settings(BaseSettings):
     llm_thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
     llm_timeout: float = Field(90, gt=0)  # seconds for one LLM call, retries included (to the first piece when streamed)
     supabase_url: str
-    supabase_key: str
+    supabase_key: Key
 
     # Groq has no embeddings API, so embeddings pick their own provider.
     embedding_provider: Literal["gemini", "ollama"] = "gemini"
@@ -31,9 +35,9 @@ class Settings(BaseSettings):
     embedding_batch_delay: float = Field(0, ge=0)  # min seconds between embedding requests
     embedding_max_retries: int = Field(5, ge=0)
 
-    gemini_api_key: str | None = None
-    groq_api_key: str | None = None
-    github_token: str | None = None
+    gemini_api_key: Key | None = None
+    groq_api_key: Key | None = None
+    github_token: Key | None = None
     ollama_url: str = "http://localhost:11434"
 
     # Production (docs/deploy.md). The one browser origin allowed to call the API; unset in dev, where Vite proxies.

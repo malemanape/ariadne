@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- A line break pasted along with a key or token no longer breaks every request that uses it, nor puts the key in the log.
 - Questions about a small repo can't come back empty once the database holds many repos: search within a repo is exact.
 - Embedding a question has its own 20 s limit; it could wait for minutes before.
 - `LLM_FALLBACK_MODEL` also takes over from a model that goes silent, not only one that says it's overloaded.
