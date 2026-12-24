@@ -102,10 +102,10 @@ def test_a_key_that_runs_out_fails_the_build_instead_of_leaving_half_a_city(site
     _, seen = site
     real = embeddings._embed_batch
 
-    def runs_out_at_the_chunks(texts):
+    def runs_out_at_the_chunks(texts, deadline):
         if any(t.startswith("chunk") for t in texts):
             seen["gemini"] = refuse(429)
-        return real(texts)
+        return real(texts, deadline)
 
     monkeypatch.setattr(embeddings, "_embed_batch", runs_out_at_the_chunks)
     monkeypatch.setattr(indexer, "fetch_repo", lambda url: ("main", {"README.txt": "word " * 3000}))

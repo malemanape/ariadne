@@ -16,7 +16,7 @@ def test_answer_builds_prompt_and_sources(monkeypatch):
         seen["prompt"] = prompt
         return "It signs."
 
-    monkeypatch.setattr(retrieval, "embed", lambda texts: [[0.1] * 768 for _ in texts])
+    monkeypatch.setattr(retrieval, "embed", lambda texts, timeout=None: [[0.1] * 768 for _ in texts])
     monkeypatch.setattr(retrieval.db, "match_nodes", match)
     monkeypatch.setattr(retrieval, "ask_llm", llm)
     monkeypatch.setattr(retrieval.db, "edges_touching", lambda ids: [{"source_id": "n2", "target_id": "n3", "kind": "imports"}])
@@ -49,7 +49,7 @@ def test_thread_orders_and_renumbers_citations():
 
 def test_answer_returns_thread_node_ids(monkeypatch):
     nodes = [{"id": f"n{i}", "kind": "function", "name": f"f{i}", "path": "a.py", "start_line": i, "end_line": i, "code": ""} for i in (1, 2)]
-    monkeypatch.setattr(retrieval, "embed", lambda texts: [[0.1] * 768])
+    monkeypatch.setattr(retrieval, "embed", lambda texts, timeout=None: [[0.1] * 768])
     monkeypatch.setattr(retrieval.db, "match_nodes", lambda *a, **k: nodes)
     monkeypatch.setattr(retrieval.db, "edges_touching", lambda ids: [])
     monkeypatch.setattr(retrieval.db, "get_nodes", lambda ids: [])
@@ -75,3 +75,10 @@ def test_neighbors_rank_by_links_and_skip_hits(monkeypatch):
 def test_a_group_drops_numbers_that_are_no_excerpt():
     text, order = retrieval.thread("Load [3], then sign [1, 9].", count=4)
     assert order == [3, 1] and text == "Load [1], then sign [2]."
+
+
+def test_a_slow_step_is_logged_by_name(monkeypatch, caplog):
+    monkeypatch.setattr(retrieval, "SLOW", 0)
+    monkeypatch.setattr(retrieval, "stream_llm", lambda p, s: iter(["a", "b"]))
+    assert list(retrieval.stream(retrieval.Asked("p", [], []))) == ["a", "b"]
+    assert [r.getMessage().split(" took")[0] for r in caplog.records] == ["Slow answer: first words from the LLM"]

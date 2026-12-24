@@ -1,4 +1,6 @@
+import logging
 import re
+import time
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -8,11 +10,15 @@ from app.embeddings import embed
 from app.languages import language_of
 from app.llm import ask_llm, stream_llm
 
+log = logging.getLogger(__name__)
+
 TOP_K = 8
 # 1-hop expansion: up to this many neighbours of the top-k hits, most-linked first.
 MAX_NEIGHBORS = 6
 # shortcut: each node's code is cut so whole-file nodes don't blow the prompt; raise if answers miss details.
 MAX_CODE_CHARS = 4000
+EMBED_TIMEOUT = 20.0  # seconds to embed one short question, retries included; normally well under one
+SLOW = 10.0  # seconds: a step slower than this is logged, to tell which one kept a visitor waiting
 NEIGHBOR_CODE_CHARS = 1500  # neighbours are context, not the answer: keep them short
 
 SYSTEM = (
@@ -41,12 +47,26 @@ def answer(repo_id: str, question: str) -> dict:
 
 def stream(asked: Asked) -> Iterator[str]:
     """The reply to a prepared question, piece by piece; pass the joined pieces to finish()."""
-    return stream_llm(asked.prompt, SYSTEM)
+    start = time.monotonic()
+    for i, piece in enumerate(stream_llm(asked.prompt, SYSTEM)):
+        if i == 0:
+            _note_slow("first words from the LLM", start)
+        yield piece
+
+
+def _note_slow(what: str, start: float) -> None:
+    if (took := time.monotonic() - start) >= SLOW:
+        log.warning("Slow answer: %s took %.1fs", what, took)
 
 
 def prepare(repo_id: str, question: str) -> Asked:
-    hits = db.match_nodes(repo_id, embed([question])[0], k=TOP_K)
+    start = time.monotonic()
+    vector = embed([question], timeout=EMBED_TIMEOUT)[0]
+    _note_slow("embedding the question", start)
+    start = time.monotonic()
+    hits = db.match_nodes(repo_id, vector, k=TOP_K)
     nodes = hits + neighbors(hits)
+    _note_slow("searching the database", start)
     context = "\n\n".join(
         f"[{i}] {n['path']}:{n['start_line']}-{n['end_line']} ({n['kind']} {n['name']})\n"
         f"```{language_of(n['path']) or ''}\n{n['code'][: MAX_CODE_CHARS if i <= len(hits) else NEIGHBOR_CODE_CHARS]}\n```"
