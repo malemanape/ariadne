@@ -22,8 +22,9 @@ Frontend on Vercel, backend on Render's free plan (`render.yaml`), database on S
 
 - On the public site, repos nobody opened in 30 days are deleted at startup and after each new repo. Examples never
   are. With `PUBLIC_SITE` off, nothing is deleted.
-- A backend that starts marks every unfinished repo as failed, with a retry. So don't start a local backend against the
-  production database while someone is building a city, and keep one worker.
+- A backend that starts marks every unfinished repo as failed, with a retry, and stops any refresh (its city stays as
+  it was). So don't start a local backend against the production database while someone is building or refreshing a
+  city, and keep one worker.
 - Supabase pauses a free project after 7 days of low activity, with an email first. Resume it from the dashboard.
 
 ## Backend variables (Render, or `.env` at the repo root for local runs)

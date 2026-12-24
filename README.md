@@ -67,6 +67,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Explore your way.** 2D graph (Files / Functions), 3D city, or a plain **List**; `Ctrl K` jumps to any file or function.
 - **See the web routes.** FastAPI and Flask decorators become route nodes like `GET /users`, linked to their handlers (and gates in the 3D city).
 - **Watch indexing happen.** Fetching → Parsing → Embedding → Ready, streamed live.
+- **Keep it current.** "Refresh from GitHub" in the Menu indexes only the files that changed since the city was built. The old city stays open until the new one is complete.
 
 **Languages.** Python gets the full picture: classes, functions, imports, calls and inheritance. JavaScript/TypeScript, Java/Kotlin, Go, Rust and C/C++ get classes, functions and imports; C#, Ruby, PHP, Swift, Scala, Lua and Bash get classes and functions. Docs (Markdown headings and links), skills, notebooks and config files get their own structure, and any other text file can still be asked about.
 
@@ -122,6 +123,7 @@ GitHub ──fetch files─▶ parser (tree-sitter) ──nodes──▶ embed()
                                                                         │
 Browser (React + React Flow + three.js)                                 │
   ├─ POST /repos            start indexing (background task) ──────────┤
+  ├─ POST /repos/{id}/refresh  re-index only what changed ──────────────┤
   ├─ GET  /repos/{id}/events SSE progress                               │
   ├─ GET  /repos/{id}/graph  ?level=file|function  ◀────────────────────┤
   ├─ GET  /repos/{id}/map    the 3D city's data ◀───────────────────────┤
