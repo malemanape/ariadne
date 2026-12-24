@@ -188,7 +188,8 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 
 ## Phase 10 — Show it (Stage G)
 - ✅ **10.1 Live demo:** ariadne-dun.vercel.app, backend on Render, example cities ready to open.
-- **10.2 Re-index only what changed:** "Refresh" compares the repo's current commit with the one indexed (GitHub's tree gives a hash per file), re-embeds changed files only, and rebuilds the edges. A failed refresh leaves the old city working. It has the same limits and key rules as indexing.
+- ✅ **10.2 Re-index only what changed:** "Refresh" compares the repo's current commit with the one indexed (GitHub's tree gives a hash per file), re-embeds changed files only, and rebuilds the edges. A failed refresh leaves the old city working. It has the same limits and key rules as indexing.
+  Needs `migrations/012_refresh.sql`; until it is run, the app doesn't offer Refresh.
   **Done when:** a test shows that changing 1 file of 10 embeds only that file's nodes, and that deleted files go.
 - **10.3 Export a thread:** as a PNG (title, repo, question, numbered steps), and as a short WebM clip of Ariadne walking it where the browser can record a canvas. Made in the browser; nothing is uploaded.
   **Done when:** both download from a finished answer, and the clip button is hidden where recording isn't supported.

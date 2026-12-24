@@ -134,3 +134,34 @@ What each unattended step left for the owner, newest last.
 - Tokens of the question's embedding are not counted, nor those of failed or broken-off answers, summaries, the tour or the blast radius reasons.
 - `npx vitest run --maxWorkers=3` ran as one command this time: all 43 files, 180 tests passed, so the hang from 9.3 didn't come back.
 - Some shell commands were refused (`cd` followed by git, `npm --prefix`). Separate commands did the same; no check was left out.
+
+## 10.2 Re-index only what changed (24 Dec 2026)
+
+**What changed**
+- "Refresh from GitHub" in the Menu (`POST /repos/{id}/refresh`). It reads GitHub's latest commit; if that is the one the city was built from, it stops there. Otherwise it compares git's hash of each file, downloads and embeds only new and changed files, and rebuilds every edge.
+- The old city stays open and `ready` all along. New nodes are collected under a hidden `repos` row (its URL is `refresh:<repo id>`), and one database function swaps everything in at once. If anything fails, or the server restarts, the old city is as it was.
+- Unchanged files keep their nodes, with their ids and summaries.
+- Tests on a made-up repo of ten files: changing one embeds its three nodes and nothing else; deleted files go; a refreshed city has the same nodes and edges as one built new; a failed fetch, embedding or swap changes nothing.
+- Indexing now reads files at one commit instead of from the branch, and saves that commit.
+
+**Migrations to run**
+- `backend/migrations/012_refresh.sql`: a `repos.commit_sha` column and the function `finish_refresh`. Until then everything else works and the Menu doesn't offer Refresh.
+
+**Needs you**
+- After the migration, Refresh can bring the old copies from 9.2 up to date (`jlevy/the-art-of-command-line`, `pallets/itsdangerous`, `fastapi/full-stack-fastapi-template`), with no need to delete their rows. They have no saved commit, so every file is compared: the Markdown sections and missing files get added. Take a new evaluation baseline afterwards.
+
+**Decisions to check**
+- The spec doesn't show this. Progress and result are a navy strip under the top bar, made from the app's own parts. Please add it to the canvas, or say what it should look like.
+- The new city doesn't open by itself: the strip says how many files changed and has "Open the new city", because opening it clears the answers on screen.
+- Any visitor with a Gemini key can refresh any city, the examples too, as they can build any. It counts in the same 5 an hour as building. If files changed, the city's saved answers and tour are deleted; for an example, making them again uses your key, within the daily caps.
+- A refresh with the same commit does nothing, even if Ariadne's parser has improved since. To apply a better parser (11.1, for example), empty the repo's `commit_sha` first, or delete its row and build it again.
+
+**Known limits**
+- An answer that is being written at the moment of the swap can be saved with steps that point at old code. Opening such a step says it isn't in the city any more.
+- Notebooks, and files that aren't UTF-8, are downloaded each time, but embedded again only if their code changed.
+
+**Not tested**
+- The migration itself: I can't run SQL here, so `finish_refresh` has never run. The tests use a stand-in that does the same in Python. Try it on a small repo first.
+- A real refresh against GitHub, Gemini and Supabase, and how long the swap takes on a big city.
+- How the strip looks in a real browser, phones included: only component tests.
+- Two commands were refused (hashing a sample file with git, and a separate type check). The hash is tested against a known example from the Pro Git book, and `npm run build` does the type check.
