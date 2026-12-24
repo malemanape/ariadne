@@ -14,6 +14,7 @@
 - Slow steps of an answer are logged by name; a long wait says it's still working; optional `LLM_THINKING_LEVEL`.
 - `scripts/eval.py` scores retrieval and citations on 76 fixed questions about three repos; the baseline is in the README.
 - "Refresh from GitHub" in the Menu re-indexes only the files that changed; the old city stays open until the new one is complete.
+- Shareable links: `/r/<owner>/<repo>` opens a city and `?ask=` fills in a question. "Copy link" buttons, and Back and Forward work.
 
 ### Upgrading
 - Run `backend/migrations/011_exact_search.sql`. No re-index needed.

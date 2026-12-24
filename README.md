@@ -60,6 +60,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Ask about what you're looking at.** With code open, or at a step of the thread, "what does this do?" is enough: a chip above the Ask box says what "this" is, and you can take it away.
 - **Play the thread.** Step through an answer one stop at a time (Play, ‹ ›), or press `F` to see only the thread.
 - **Save the thread.** Under an answer: "Save as picture" (a PNG with the repo, the question and the numbered steps) or "Save as clip" (a WebM video of the 3D view playing it, where the browser can record one). Both are made in your browser; nothing is uploaded.
+- **Share a link.** Every city has its own address, `/r/<owner>/<repo>`, and "Copy link" under an answer adds the question. Whoever opens it sees the saved answer at once, or finds the question ready to send: opening a link never spends anyone's allowance.
 - **Walk it in 3D.** The repo becomes a pixel city: folders are islands and districts, files are keeps (one floor per class), imports are roads and bridges, recent commits light the windows. Ariadne walks the answer leaving red yarn. **Present mode** flies the camera along the thread.
 - **Step inside a file.** Click a keep: floors are classes, rooms are functions, with the code one click away.
 - **See what a change may break.** "Show what may be affected" walks imports, calls and containment backwards from a node and lights up the blast radius; "Explain why" adds a one-line reason for the nearest ones. It says *may*: static analysis misses dynamic calls.
