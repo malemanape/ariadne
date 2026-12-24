@@ -21,7 +21,8 @@ Deployment: the code is ready (`docs/ship.md`, steps in `docs/deploy.md`). The e
 - **Stage C, every repo gets a city:** Phase 6 in `docs/plan.md` (plain files, markdown, skills, more languages).
 - **Stage D, the archipelago:** the rest of Phase 7 (smooth pixel style, moods, islands, interiors, characters, motion).
 
-All four stages are built (every Phase 6 and 7 step is ✅ in the plan). What is left is under "Later" there, plus deployment.
+All four stages are built (every Phase 6 and 7 step is ✅ in the plan), and the app is live (v2.0.0). What is left is Phases 9 to 12
+there, run one step per session by `docs/run/run-plan.ps1`; `docs/run/log.md` says what each run left for the owner.
 Find the next unchecked step with `/next-step`. The UI target for B and D is in `docs/design/` (see Design below).
 
 ## Workflow
@@ -66,7 +67,7 @@ backend/
     visitor.py      # bring your own key: the X-Gemini-Key header, per request, never stored or logged
     errors.py       # failures -> plain words for visitors; raw errors go to the log only
   scripts/          # run by hand: index_examples.py, touch_icon.py
-  migrations/       # 001_init.sql … 009_ship.sql, run in order
+  migrations/       # 001_init.sql … 011_exact_search.sql, run in order
   tests/
 frontend/           # Vite + React + TS
 .env.example
