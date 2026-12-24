@@ -68,7 +68,7 @@ def touched(patch: str, source: str, places: list[dict]) -> list[dict]:
     for old_start, new_start, hunk in _hunks(patch):
         for theirs, start in (("+", old_start), ("-", new_start)):
             ours = [line[1:].rstrip() for line in hunk if line[:1] != theirs]
-            same = [i for i in range(len(lines) - len(ours) + 1) if lines[i : i + len(ours)] == ours] if ours else []
+            same = [i for i, line in enumerate(lines) if ours and line == ours[0] and lines[i : i + len(ours)] == ours]
             if same:
                 first = min(same, key=lambda i: abs(i + 1 - start))
                 found |= {p["id"]: p for p in _changed(hunk, theirs, first, lines, places)}
