@@ -385,3 +385,27 @@ What each unattended step left for the owner, newest last.
 - How it looks: starting a dev server was refused in this run. Please check that the lines are visible but quieter than the thread. The colour (`pastMat`) and height (`PAST_Y`) are next to each other in `scene.ts`; the Legend's swatch in `Graph3D.tsx` should match the colour.
 - Frame rate on a real device; only the draw calls are counted.
 - Running Python scripts inline was refused too, so all edits were made with the edit tool. `npx vitest run --maxWorkers=3` passed as one command (46 files, 215 tests); after the last small edits the same tests ran as three shards and passed.
+
+## 12.2 Sky changes between modes (24 Dec 2026)
+
+**What changed**
+- In 3D, switching modes now takes the sky from one mood to the next in one second: Hotspots fades the sunset to night and the stars come out, Blast radius turns the sun red, and going back does the reverse. The clouds, the lights and the sky in a building's windows turn with it. The region map of a huge repo does the same.
+- Switching again halfway carries on from the colours on screen, so nothing jumps.
+- It adds nothing to draw. The colours are mixed only during that second; after it, no extra work is done.
+
+**Decisions to check**
+- With reduced motion the sky changes at once, as before.
+- A view that opens in a mode (3D opened while on Hotspots, or a jump to another region) starts in that mood, without the fade.
+- What marks the mode still changes at once: lit windows, rings, Ariadne's lantern, and birds or fireflies. Only the sky and the light take the second.
+- Blast radius turns red when a file or function is picked, not when its tab is clicked: that is when the mood already changed.
+- The length is `TURN_S` in `three/mood.ts`.
+
+**Known limits**
+- The pixel pass snaps every colour to the palette, so the fade shows as dithered steps rather than a smooth blend.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: not opened in a browser. Please watch the change from sunset to night halfway through, where the moon and sun share one disc.
+- Frame rate on a real device.
+- Git commands combined with a folder change were refused, so git ran on its own from inside the repo. All checks passed: 46 files and 221 frontend tests in one command, 415 backend tests, both linters and the build.
