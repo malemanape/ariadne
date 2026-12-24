@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { afterPaint } from './afterPaint'
 import Busy from './Busy'
+import type { Film } from './exportThread'
 import type { Impact, ThreadStep } from './Graph'
 import { createCity, type City, type MapFile, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
@@ -44,6 +45,7 @@ type Props = {
   jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
   lit?: string[]  // file paths to ring in `sky`: what an answer was based on
   presenting?: boolean; onPresent?: () => void  // Present: only the scene, its names and the thread
+  onFrame?: Film['frame']  // a clip being recorded
 }
 
 // The pixel-art 3D view: the same thread, blast radius and hotspots as the 2D graph, drawn as a city of keeps.
@@ -91,7 +93,7 @@ export default function Graph3D({ map: given, ...props }: Props) {
 
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map, error, jump, lit, presenting = false, onPresent, region }: Props & {
+function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map, error, jump, lit, presenting = false, onPresent, onFrame, region }: Props & {
   error: string; region?: { name: string; leave: () => void }  // the region this is, and the way back out of it
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -177,6 +179,8 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
 
   useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
   useEffect(() => { city?.setPresenting(presenting) }, [city, presenting])
+  useEffect(() => { city?.watch(onFrame ?? null) }, [city, onFrame])
+  useEffect(() => { if (noGl || (error && !map)) onFrame?.(null) }, [noGl, error, map, onFrame])
   const [plain, setPlain] = useState(() => localStorage.getItem(PLAIN) === 'on')  // Simple view
   useEffect(() => { city?.setScenery(!plain) }, [city, plain])
   const togglePlain = () => {

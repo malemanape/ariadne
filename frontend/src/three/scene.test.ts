@@ -218,6 +218,16 @@ it('has critters on the islands and on a plate, but none when presenting, with l
   expect(critters()).toBe(0)
 })
 
+it('gives its canvas to a watcher after each frame, until told to stop', () => {
+  const { box, city } = build(), each = vi.fn()
+  city.watch(each)
+  frames(3)
+  expect(each.mock.calls).toEqual(Array(3).fill([box.querySelector('canvas')]))
+  city.watch(null)
+  frames(1)
+  expect(each).toHaveBeenCalledTimes(3)
+})
+
 it('cuts to the plate with reduced motion', () => {
   const { city } = build(undefined, true)
   city.flyTo('src')

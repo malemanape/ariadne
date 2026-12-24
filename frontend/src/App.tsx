@@ -5,6 +5,7 @@ import AnswerStats, { type Stats } from './AnswerStats'
 import BlastRadius from './BlastRadius'
 import Busy from './Busy'
 import ErrorNote from './ErrorNote'
+import { canRecord, download, filmThread, threadPicture, type Film, type Thread } from './exportThread'
 import KeyDialog from './KeyDialog'
 import Menu from './Menu'
 import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
@@ -352,11 +353,45 @@ export default function App() {
   }
 
   const goTo = (turn: number, s: number) => {
+    stopFilm()  // a clip walks the thread by itself
     setShown(turn)
     setTour(null)
     setPlay({ turn, step: s })
     restart(false)
   }
+
+  // Save a thread: as a picture, or as a clip of the 3D view playing it, recorded while you watch. Whatever takes the
+  // view away from the thread stops the recording, and nothing is saved.
+  const [film, setFilm] = useState<{ turn: number; reel: Film } | null>(null)
+  const [saveError, setSaveError] = useState<{ turn: number; text: string } | null>(null)
+  const filming = !!film && ready && view === '3D' && mode === 'thread' && shown === film.turn && !tour && !selected
+  function stopFilm() {
+    film?.reel.cancel()
+    setFilm(null)
+  }
+  useEffect(() => { if (film && !filming) stopFilm() })
+  async function save(turn: number, make: (t: Thread) => Promise<Blob | null>, ending: 'png' | 'webm') {
+    if (!repo) return
+    const v = visit.current, t: Thread = { repo: repoName(repo.url), question: turns[turn].question, steps: stepsOf(turns[turn]) }
+    setSaveError(null)
+    setAnnounced('')
+    try {
+      const blob = await make(t)
+      if (!blob || v !== visit.current) return
+      download(blob, t, ending)
+      setAnnounced(ending === 'png' ? 'Picture saved' : 'Clip saved')
+    } catch (err) {
+      if (v === visit.current) setSaveError({ turn, text: (err as Error).message })
+    }
+  }
+  const record = (turn: number) => save(turn, (t) => {
+    goTo(turn, 1)
+    setView('3D')
+    const reel = filmThread(t, (s) => setPlay({ turn, step: s }))
+    setFilm({ turn, reel })
+    return reel.done.finally(() => setFilm((f) => (f?.reel === reel ? null : f)))
+  }, 'webm')
+
   const playable = mode === 'thread' && !tour && thread.length > 1
   const canAsk = mode === 'thread' || !!selected  // the Ask box, under the answers and under any open code
 
@@ -451,6 +486,15 @@ export default function App() {
                 lit={lit === i} onLight={() => setLit(lit === i ? null : i)} onBlast={startBlast} onOpen={setSelected}
                 onInside={(p) => { const f = repoMap?.files.find((x) => x.path === p); if (f) goJump(f); else openFile(p) }} />
             )}
+            {t.answer && path.length > 0 && (
+              <div role="group" aria-label="Save this thread" className="flex flex-wrap gap-2">
+                <button className="btn min-h-11" onClick={() => save(i, threadPicture, 'png')}>Save as picture</button>
+                {canRecord() && (filming && film.turn === i
+                  ? <button className="btn min-h-11" onClick={stopFilm}>Cancel the clip</button>
+                  : <button className="btn min-h-11" onClick={() => record(i)} title="Records the 3D view while the thread plays">Save as clip</button>)}
+              </div>
+            )}
+            {saveError?.turn === i && <ErrorNote text={saveError.text} />}
             {path.length === 0 && t.sources && t.sources.length > 0 && (
               <div className="text-sm">
                 <p className="label text-light">Read for this answer</p>
@@ -545,11 +589,18 @@ export default function App() {
                   thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
                   impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
                   map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
-                  presenting={presenting} onPresent={() => present(true)}
+                  presenting={presenting} onPresent={() => present(true)} onFrame={filming ? film.reel.frame : undefined}
                   focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
               </Suspense>
+              {filming && <div className="absolute inset-0 z-20" />}{/* a stray click or drag would end up in the clip */}
             </div>
-            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} arrows={view !== '3D'} />}
+            {filming && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t-2 border-ink bg-navy px-3 py-1">
+                <p role="status" className="text-sm font-semibold">Recording the clip: step {step} of {thread.length}. Keep this tab open.</p>
+                <button className="btn min-h-11 sm:ml-auto" onClick={stopFilm}>Cancel the clip</button>
+              </div>
+            )}
+            {playable && !filming && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} arrows={view !== '3D'} />}
             {presenting && tour && <ThreadPlayer steps={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s ?? tour.stops.length })} arrows={false} />}
           </section>
           {!panel && !presenting && (

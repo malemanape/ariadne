@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ThreadStep } from './Graph'
 import { notForUs } from './moves'
-import { stepPlace } from './steps'
+import { stepMs, stepPlace } from './steps'
 import { useReducedMotion } from './useReducedMotion'
-
-const TICK_MS = 2600  // long enough for the camera to settle and the step's name to be read
-const JUMP_MS = 5000  // in 3D, a step in another folder: out to the islands, across and in again
-const folder = (s?: ThreadStep) => s?.file_path.slice(0, s.file_path.lastIndexOf('/') + 1)
 
 // The yarn ribbon under the view: where the thread is, a knot per step, and the controls. `step` undefined = the
 // whole thread is shown. With reduced motion there is no autoplay: the whole thread shows, and back / next still work.
@@ -22,12 +18,12 @@ export default function ThreadPlayer({ steps, step, onStep, autoplay = false, fo
   const current = step ?? total
   const running = playing && !reduced && current < total
 
-  const jumped = !arrows && current > 1 && folder(steps[current - 2]) !== folder(steps[current - 1])
+  const stay = stepMs(steps, current, !arrows)
   useEffect(() => {
     if (!running) return
-    const t = setTimeout(() => onStep(current + 1), jumped ? JUMP_MS : TICK_MS)
+    const t = setTimeout(() => onStep(current + 1), stay)
     return () => clearTimeout(t)
-  }, [running, current, onStep, jumped])
+  }, [running, current, onStep, stay])
 
   const go = (s: number | undefined) => {
     setPlaying(false)

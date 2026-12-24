@@ -11,7 +11,7 @@ const MAP: RepoMap = {
   code: [], documented: [], decorated: [], overloads: [], routes: [], imports: [], calls: [{ source_id: 'f', target_id: 'g' }], inherits: [], links: [], embeds: [],
 }
 let opts: CityOptions
-const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), steer: vi.fn(), setScenery: vi.fn(), setPresenting: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), setKnots: vi.fn(), pinKnots: vi.fn(), keepOut: vi.fn(), setFocus: vi.fn(), pulse: vi.fn(), dispose: vi.fn(),
+const city = { enter: vi.fn(), flyTo: vi.fn(), back: vi.fn(), steer: vi.fn(), setScenery: vi.fn(), setPresenting: vi.fn(), focus: vi.fn(), follow: vi.fn(), setDesk: vi.fn(), setMood: vi.fn(), show: vi.fn(), setThread: vi.fn(), setKnots: vi.fn(), pinKnots: vi.fn(), keepOut: vi.fn(), setFocus: vi.fn(), pulse: vi.fn(), watch: vi.fn(), dispose: vi.fn(),
   setFog: vi.fn(), view: () => ({ x: 0, z: 0, w: 10, h: 10 }), islands: [{ path: 'app', name: 'app', x: 0, z: 0, r: 3 }, { path: 'docs', name: 'docs', x: 9, z: 0, r: 2 }] }
 vi.mock('./three/scene', () => ({ createCity: (_: unknown, __: unknown, o: CityOptions) => { opts = o; return city } }))  // no WebGL in jsdom
 vi.mock('./api', () => ({ api: () => Promise.resolve(MAP) }))
@@ -85,6 +85,15 @@ it('keeps the legend folded away, shows every call on request, and follows the s
   expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/Curtain: a private function/)
   fireEvent.click(screen.getByRole('button', { name: 'Show all calls' }))
   expect(city.setDesk).toHaveBeenLastCalledWith('g', true)
+})
+
+it('hands the frames to a clip being recorded, and stops when it is over', async () => {
+  const onFrame = vi.fn(), props = { repoId: 'r', thread: [], heat: null, onSelect: () => {} }
+  const { rerender } = render(<Graph3D {...props} onFrame={onFrame} />)
+  await waitFor(() => expect(city.watch).toHaveBeenLastCalledWith(onFrame))
+  expect(onFrame).not.toHaveBeenCalled()  // nothing went wrong
+  rerender(<Graph3D {...props} />)
+  expect(city.watch).toHaveBeenLastCalledWith(null)
 })
 
 it('keeps Simple view, Legend and Present behind More on phones', async () => {
