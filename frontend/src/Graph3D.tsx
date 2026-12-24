@@ -16,7 +16,7 @@ import { useExplored } from './useExplored'
 import Knot, { KnotGroup } from './Knot'
 import { moveFor } from './moves'
 import type { Section } from './three/builders'
-import { marks, routesOn, stops } from './three/marks'
+import { marks, routesOn, stops, strands } from './three/marks'
 import { C, methodColor } from './three/palette'
 import { keyOf, MAX_FLOORS, roomOf } from './three/room'
 import { useReducedMotion } from './useReducedMotion'
@@ -35,6 +35,7 @@ const announce = (island?: Island, file?: MapFile, block?: string) => (file ? `O
 
 type Hotspots = { files: Record<string, number> }
 const NO_THREAD: ThreadStep[] = []
+const NO_PAST: ThreadStep[][] = []
 
 type Props = {
   repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null; change?: Change; versions?: Map<string, What>
@@ -42,6 +43,7 @@ type Props = {
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
   onStep?: (step: number) => void  // a click on a knot
   focus?: boolean  // dim everything but the thread
+  past?: ThreadStep[][]  // other questions' threads: dim strands on the ground
   map?: RepoMap | null  // the parent's copy of /map; fetched here when not given
   jump?: { id: string; n: number } | null  // Jump to: fly to this file, class or function and step inside
   lit?: string[]  // file paths to ring in `sky`: what an answer was based on
@@ -94,7 +96,7 @@ export default function Graph3D({ map: given, ...props }: Props) {
 
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-function Archipelago({ repoId, thread, step, impact, change, versions, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map, error, jump, lit, presenting = false, onPresent, onFrame, region }: Props & {
+function Archipelago({ repoId, thread, step, impact, change, versions, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, past = NO_PAST, map, error, jump, lit, presenting = false, onPresent, onFrame, region }: Props & {
   error: string; region?: { name: string; leave: () => void }  // the region this is, and the way back out of it
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -176,6 +178,8 @@ function Archipelago({ repoId, thread, step, impact, change, versions, heat, sel
     city.setKnots(knotted ? stops(map, thread) : [], current)
     city.pinKnots(thread.map((_, i) => knotEls.current[i] ?? null))
   }, [city, map, thread, current, knotted, knotGroups])
+  const ways = useMemo(() => (map ? strands(map, past) : []), [map, past])
+  useEffect(() => { city?.setStrands(ways) }, [city, ways])
   useEffect(() => { city?.setFocus(focus && knotted) }, [city, focus, knotted])
 
   useEffect(() => { city?.setDesk(selectedId, allCalls) }, [city, selectedId, allCalls])
@@ -213,10 +217,10 @@ function Archipelago({ repoId, thread, step, impact, change, versions, heat, sel
     const m = r.name.split(' ')[0], same = methods.get(methodColor(r.name)) ?? []
     if (!same.includes(m)) methods.set(methodColor(r.name), [...same, m])
   }
-  // Outside, the Legend names the buildings this repo has (in the Legend's order), then the gates.
+  // Outside, the Legend names the buildings this repo has (in the Legend's order), then the strands and the gates.
   const kinds = new Set(map?.files.map(buildingFor))
   const buildings = (Object.keys(BUILDINGS) as Building[]).filter((b) => kinds.has(b)).map((b): [string, string] => [BUILDINGS[b].color, `${BUILDINGS[b].name}: ${BUILDINGS[b].job}`])
-  const legend: [string, string][] = inside ? keyOf(inside, room!) : [...buildings, ...[...methods].map(([color, names]): [string, string] => [color, `Gate: ${names.join(' or ')} route`])]
+  const legend: [string, string][] = inside ? keyOf(inside, room!) : [...buildings, ...(ways.length ? [[C.plum, "Dim line: another question's thread"] as [string, string]] : []), ...[...methods].map(([color, names]): [string, string] => [color, `Gate: ${names.join(' or ')} route`])]
 
   // Explore: what you've opened, or a thread passed through, clears its mist.
   const [seen, see] = useExplored(repoId)

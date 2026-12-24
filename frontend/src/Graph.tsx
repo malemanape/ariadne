@@ -129,7 +129,7 @@ const EDGE_TYPES = { thread: ThreadEdge }
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, change, versions, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent, onFrame }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, change, versions, heat = null, mode = 'thread', as = '2D', onStep, focus = false, past, map, jump, lit, presenting, onPresent, onFrame }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
@@ -141,6 +141,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   heat?: Hotspots | null  // commits per file to show
   onStep?: (step: number) => void  // a click on a knot
   focus?: boolean  // dim everything but the thread
+  past?: ThreadStep[][]  // other questions' threads, faded (3D)
   map?: RepoMap | null  // the city's map, when the parent already has it
   jump?: { id: string; n: number } | null  // Jump to: go to this file, class or function
   lit?: string[]  // file paths to light up: what an answer was based on
@@ -371,7 +372,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   if (as === '3D') {
     return (
       <Suspense fallback={<div className="relative h-full"><Busy label="Raising the city…" overlay /></div>}>
-        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} change={change} versions={versions} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} onFrame={onFrame} />
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} change={change} versions={versions} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} past={past} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} onFrame={onFrame} />
       </Suspense>
     )
   }

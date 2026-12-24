@@ -47,6 +47,7 @@ const MODES: [Mode, string, string][] = [
 ]
 const PULL_LINK = /github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/
 const NO_STEPS: Source[] = []
+const MAX_PAST = 5  // with more earlier threads than this, the ground is all lines
 const THINKING = 'Thinking about your question…'
 const COMPARING = 'Comparing the two versions…'  // the one wait without the AI
 const isDev = () => new URLSearchParams(location.search).get('dev') === '1'  // the backend sends `stats` only for this
@@ -119,6 +120,8 @@ export default function App() {
   }
 
   const thread = stepsOf(shown === null ? undefined : turns[shown])
+  // While a turn shows, the threads of the other questions stay on the ground, faded (3D).
+  const past = useMemo(() => (shown === null ? undefined : turns.filter((_, i) => i !== shown).map(stepsOf).filter((t) => t.length > 1).slice(-MAX_PAST)), [turns, shown])
   // A pull request shows with its thread: every place it changes, and their blast radius.
   const pull = shown === null ? undefined : turns[shown]?.pull
   const change = useMemo(() => pull && { changed: pull.files.flatMap((f) => f.places), affected: pull.affected }, [pull])
@@ -692,6 +695,7 @@ export default function App() {
                   impact={mode === 'blast' ? impact : null} change={mode === 'thread' && !tour ? change : undefined} versions={mode === 'thread' && !tour ? versions : undefined} heat={mode === 'hotspots' ? heat : null}
                   map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
                   presenting={presenting} onPresent={() => present(true)} onFrame={filming ? film.reel.frame : undefined}
+                  past={mode === 'thread' && !presenting && !filming ? past : undefined}
                   focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
               </Suspense>
               {filming && <div className="absolute inset-0 z-20" />}{/* a stray click or drag would end up in the clip */}
