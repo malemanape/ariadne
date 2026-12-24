@@ -100,6 +100,16 @@ def test_match_nodes_calls_rpc(monkeypatch):
     assert body["match_repo_id"] == "r1" and body["match_count"] == 3
 
 
+def test_nodes_with_words_quotes_its_patterns(monkeypatch):
+    seen = mock(monkeypatch, [])
+    db.nodes_with_words("r1", ["want_bytes", "signer.py"])
+    p = seen[0].url.params
+    assert p["repo_id"] == "eq.r1" and "code" not in p["select"] and "embedding" not in p["select"]
+    names = "want_bytes|signer[.]py"
+    # PostgREST reads \\ inside quotes as one backslash, so Postgres gets \y, a word boundary.
+    assert p["or"] == rf'(name.match."(^|[./])({names})$",code.match."\\y({names})\\y")'
+
+
 def test_http_errors_raise(monkeypatch):
     monkeypatch.setattr(db, "_client", httpx.Client(base_url="http://sb", transport=httpx.MockTransport(lambda r: httpx.Response(401))))
     with pytest.raises(httpx.HTTPStatusError):

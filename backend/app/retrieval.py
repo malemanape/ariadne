@@ -13,6 +13,14 @@ from app.llm import ask_llm, stream_llm
 log = logging.getLogger(__name__)
 
 TOP_K = 8
+# Similarity and keyword hits are merged by rank: this many of each, and the usual constant of reciprocal rank fusion.
+FUSED = 24
+RRF_K = 60
+# `anything` in backticks, or a word with an underscore, a capital inside, a dot inside, or a call's bracket after it.
+CODE_NAME = re.compile(
+    r"`([^\W\d][\w.]*\w)(?:\(\))?`"
+    r"|\b((?=\w*_\w|\w*[a-z0-9][A-Z]|\w*[A-Z]{2}[a-z]{2}|\w{2,}\.\w|\w+\()[^\W\d](?:[\w.]*\w)?)"
+)
 # 1-hop expansion: up to this many neighbours of the top-k hits, most-linked first.
 MAX_NEIGHBORS = 6
 # shortcut: each node's code is cut so whole-file nodes don't blow the prompt; raise if answers miss details.
@@ -66,7 +74,7 @@ def prepare(repo_id: str, question: str, vector: list[float] | None = None) -> A
         vector = embed([question], timeout=EMBED_TIMEOUT)[0]
         _note_slow("embedding the question", start)
     start = time.monotonic()
-    hits = db.match_nodes(repo_id, vector, k=TOP_K)
+    hits = search(repo_id, question, vector)
     nodes = hits + neighbors(hits)
     _note_slow("searching the database", start)
     context = "\n\n".join(
@@ -75,6 +83,47 @@ def prepare(repo_id: str, question: str, vector: list[float] | None = None) -> A
         for i, n in enumerate(nodes, 1)
     )
     return Asked(f"Code excerpts:\n\n{context}\n\nQuestion: {question}", hits, nodes)
+
+
+def search(repo_id: str, question: str, vector: list[float]) -> list[dict]:
+    """The top-k nodes: by similarity and, if the question names code, by keyword too (reciprocal rank fusion)."""
+    words = code_names(question)
+    if not words:
+        return db.match_nodes(repo_id, vector, k=TOP_K)
+    similar = db.match_nodes(repo_id, vector, k=FUSED)
+    named = by_keyword(db.nodes_with_words(repo_id, words), words)[:FUSED]
+    scores = Counter()
+    for ranked in (similar, named):
+        for rank, n in enumerate(ranked, 1):
+            scores[n["id"]] += 1 / (RRF_K + rank)
+    ids = [i for i, _ in scores.most_common(TOP_K)]
+    by_id = {n["id"]: n for n in similar}
+    by_id |= {n["id"]: n for n in db.get_nodes([i for i in ids if i not in by_id])}  # keyword hits come without code
+    return [by_id[i] for i in ids if i in by_id]
+
+
+def code_names(question: str) -> list[str]:
+    """The words of a question that look like names in code: want_bytes, SignatureExpired, signer.py, `sign`, sign()."""
+    return list(dict.fromkeys(quoted or word for quoted, word in CODE_NAME.findall(question)))
+
+
+def by_keyword(nodes: list[dict], words: list[str]) -> list[dict]:
+    """Nodes that have the words, best first: what is called that, then the smallest piece of code that uses it."""
+
+    ends = tuple(sep + w for w in words for sep in "./")  # Signer.sign and src/signer.py go by sign and signer.py
+
+    def order(n: dict) -> tuple:
+        lines = n["end_line"] - n["start_line"]
+        # Of several with the name the longest first: the others may be `@overload` stubs.
+        return (0, -lines) if f".{n['name']}".endswith(ends) else (1, lines)
+
+    kept = []
+    for n in sorted(nodes, key=order):
+        # A class or file has every word its functions have: the function says where.
+        # shortcut: a file that also uses the word outside them is dropped too; look at its code if that matters.
+        if not any(n["path"] == k["path"] and n["start_line"] <= k["start_line"] and k["end_line"] <= n["end_line"] for k in kept):
+            kept.append(n)
+    return kept
 
 
 def finish(asked: Asked, reply: str) -> dict:

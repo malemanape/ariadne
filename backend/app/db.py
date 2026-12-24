@@ -191,6 +191,21 @@ def match_nodes(repo_id: str, embedding: list[float], k: int = 8) -> list[dict]:
     )
 
 
+def nodes_with_words(repo_id: str, words: list[str]) -> list[dict]:
+    """Nodes with one of these names in their code or as (the end of) their own name, without code, in no particular
+    order. Words are letters, digits, `_` and dots, whole and case-sensitive: `sign` finds neither `signer` nor `Sign`."""
+    any_word = "|".join(words).replace(".", "[.]")
+    return _send(
+        "GET", "/nodes",
+        params={
+            "repo_id": f"eq.{repo_id}",
+            # Quoted, as brackets mean something to PostgREST here; inside quotes it reads \\ as one backslash.
+            "or": rf'(name.match."(^|[./])({any_word})$",code.match."\\y({any_word})\\y")',
+            "select": "id,kind,name,path,start_line,end_line",
+        },
+    )
+
+
 PAGE = 1000  # Supabase returns at most this many rows per request by default
 
 

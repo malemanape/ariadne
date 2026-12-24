@@ -1,4 +1,57 @@
+import pytest
+
 from app import retrieval
+
+
+def node(name, start, end, path="a.py", kind="function"):
+    return {"id": name, "kind": kind, "name": name, "path": path, "start_line": start, "end_line": end}
+
+
+@pytest.mark.parametrize(("question", "names"), [
+    ("What does want_bytes do?", ["want_bytes"]),
+    ("Where is SignatureExpired raised, and __init__ called?", ["SignatureExpired", "__init__"]),
+    ("How do `sign`, `load()` and unsign() differ from src/app/signer.py?", ["sign", "load", "unsign", "signer.py"]),
+    ("Is Signer.sign the same as Signer.sign?", ["Signer.sign"]),
+    ("How does HTTPServer start?", ["HTTPServer"]),
+    ("How does the API sign URLs, e.g. a user's (short) links?", []),  # plain words are left to the similarity search
+    ('Is `a|b"),(x` or `.*` safe?', []),  # nothing that means something to the database
+])
+def test_code_names(question, names):
+    assert retrieval.code_names(question) == names
+
+
+def test_by_keyword_puts_the_named_code_first_then_the_smallest_use():
+    stub, real = node("S.load", 10, 11), node("load", 40, 60) | {"id": "real"}
+    use, long_use = node("use", 70, 72), node("reload", 100, 190)
+    route = node("GET /x", 70, 72, kind="route")  # the same lines as its handler: one of them is enough
+    around = [node("S", 5, 65, kind="class"), node("a.py", 1, 200, kind="file")]  # they only contain the others
+    elsewhere = node("b.py", 1, 200, path="b.py", kind="file")
+    found = retrieval.by_keyword([*around, elsewhere, long_use, use, route, stub, real], ["load"])
+    assert [n["id"] for n in found] == ["real", "S.load", "use", "reload", "b.py"]
+
+
+def test_search_merges_similar_and_named_nodes(monkeypatch):
+    similar = [node(f"s{i}", i, i, path="s.py") | {"code": "s"} for i in range(retrieval.FUSED)]
+    named = [node("want_bytes", 1, 2), node("s20", 20, 20, path="s.py")]
+    fetched = []
+
+    def get_nodes(ids):
+        fetched.extend(ids)
+        return [n | {"code": "full"} for n in named if n["id"] in ids]
+
+    monkeypatch.setattr(retrieval.db, "match_nodes", lambda repo_id, vector, k: similar[:k])
+    monkeypatch.setattr(retrieval.db, "nodes_with_words", lambda repo_id, words: named if words == ["want_bytes"] else [])
+    monkeypatch.setattr(retrieval.db, "get_nodes", get_nodes)
+    hits = retrieval.search("r1", "What does want_bytes do?", [0.1])
+    assert len(hits) == retrieval.TOP_K and all("code" in n for n in hits)
+    assert [n["id"] for n in hits[:3]] == ["s20", "s0", "want_bytes"]  # in both lists: ahead of the best of either
+    assert fetched == ["want_bytes"]  # the others came with their code
+
+
+def test_a_question_that_names_no_code_is_searched_by_similarity_alone(monkeypatch):
+    monkeypatch.setattr(retrieval.db, "match_nodes", lambda repo_id, vector, k: [k])
+    monkeypatch.setattr(retrieval.db, "nodes_with_words", lambda *a: pytest.fail("searched by keyword"))
+    assert retrieval.search("r1", "How does signing work?", [0.1]) == [retrieval.TOP_K]
 
 
 def test_answer_builds_prompt_and_sources(monkeypatch):
