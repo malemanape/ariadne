@@ -31,7 +31,7 @@ export default function NextSteps({ read, steps, current, map, lit, onLight, onB
           {fn && (
             <>
               <button className={`${button} border-sky`} aria-expanded={callers} onClick={() => setCallers(!callers)}>
-                <span aria-hidden className="size-2.5 shrink-0 bg-sky" />What calls <code className="font-mono">{stepName(fn)}</code>?
+                <span aria-hidden className="size-2.5 shrink-0 bg-sky" /><span className="min-w-0">What calls <code className="font-mono wrap-anywhere">{stepName(fn)}</code>?</span>
               </button>
               {callers && (calledBy.length ? (
                 <ul className="ml-4 space-y-1 font-mono text-sm" aria-label={`What calls ${stepName(fn)}`}>
@@ -44,7 +44,7 @@ export default function NextSteps({ read, steps, current, map, lit, onLight, onB
             <span aria-hidden className="size-2.5 shrink-0 bg-impact" />What breaks if this changes?
           </button>
           <button className={`${button} border-lime`} onClick={() => onInside(here.file_path)}>
-            <span aria-hidden className="size-2.5 shrink-0 bg-lime" />Show me inside <code className="font-mono">{fileName(here.file_path)}</code>
+            <span aria-hidden className="size-2.5 shrink-0 bg-lime" /><span className="min-w-0">Show me inside <code className="font-mono wrap-anywhere">{fileName(here.file_path)}</code></span>
           </button>
         </div>
       )}
