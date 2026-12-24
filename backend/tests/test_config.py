@@ -31,3 +31,16 @@ def test_batch_size_over_gemini_max_is_rejected(monkeypatch):
     monkeypatch.setenv("EMBEDDING_BATCH_SIZE", "101")
     with pytest.raises(SystemExit, match="invalid EMBEDDING_BATCH_SIZE"):
         load_settings(_env_file=None)
+
+
+@pytest.mark.parametrize("name", ["GITHUB_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "SUPABASE_KEY"])
+def test_a_pasted_line_break_is_dropped_from_a_key(monkeypatch, name):
+    monkeypatch.setenv(name, " made-up-key\r\n")
+    assert getattr(load_settings(_env_file=None), name.lower()) == "made-up-key"
+
+
+def test_a_key_no_header_can_hold_stops_the_start_without_being_quoted(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "made-up\nkey")
+    with pytest.raises(SystemExit, match="invalid GITHUB_TOKEN") as exc:
+        load_settings(_env_file=None)
+    assert "made-up" not in str(exc.value)
