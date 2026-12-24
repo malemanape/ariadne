@@ -249,6 +249,11 @@ def _all_rows(path: str, params: dict) -> list[dict]:
         offset += PAGE
 
 
+def list_ready_repos() -> list[dict]:
+    """Every city that is built: its id and GitHub address."""
+    return _all_rows("/repos", {"status": "eq.ready", "select": "id,url", "order": "url"})
+
+
 def list_nodes(repo_id: str, kind: str) -> list[dict]:
     """Nodes of one kind, without code or embedding (graph-sized); with the cached summary, for hover cards."""
     return _all_rows(
