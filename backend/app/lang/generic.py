@@ -30,6 +30,7 @@ IMPORTS = {
     "rust": (imports.rust_extract, imports.rust_module_path, imports.rust_resolve),
     "c": (imports.c_extract, imports.c_module_path, imports.c_resolve),
 }
+PROJECTS = {"javascript": imports.js_project, "go": imports.go_project}  # resolvers that read project files
 # Files whose grammar differs from the spec they share: TS with JS, Kotlin with Java, C++ with C (they import each
 # other's files).
 GRAMMARS = {
@@ -41,7 +42,9 @@ GRAMMARS = {
 
 def spec(name: str) -> LanguageSpec:
     extract, module_path, resolve = IMPORTS.get(name, (_no_imports, _module_path, resolve_nothing))
-    return LanguageSpec(name, lambda path, source: parse(name, path, source, extract), module_path, resolve, resolve_nothing)
+    return LanguageSpec(
+        name, lambda path, source: parse(name, path, source, extract), module_path, resolve, resolve_nothing, PROJECTS.get(name)
+    )
 
 
 def _grammar(language: str, path: str) -> str:

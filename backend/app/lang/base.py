@@ -41,6 +41,8 @@ class LanguageSpec:
     resolve_import: Callable[[str, str, dict[str, str]], str | None]
     # (callee as written, calling node, {(path, name): function id}, files the caller imports) -> function id, or None
     resolve_call: Callable[[str, Node, dict[tuple[str, str], str], list[str]], str | None]
+    # {path: source} of every file in the repo -> a resolve_import that knows its project files (go.mod, tsconfig.json)
+    for_project: Callable[[dict[str, str]], Callable[[str, str, dict[str, str]], str | None]] | None = None
 
 
 def resolve_nothing(*_) -> None:
