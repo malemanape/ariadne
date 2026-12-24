@@ -85,6 +85,7 @@ The LLM does only the jobs it's good at: **summarizing** a node, **answering** a
 
 ```
 question ─▶ embed() ─▶ top-k nodes by similarity (pgvector)
+                      ─▶ merged by rank with a keyword search, if the question names code (`want_bytes`)
                       ─▶ + 1 hop through the parsed edges (imports, calls, contains)
                       ─▶ ask_llm() / stream_llm() with numbered excerpts
                       ─▶ cited steps [1] [2] … = the thread on the map
@@ -92,18 +93,18 @@ question ─▶ embed() ─▶ top-k nodes by similarity (pgvector)
 
 ### How good is it?
 
-`uv run python -m scripts.eval` (from `backend/`) asks a fixed set of [questions](backend/evals/questions.json), each with the functions, classes or sections a good answer must cite, and scores what retrieval brings back. Baseline, 24 December 2026, `gemini-embedding-001`, 51 questions:
+`uv run python -m scripts.eval` (from `backend/`) asks a fixed set of [questions](backend/evals/questions.json), each with the functions, classes or sections a good answer must cite, and scores what retrieval brings back. On 24 December 2026, with `gemini-embedding-001` and 51 questions, before (similarity search only) → after adding the keyword search:
 
 | Questions | Count | Recall@8 | MRR | In the prompt |
 |---|---|---|---|---|
-| **All** | 51 | 0.79 | 0.64 | 0.85 |
-| By name: "What does `want_bytes` do?" | 16 | 1.00 | 0.80 | 1.00 |
-| "How does X work?" | 22 | 0.82 | 0.78 | 0.86 |
-| "Where is X used?" | 13 | 0.48 | 0.21 | 0.64 |
-| `pallets/itsdangerous` | 25 | 0.69 | 0.59 | 0.80 |
-| `fastapi/full-stack-fastapi-template` | 26 | 0.89 | 0.69 | 0.89 |
+| **All** | 51 | 0.79 → 0.92 | 0.64 → 0.75 | 0.85 → 0.94 |
+| By name: "What does `want_bytes` do?" | 16 | 1.00 → 1.00 | 0.80 → 0.94 | 1.00 → 1.00 |
+| "How does X work?" | 22 | 0.82 → 0.82 | 0.78 → 0.78 | 0.86 → 0.86 |
+| "Where is X used?" | 13 | 0.48 → 1.00 | 0.21 → 0.47 | 0.64 → 1.00 |
+| `pallets/itsdangerous` | 25 | 0.69 → 0.88 | 0.59 → 0.69 | 0.80 → 0.91 |
+| `fastapi/full-stack-fastapi-template` | 26 | 0.89 → 0.96 | 0.69 → 0.80 | 0.89 → 0.96 |
 
-*Recall@8*: the share of the expected nodes among the 8 hits. *MRR*: 1 / the rank of the first expected one. *In the prompt*: the share that reaches the LLM once neighbours in the graph are added. Over 10 answers from `gemini-3.5-flash-lite`, the citations covered 0.85 of the expected nodes; that is a small sample, so read it as a rough check.
+*Recall@8*: the share of the expected nodes among the 8 hits. *MRR*: 1 / the rank of the first expected one. *In the prompt*: the share that reaches the LLM once neighbours in the graph are added. Over 10 answers from `gemini-3.5-flash-lite`, the citations covered 0.85 of the expected nodes before and 0.90 after; that is a small sample, so read it as a rough check.
 
 It is strict: a class or file that contains the expected function doesn't count. 25 more questions, on the docs repo `jlevy/the-art-of-command-line`, are written but not scored yet, because the copy in the database was indexed before Markdown had sections.
 
