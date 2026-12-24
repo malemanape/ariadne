@@ -36,3 +36,11 @@ it('keeps its words but stops blinking with reduced motion', () => {
   expect(dots()).toBe(0)
   expect(screen.getByRole('status').querySelectorAll('[aria-hidden] > span')).toHaveLength(3)
 })
+
+it('changes its words when the wait gets long, so it does not look stuck', () => {
+  render(<Busy label="Thinking…" slow="Still thinking…" />)
+  act(() => { vi.advanceTimersByTime(9_999) })
+  expect(screen.getByRole('status').textContent).toBe('Thinking…')
+  act(() => { vi.advanceTimersByTime(1) })
+  expect(screen.getByRole('status').textContent).toBe('Still thinking…')
+})

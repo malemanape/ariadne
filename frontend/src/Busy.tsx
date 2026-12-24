@@ -17,15 +17,24 @@ function Dots() {
 
 // Says Ariadne is working, in plain words. It waits `delay` ms before showing, so quick answers don't flicker;
 // the live region is there from the start, so screen readers hear the words when they appear.
+// `slow` replaces the words after SLOW_MS, so a long wait doesn't look stuck.
 // `overlay` centres it over a big area (the graph, the 3D view); otherwise it sits inline in a panel.
-export default function Busy({ label, overlay = false, delay = 150 }: { label: string; overlay?: boolean; delay?: number }) {
+const SLOW_MS = 10_000
+
+export default function Busy({ label, slow, overlay = false, delay = 150 }: { label: string; slow?: string; overlay?: boolean; delay?: number }) {
   const [shown, setShown] = useState(delay <= 0)
   useEffect(() => {
     if (delay <= 0) return
     const t = setTimeout(() => setShown(true), delay)
     return () => clearTimeout(t)
   }, [delay])
-  const body = shown && <><Dots /><span>{label}</span></>
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (!slow) return
+    const t = setTimeout(() => setLate(true), SLOW_MS)
+    return () => clearTimeout(t)
+  }, [slow])
+  const body = shown && <><Dots /><span>{late && slow ? slow : label}</span></>
   if (overlay) {
     return (
       <div role="status" aria-live="polite" className="pointer-events-none absolute inset-0 z-20 grid place-items-center">

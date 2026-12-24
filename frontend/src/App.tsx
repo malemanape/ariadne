@@ -450,7 +450,7 @@ export default function App() {
         <article aria-label={written ? 'The answer so far' : 'Waiting for the answer'} aria-busy className="space-y-3 border-t-2 border-slate pt-3">
           <h2 className="text-base">{asking}</h2>
           {/* Citations stay plain numbers until the answer is done and its thread is known. */}
-          {written ? <Answer text={written} /> : <Busy label="Thinking about your question…" />}
+          {written ? <Answer text={written} /> : <Busy label="Thinking about your question…" slow="Still thinking. The free AI can take a minute when it's busy…" />}
         </article>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announced}</p>
