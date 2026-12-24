@@ -7,7 +7,7 @@ import { fileName } from './steps'
 
 export type Source = ThreadStep & { start_line: number; end_line?: number }  // a step with the lines it cites
 type Link = { id: string; kind: string; name: string; path: string; edge: string }
-type NodeDetail = {
+export type NodeDetail = {
   id: string; kind: string; name: string; path: string
   start_line: number; end_line: number; code: string; out: Link[]; in: Link[]
 }
@@ -44,10 +44,11 @@ function citedLines(node: NodeDetail, thread: Source[]) {
   return lit
 }
 
-export default function NodePanel({ repoId, repoUrl, nodeId, title, onSelect, onClose, onImpact, thread = [], onPlay }: {
+export default function NodePanel({ repoId, repoUrl, nodeId, title, onSelect, onClose, onImpact, onLoaded, thread = [], onPlay }: {
   repoId: string; repoUrl: string; nodeId: string; onSelect: (id: string) => void; onClose: () => void
   title?: string  // the name already known (a step, the repo map), shown while the code loads
   onImpact: (id: string) => void  // show what may be affected if this changes
+  onLoaded?: (node: NodeDetail) => void  // the code is here; keep it the same between renders
   thread?: Source[]  // the answer or tour shown, to highlight cited lines
   onPlay?: () => void  // play the answer's thread from the start
 }) {
@@ -55,8 +56,14 @@ export default function NodePanel({ repoId, repoUrl, nodeId, title, onSelect, on
   const [error, setError] = useState('')
 
   useEffect(() => {
-    api<NodeDetail>(`/repos/${repoId}/nodes/${nodeId}`).then(setNode, (e: Error) => setError(e.message))
-  }, [repoId, nodeId])
+    let open = true  // a slow reply for code closed since must not replace what is open now
+    api<NodeDetail>(`/repos/${repoId}/nodes/${nodeId}`).then((n) => {
+      if (!open) return
+      setNode(n)
+      onLoaded?.(n)
+    }, (e: Error) => setError(e.message))
+    return () => { open = false }
+  }, [repoId, nodeId, onLoaded])
 
   const groups = node
     ? Object.entries(LABELS).flatMap(([edge, [outLabel, inLabel]]) => [

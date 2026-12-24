@@ -9,9 +9,9 @@ export function stepName(s: ThreadStep) {
 }
 
 // "Signer.unsign() in signer.py"; just the file when the step is the whole file.
-export function stepPlace(s: ThreadStep) {
+export function stepPlace(s: ThreadStep, between = ' in ') {
   const name = stepName(s), file = fileName(s.file_path)
-  return name === file ? file : `${name} in ${file}`
+  return name === file ? file : name + between + file
 }
 
 // [1, 3, 4, 5, 6] -> "1", "3–6"; the current step stands alone so it can be highlighted: "1", "3", "4", "5", "6".

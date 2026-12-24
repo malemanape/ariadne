@@ -5,8 +5,11 @@ import type { Mode } from './Graph'
 
 // The views need a canvas or React Flow's measuring; stand in for them and show what they were given.
 vi.mock('./Graph', () => ({
-  default: ({ mode, thread, heat, impact }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown }) => (
-    <p>view: {mode}, {thread.length} steps, heat {heat ? 'on' : 'off'}, blast {impact ? 'on' : 'off'}</p>
+  default: ({ mode, thread, heat, impact, onSelect }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; onSelect: (id: string) => void }) => (
+    <>
+      <p>view: {mode}, {thread.length} steps, heat {heat ? 'on' : 'off'}, blast {impact ? 'on' : 'off'}</p>
+      <button onClick={() => onSelect('signer')}>Signer in the view</button>
+    </>
   ),
 }))
 vi.mock('./three/stage', () => ({ createStage: () => ({ setBuilt: () => {}, dispose: () => {} }) }))
@@ -19,6 +22,7 @@ vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') ? new P
     : url.endsWith('/health') ? { status: 'ok' }
     : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } }
     : url.endsWith('/impact') ? { affected: [] }
+    : url.endsWith('/nodes/signer') ? { id: 'signer', kind: 'class', name: 'Signer', path: 'src/signer.py', start_line: 1, end_line: 1, code: 'class Signer: ...', out: [], in: [] }
     : url.endsWith('/nodes/a') ? { id: 'a', kind: 'file', name: 'pkg/a.py', path: 'pkg/a.py' }
     : url.endsWith('/map') ? { files: [{ id: 'a', path: 'pkg/a.py', lines: 1, sections: [] }, { id: 'b', path: 'pkg/b.py', lines: 1, sections: [] }], imports: [{ source_id: 'b', target_id: 'a' }], calls: [] } : {},
 })))
@@ -143,6 +147,60 @@ it('asks again for a plain answer when the stream gives nothing', async () => {
   await waitFor(() => expect(asks()).toBe(before + 2))
   act(() => answer({ ok: true, json: async () => ({ answer: 'Like this.', sources: [], node_ids: [] }) }))
   expect(await screen.findByText('Like this.')).toBeTruthy()
+})
+
+const lastAsked = () => JSON.parse(String((vi.mocked(fetch).mock.calls.findLast(([url]) => String(url).endsWith('/ask'))![1] as RequestInit).body))
+
+it('asks about the open code, named in a chip that can be taken away', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  const look = await screen.findByRole('button', { name: 'Signer in the view' })
+  expect(screen.queryByText(/Asking about/)).toBeNull()  // looking at nothing in particular
+
+  fireEvent.click(look)
+  expect((await screen.findByText(/Asking about/)).textContent).toBe('Asking about: class Signer · signer.py')
+  const box = screen.getByLabelText('Question')
+  expect(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent).toContain('class Signer')
+  const remove = screen.getByRole('button', { name: "Don't ask about class Signer · signer.py" })
+  expect(remove.getAttribute('type')).toBe('button')  // a real button: Tab reaches it, Enter clicks it, and neither sends the question
+  remove.focus()
+  expect(document.activeElement).toBe(remove)
+  fireEvent.click(remove)
+  expect(screen.queryByText(/Asking about/)).toBeNull()
+  expect(document.activeElement).toBe(box)
+  fireEvent.change(box, { target: { value: 'How does it all work?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(lastAsked()).toEqual({ question: 'How does it all work?' })
+  await act(async () => answer({ ok: true, json: async () => ({ answer: 'Like this.', sources: [], node_ids: [] }) }))
+
+  fireEvent.click(look)  // looked at again: "this" is back
+  await screen.findByText(/Asking about/)
+  fireEvent.change(box, { target: { value: 'What does this do?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(lastAsked()).toEqual({ question: 'What does this do?', node_id: 'signer' })
+  expect(screen.getByRole('article', { name: 'Waiting for the answer' })).toBeTruthy()  // the code made room for it
+  await act(async () => answer({ ok: true, json: async () => ({ answer: 'It signs.', sources: [], node_ids: [] }) }))
+})
+
+it('asks about the step the thread is at', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  const ask = (q: string) => {
+    fireEvent.change(screen.getByLabelText('Question'), { target: { value: q } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  }
+  await screen.findByLabelText('Question')
+  ask('How does signing work?')
+  const step = (id: string, name: string) => ({ node_id: id, kind: 'function', name, file_path: 'src/signer.py', start_line: 1, end_line: 2 })
+  await act(async () => answer({ ok: true, json: async () => ({ answer: 'By [1] and [2].', sources: [step('s1', 'Signer.sign'), step('s2', 'want_bytes')], node_ids: ['s1', 's2'] }) }))
+  expect(screen.queryByText(/Asking about/)).toBeNull()  // the whole thread shows, not one step
+  fireEvent.click(screen.getByRole('button', { name: 'Go to step 2' }))
+  expect(screen.getByText(/Asking about/).textContent).toBe('Asking about: want_bytes() · signer.py')
+  ask('Why?')
+  expect(lastAsked()).toEqual({ question: 'Why?', node_id: 's2' })
+  await act(async () => answer({ ok: true, json: async () => ({ answer: 'Because.', sources: [], node_ids: [] }) }))
 })
 
 it('shows that the city is opening after an example is picked, and takes no second click', async () => {
