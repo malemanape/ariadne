@@ -141,7 +141,8 @@ def run(answers: int) -> dict | None:
         row["recall"] = found(expected, a.hits)
         row["mrr"] = reciprocal_rank(expected, a.hits)
         row["context"] = found(expected, a.nodes)
-        row["hits"] = [f"{n['path']} {n['name']}" for n in a.hits]  # to see what came instead of a missed node
+        # To see what came instead of a missed node.
+        row["hits"], row["neighbors"] = ([f"{n['path']} {n['name']}" for n in part] for part in (a.hits, a.nodes[len(a.hits) :]))
     if answers:
         cite([(rows[i], spans[i], asked[i]) for i in spread(len(rows), answers)])
     return {
