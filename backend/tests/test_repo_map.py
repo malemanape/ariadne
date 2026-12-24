@@ -76,6 +76,7 @@ def test_deeper_doc_sections_share_their_top_headings_floor():
     ("src/App.vue", (0, 0, 0), "pages"),
     ("src/app.scss", (0, 0, 0), "styles"),
     ("pyproject.toml", (0, 0, 0), "config"),
+    ("go.mod", (0, 0, 0), "config"),
     ("docs/guide.md", (2, 0, 0), "docs"),
     ("README", (0, 0, 0), "docs"),
     ("app/signer.py", (1, 2, 0), "classes"),

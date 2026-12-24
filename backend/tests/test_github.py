@@ -123,6 +123,13 @@ def test_cap(fake_github, monkeypatch):
     assert list(github.list_files("octo", "hello", "dev")) == ["pkg/__init__.py", "pkg/core.py"]
 
 
+def test_the_cap_keeps_the_files_imports_need(monkeypatch):
+    tree = [blob("a.ts"), blob("src/b.ts"), blob("tsconfig.json"), blob("go.mod"), blob("pkg/tsconfig.json"), blob("x.py")]
+    monkeypatch.setattr(github, "_tree", lambda *_: tree)
+    monkeypatch.setattr(github, "MAX_FILES", 5)
+    assert list(github.list_files("o", "r", "dev")) == ["x.py", "go.mod", "tsconfig.json", "a.ts", "pkg/tsconfig.json"]
+
+
 def test_a_huge_repo_names_its_parts(fake_github, monkeypatch):
     monkeypatch.setattr(github, "TOO_MANY_FILES", 20)
     with pytest.raises(github.TooBig, match="Too big for one city") as e:

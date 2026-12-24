@@ -15,7 +15,7 @@ TEST = re.compile(
 BY_LANGUAGE = {
     "sql": "data", "bash": "scripts", "make": "scripts", "dockerfile": "scripts",
     "html": "pages", "vue": "pages", "svelte": "pages", "css": "styles", "scss": "styles",
-    "yaml": "config", "json": "config", "toml": "config", "ini": "config", "xml": "config",
+    "yaml": "config", "json": "config", "toml": "config", "ini": "config", "xml": "config", "gomod": "config",
     "markdown": "docs", "rst": "docs", "notebook": "docs",
 }
 
