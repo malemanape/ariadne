@@ -194,8 +194,9 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 - ✅ **10.3 Export a thread:** as a PNG (title, repo, question, numbered steps), and as a short WebM clip of Ariadne walking it where the browser can record a canvas. Made in the browser; nothing is uploaded.
   **Done when:** both download from a finished answer, and the clip button is hidden where recording isn't supported.
   Checked (24 Dec 2026) by tests with a stand-in canvas and recorder; not yet in a real browser. No migration.
-- **10.4 Shareable links:** `/r/<owner>/<repo>` opens that city, with `?ask=…` filling in the question. An answer that is already cached shows at once; otherwise the visitor presses Ask, so a link can't spend anyone's allowance. A Copy link button; Back and Forward work; Vercel serves these paths.
+- ✅ **10.4 Shareable links:** `/r/<owner>/<repo>` opens that city, with `?ask=…` filling in the question. An answer that is already cached shows at once; otherwise the visitor presses Ask, so a link can't spend anyone's allowance. A Copy link button; Back and Forward work; Vercel serves these paths.
   **Done when:** a link to an example with a question opens in a fresh browser with the question ready.
+  Checked (24 Dec 2026) by tests with a mocked backend; not yet in a real browser or on Vercel. No migration.
 
 ## Phase 11 — Bigger features (Stage H)
 Each on its own branch, with a mockup or screenshot in `docs/design/` when it adds a screen.

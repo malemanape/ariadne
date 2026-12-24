@@ -188,3 +188,31 @@ What each unattended step left for the owner, newest last.
 - File size and speed. The recorder is asked for up to 6 Mbit/s, so 20 seconds could be about 15 MB; a slow device may drop frames.
 - Chrome's recorder is known to leave the length out of a WebM, so some players may not let you skip through it.
 - Clips on phones, and of a repo big enough for regions: a thread that crosses regions holds still in the clip while the next one is built.
+
+## 10.4 Shareable links (24 Dec 2026)
+
+**What changed**
+- Opening a city puts `/r/<owner>/<repo>` in the address bar, and that address opens the city again. A folder built on its own keeps GitHub's form: `/r/<owner>/<repo>/tree/HEAD/<path>`. Back and Forward move between cities and the start screen.
+- `?ask=…` puts the question in the Ask box. If its answer is saved, the answer and its thread show at once (`POST /repos/{id}/saved-answer`, which only reads the cache). If not, the question waits for the Ask button.
+- "Copy link to this city" sits next to "Take the tour", and "Copy link" under each answer adds its question. Where the browser refuses to copy, the link shows in a field to copy by hand.
+- Vercel serves the app for `/r/<owner>/<repo>` and anything under it (`frontend/vercel.json`). Other unknown addresses still get the 404 page.
+- The crash screen has "Back to the start" next to "Reload", as a reload now opens the same city again.
+
+**Decisions to check**
+- A link never builds a city either, as that would spend the visitor's own Gemini key. If the city isn't there, or its last build failed, the problem screen says so and offers "Build the city". The question is kept.
+- An answer to a question about open code (the 9.5 chip) has no "Copy link": the link can't say what "this" was. Adding the node to the link is possible, but its id changes when its file does.
+- Asking a question doesn't change the address, so Back never steps through questions, and a reload brings back only the city, or the question the link came with.
+- Going back to the start screen now empties the Ask box, so a question doesn't follow you to another city.
+- The spec shows none of this. The buttons and the field are the app's own parts. Please add them to the canvas, or say what they should look like.
+
+**Needs you**
+- Deploy the backend before the frontend, or together. An older backend doesn't know "don't build", so until it is updated a link to a missing city, opened by someone with a saved key, would start building it.
+
+**Migrations to run:** none.
+
+**Not tested**
+- A real browser or Vercel. After deploying, open `https://ariadne-dun.vercel.app/r/pallets/itsdangerous?ask=How%20does%20signing%20work%3F` in a private window: the city should open with the question in the box, or with its answer. Then try Back and Forward, and one Copy link.
+- Whether the dev server serves these paths: starting it was refused. The tests cover the app with a mocked backend, and only the text of the Vercel rule.
+- A link opened while the free server sleeps: the start screen shows its waking steps meanwhile. If the request gives up first, "Try again" keeps the question.
+- Repo names in the address are case-sensitive, as saved. Copied links are always right; one typed by hand in another case says the city isn't built.
+- Some commands were refused (inline Python, `cd` followed by git or grep). The edit tool and separate commands did the same; no check was left out.
