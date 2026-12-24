@@ -12,6 +12,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "mcp>=2.4.1",  # app/mcp_server.py runs on your own computer only, so the deployed backend (--no-dev) goes without
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
