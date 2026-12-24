@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { API, api, askStream, repoName, repoOf } from './api'
+import { api, askStream, repoName, repoOf } from './api'
 import Answer from './Answer'
 import AnswerStats, { type Stats } from './AnswerStats'
 import BlastRadius from './BlastRadius'
@@ -17,6 +17,8 @@ import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
 import NodePanel, { type NodeDetail, type Source } from './NodePanel'
+import RefreshNote from './RefreshNote'
+import { follow } from './follow'
 import StepList from './StepList'
 import { starters } from './starters'
 import { fileName, stepName, stepPlace } from './steps'
@@ -27,7 +29,7 @@ import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
 // The graph views (React Flow, three.js) load once a city is ready, so the Start screen opens fast.
 const Graph = lazy(() => import('./Graph'))
 
-type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
+type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null; commit_sha?: string | null }
 type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; stats?: Stats; error?: string }
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
@@ -89,9 +91,12 @@ export default function App() {
   // Bumped whenever the repo changes, so a reply that was on its way for the old one is dropped, not shown in the new one.
   const visit = useRef(0)
   const asked = useRef<AbortController | null>(null)  // the question being answered, stopped when you leave its repo
+  const unfollow = useRef(() => {})  // stops following a refresh, which goes on at the server
   const leave = () => {
     visit.current++
     asked.current?.abort()
+    unfollow.current()
+    setRefreshed(null)
     setAsking(null)
     setWritten('')
   }
@@ -176,28 +181,27 @@ export default function App() {
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
     if (!repoId || !busy) return
-    let events: EventSource, timer = 0, tries = 0
-    const follow = () => {
-      events = new EventSource(`${API}/repos/${repoId}/events`)
-      events.onmessage = (e) => {
-        tries = 0
-        const p: Progress = JSON.parse(e.data)
-        setProgress(p)
-        if (p.stage === 'ready' || p.stage === 'failed') {
-          events.close()  // else the browser reconnects when the server ends the stream
-          setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
-        }
-      }
-      events.onerror = () => {
-        if (events.readyState !== EventSource.CLOSED) return  // the browser reconnects by itself
-        // Refused: the server may be restarting, which takes about a minute.
-        if (++tries <= 24) timer = window.setTimeout(follow, 5000)
-        else setRepoError('Lost touch with the server while it was building this city. Try again in a minute.')
-      }
-    }
-    follow()
-    return () => { clearTimeout(timer); events.close() }
+    return follow(repoId, (p) => {
+      setProgress(p)
+      if (p.stage === 'ready' || p.stage === 'failed') setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
+    }, () => setRepoError('Lost touch with the server while it was building this city. Try again in a minute.'))
   }, [repoId, busy])
+
+  // Refresh: re-index what changed on GitHub, while this city stays open.
+  const [refreshed, setRefreshed] = useState<Progress | null>(null)  // how far it is, and how it ended
+  const refreshing = !!refreshed && refreshed.stage !== 'ready' && refreshed.stage !== 'failed'
+  async function refresh() {
+    if (!repo) return
+    const v = visit.current
+    const failed = (error: string) => { if (v === visit.current) setRefreshed({ stage: 'failed', error }) }
+    setRefreshed({ stage: 'pending' })
+    try {
+      await api(`/repos/${repo.id}/refresh`, {})
+      if (v === visit.current) unfollow.current = follow(repo.id, setRefreshed, () => failed('Lost touch with the server during the refresh. Try again in a minute.'))
+    } catch (err) {
+      failed((err as Error).message)
+    }
+  }
 
   async function build(target: string) {
     leave()
@@ -206,6 +210,7 @@ export default function App() {
     setRepo(null)
     setStarting(true)
     setRepoError('')
+    setMap(null)  // it may be the same city, refreshed
     setTurns([])
     setSelected(null)
     setShown(null)
@@ -239,6 +244,7 @@ export default function App() {
   function keySaved() {
     setKeying(false)
     if (wantsKey(repoError || (repo?.status === 'failed' && repo.error) || '')) build(url)  // carry on with what needed it
+    else if (wantsKey(refreshed?.error ?? '')) refresh()
   }
 
   // Back to the start screen; the link stays in the field to edit.
@@ -508,12 +514,15 @@ export default function App() {
         <div className={`max-sm:order-first max-sm:ml-auto ${ready ? '' : 'sm:ml-auto'}`}>
           <Menu items={[
             ...(ready ? [{ name: 'How it works', go: () => setIntro(!intro), checked: intro }] : []),
+            // Offered when the server can do it: its database then has a commit for each repo.
+            ...(ready && repo.commit_sha !== undefined && !refreshing ? [{ name: 'Refresh from GitHub', go: refresh }] : []),
             { name: 'Gemini key', go: openKeyDialog },
             ...(repo || repoError ? [{ name: 'Open another repo', go: reset }] : []),
           ]} />
         </div>
       </header>
 
+      {ready && refreshed && !presenting && <RefreshNote progress={refreshed} onOpen={() => build(repo.url)} onClose={() => setRefreshed(null)} />}
       {keying && <KeyDialog onSaved={keySaved} onClose={() => setKeying(false)} />}
       {jumping && ready && <JumpTo map={repoMap} loading={mapLoading} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} starting={starting} />}

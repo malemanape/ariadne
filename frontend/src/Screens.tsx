@@ -10,7 +10,8 @@ import { useWaking } from './useWaking'
 const EXAMPLES = ['pallets/itsdangerous', 'pallets/markupsafe', 'pallets-eco/blinker']
 
 type Part = { path: string; files: number }
-export type Progress = { stage: string; done?: number; total?: number; files?: number; error?: string; parts?: Part[] }  // parts: too big for one city, so its folders
+// parts: too big for one city, so its folders. changed: how many files a finished refresh found different.
+export type Progress = { stage: string; done?: number; total?: number; files?: number; error?: string; parts?: Part[]; changed?: number }
 
 // The live scene (three/stage.ts) over its still render, which shows until three.js loads, or where WebGL is missing.
 // `built`: how much of the city stands, 0 to 1 (indexing only).

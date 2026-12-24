@@ -15,10 +15,13 @@ vi.mock('./Graph', () => ({
 vi.mock('./three/stage', () => ({ createStage: () => ({ setBuilt: () => {}, dispose: () => {} }) }))
 let answer: (res: unknown) => void = () => {}  // /ask waits until a test answers
 let hotFails = false
+let commit: { commit_sha?: string } = {}  // empty: a server whose database can't refresh
+let refused = ''  // why /refresh says no
 vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') ? new Promise((done) => { answer = done })
-  : hotFails && url.endsWith('/hotspots') ? { ok: false, json: async () => ({ detail: 'GitHub is busy.' }) } : ({
+  : hotFails && url.endsWith('/hotspots') ? { ok: false, json: async () => ({ detail: 'GitHub is busy.' }) }
+  : refused && url.endsWith('/refresh') ? { ok: false, json: async () => ({ detail: refused }) } : ({
   ok: true,
-  json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null }
+  json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null, ...commit }
     : url.endsWith('/health') ? { status: 'ok' }
     : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } }
     : url.endsWith('/impact') ? { affected: [] }
@@ -274,6 +277,83 @@ it('keeps How it works, Gemini key and Open another repo in the Menu', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Open another repo' }))
   expect(screen.getByRole('button', { name: 'Build the city' })).toBeTruthy()
+})
+
+it('refreshes a city from the Menu, keeps the old one open meanwhile, and opens the new one when asked', async () => {
+  localStorage.setItem('ariadne.intro', 'seen')
+  const streams: { url: string; closed: boolean; onmessage?: (e: { data: string }) => void }[] = []
+  vi.stubGlobal('EventSource', class {
+    static CLOSED = 2
+    url: string
+    closed = false
+    constructor(url: string) {
+      this.url = url
+      streams.push(this)
+    }
+    close() { this.closed = true }
+  })
+  const say = (p: unknown) => act(() => streams.at(-1)!.onmessage!({ data: JSON.stringify(p) }))
+  const calls = (end: string) => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(end)).length
+  const pickRefresh = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh from GitHub' }))
+  }
+  commit = { commit_sha: 'c1' }
+  try {
+    render(<App />)
+    fireEvent.click(screen.getByText('pallets/itsdangerous'))
+    await screen.findByRole('list', { name: 'Questions to start with' })  // made from the map, so that has been read
+    const maps = calls('/map'), opens = calls('/repos')
+
+    refused = 'Refreshing a city needs your own free Gemini key, like building one.'
+    pickRefresh()
+    expect((await screen.findByRole('alert')).textContent).toContain("the city you see hasn't changed. Refreshing a city needs")
+    expect(screen.getByRole('button', { name: 'Add your Gemini key' })).toBeTruthy()
+    expect(streams).toHaveLength(0)
+
+    refused = ''
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(1))
+    expect(streams[0].url).toBe('/api/repos/r/events')
+    say({ stage: 'embedding', done: 0, total: 3, files: 10 })
+    const note = screen.getByRole('region', { name: 'Refresh' })
+    expect(note.textContent).toContain('0 of 3 changed pieces indexed')
+    expect(screen.getByLabelText('Question')).toBeTruthy()  // the old city is still open
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.queryByRole('menuitem', { name: 'Refresh from GitHub' })).toBeNull()  // one at a time
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))  // closed again
+
+    say({ stage: 'ready' })  // no `changed`: the server restarted halfway
+    expect(screen.getByRole('alert').textContent).toContain('Refresh again')
+    expect(streams[0].closed).toBe(true)
+
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(2))
+    say({ stage: 'ready', changed: 0 })
+    expect(note.textContent).toContain('up to date with GitHub')
+    expect(screen.queryByRole('button', { name: 'Open the new city' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('region', { name: 'Refresh' })).toBeNull()
+
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(3))
+    say({ stage: 'ready', changed: 1 })
+    expect(screen.getByRole('region', { name: 'Refresh' }).textContent).toContain('1 file changed on GitHub')
+    expect([calls('/repos'), calls('/map')]).toEqual([opens, maps])  // nothing reloads until you say so
+    fireEvent.click(screen.getByRole('button', { name: 'Open the new city' }))
+    await screen.findByLabelText('Question')
+    await waitFor(() => expect([calls('/repos'), calls('/map')]).toEqual([opens + 1, maps + 1]))
+    expect(screen.queryByRole('region', { name: 'Refresh' })).toBeNull()
+
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(4))
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open another repo' }))
+    expect(streams[3].closed).toBe(true)  // left the city: no longer followed
+  } finally {
+    commit = {}
+    refused = ''
+  }
 })
 
 it('tries the hotspots again after an error, or goes to Blast radius instead', async () => {
