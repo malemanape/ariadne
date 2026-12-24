@@ -57,6 +57,22 @@ it('switches modes with the top-bar tabs, each with its own side panel', async (
   expect(screen.queryByRole('group', { name: 'Pixel size' })).toBeNull()
 })
 
+it('has Ariadne at the top of the Ask panel, and only there', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  const header = () => screen.queryByRole('heading', { name: 'Ask Ariadne' })
+  await screen.findByLabelText('Question')
+  expect(header()!.parentElement!.querySelector('svg')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
+  expect(header()).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Thread' }))
+  expect(header()).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'Signer in the view' }))  // its code takes the panel
+  expect(header()).toBeNull()
+  expect(screen.getByRole('button', { name: 'Fold the side panel' })).toBeTruthy()
+})
+
 it('presents with P: only the view stays, until P or the exit button', async () => {
   localStorage.clear()
   render(<App />)

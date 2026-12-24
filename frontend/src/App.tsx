@@ -21,6 +21,7 @@ import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
 import NodePanel, { type NodeDetail, type Source } from './NodePanel'
+import Portrait from './Portrait'
 import PullFiles, { type Pull } from './PullFiles'
 import RefreshNote from './RefreshNote'
 import { follow } from './follow'
@@ -732,7 +733,15 @@ export default function App() {
           )}
           <aside aria-label={selected ? 'Code' : 'Ask and answers'} hidden={!panel || presenting}
             className={`flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out] ${canAsk ? (about ? 'max-md:pb-40' : 'max-md:pb-20') : ''}`}>
-            <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
+            <div className="flex shrink-0 items-end justify-end">
+              {mode === 'thread' && !selected && (
+                <div className="flex min-w-0 flex-1 items-end pl-4">
+                  <Portrait />
+                  <h2 className="label flex-1 border-b-3 border-thread pb-2 pl-3">Ask Ariadne</h2>{/* the line is the thread she holds */}
+                </div>
+              )}
+              <button className="btn m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
+            </div>
             {selected ? (
               <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} title={nameOf(selected, graphThread, repoMap)} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast} onLoaded={setOpened}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
