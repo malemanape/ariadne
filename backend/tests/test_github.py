@@ -42,7 +42,7 @@ def test_part_of(url, part):
 
 
 def blob(path, size=100):
-    return {"path": path, "type": "blob", "size": size}
+    return {"path": path, "type": "blob", "size": size, "sha": f"hash of {path}"}
 
 
 TREE = [
@@ -65,7 +65,7 @@ TREE = [
     blob("docs/guide.md"),
     blob("logo.png"),  # a binary: listed last, as a marker
     blob("tool.exe"),  # unknown: skipped
-    {"path": "vendor/lib", "type": "commit"},  # a submodule: listed last, as a marker
+    {"path": "vendor/lib", "type": "commit", "sha": "s9"},  # a submodule: listed last, as a marker
     blob("package-lock.json"),  # generated
     blob("web/app.min.js"),  # generated
     blob("Dockerfile"),
@@ -83,10 +83,8 @@ def fake_github(monkeypatch):
     def handler(request: httpx.Request):
         seen.append(request)
         url = str(request.url)
-        if url == "https://api.github.com/repos/octo/hello/git/trees/dev?recursive=1":
+        if url in (f"https://api.github.com/repos/octo/hello/git/trees/{ref}?recursive=1" for ref in ("dev", "c1")):
             return httpx.Response(200, json={"tree": TREE, "truncated": False})
-        if url == "https://api.github.com/repos/octo/hello":
-            return httpx.Response(200, json={"default_branch": "dev"})
         if url.startswith("https://api.github.com/repos/octo/hello/commits?"):
             day = {"c1": "2026-03-03", "c2": "2026-02-02", "c3": "2026-01-01"}
             return httpx.Response(200, json=[{"sha": s, "commit": {"committer": {"date": f"{d}T00:00:00Z"}}} for s, d in day.items()])
@@ -94,7 +92,7 @@ def fake_github(monkeypatch):
             sha = url.rsplit("/", 1)[1]
             files = {"c1": ["pkg/core.py", "README.md"], "c2": ["pkg/core.py"], "c3": ["pkg/core.py", "pkg/core.py"]}[sha]
             return httpx.Response(200, json={"sha": sha, "files": [{"filename": f} for f in files]})
-        if url.startswith("https://raw.githubusercontent.com/octo/hello/dev/"):
+        if url.startswith("https://raw.githubusercontent.com/octo/hello/c1/"):
             return httpx.Response(200, content=f"# {request.url.path}".encode())
         return httpx.Response(404)
 
@@ -103,7 +101,9 @@ def fake_github(monkeypatch):
 
 
 def test_list_files_filters_and_puts_python_first(fake_github):
-    assert github.list_files("octo", "hello", "dev") == [
+    files = github.list_files("octo", "hello", "dev")
+    assert files["pkg/core.py"] == "hash of pkg/core.py"
+    assert list(files) == [
         "pkg/__init__.py",
         "pkg/core.py",
         "pkg/testing.py",
@@ -120,7 +120,7 @@ def test_list_files_filters_and_puts_python_first(fake_github):
 
 def test_cap(fake_github, monkeypatch):
     monkeypatch.setattr(github, "MAX_FILES", 2)
-    assert github.list_files("octo", "hello", "dev") == ["pkg/__init__.py", "pkg/core.py"]
+    assert list(github.list_files("octo", "hello", "dev")) == ["pkg/__init__.py", "pkg/core.py"]
 
 
 def test_a_huge_repo_names_its_parts(fake_github, monkeypatch):
@@ -143,30 +143,41 @@ def test_one_folder_of_a_repo(monkeypatch):
         return httpx.Response(200, json={"tree": trees[key]}) if key in trees else httpx.Response(404)
 
     monkeypatch.setattr(github, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
-    assert github.list_files("o", "r", "dev", "src/app") == ["src/app/main.py", "src/app/ui/x.py"]
+    assert list(github.list_files("o", "r", "dev", "src/app")) == ["src/app/main.py", "src/app/ui/x.py"]
     with pytest.raises(ValueError, match="Folder not found"):
         github.list_files("o", "r", "dev", "src/nope")
 
 
 def test_fetch_repo(fake_github):
-    branch, files = github.fetch_repo("https://github.com/octo/hello")
-    assert branch == "dev"
-    assert files["pkg/core.py"] == "# /octo/hello/dev/pkg/core.py"
+    commit, files = github.fetch_repo("https://github.com/octo/hello")
+    assert commit == "c1"  # the default branch's latest: files are read at that commit, never from the moving branch
+    assert files["pkg/core.py"] == "# /octo/hello/c1/pkg/core.py"
     assert len(files) == 11
     assert files["vendor/lib/"] == ""  # never fetched
     assert files["logo.png"] == ""  # never downloaded
     assert not any("logo.png" in str(r.url) for r in fake_github)
 
 
+def test_fetch_repo_downloads_only_files_whose_hash_changed(fake_github, monkeypatch):
+    text = "what is up, doc?"  # the Pro Git book's example, so this checks our hash against git's own
+    same = blob("pkg/core.py") | {"sha": "bd9dbf5aae1a3862dd1526723246b20206e5fc37"}
+    monkeypatch.setitem(globals(), "TREE", [same, blob("setup.py"), blob("new.py")])
+    have = {"pkg/core.py": text, "setup.py": "old", "gone.py": "x"}
+    commit, files = github.fetch_repo("https://github.com/octo/hello", "c1", have)
+    assert commit == "c1" and files["pkg/core.py"] == text
+    assert sorted(files) == ["new.py", "pkg/core.py", "setup.py"]
+    assert sorted(r.url.path for r in fake_github if "raw." in r.url.host) == ["/octo/hello/c1/new.py", "/octo/hello/c1/setup.py"]
+
+
 def test_token_sent_when_set(fake_github, monkeypatch):
     monkeypatch.setattr(settings, "github_token", "ghp_x")
-    github.get_default_branch("octo", "hello")
+    github.latest_commit("octo", "hello")
     assert fake_github[-1].headers["authorization"] == "Bearer ghp_x"
 
 
 def test_no_token_header_by_default(fake_github, monkeypatch):
     monkeypatch.setattr(settings, "github_token", None)
-    github.get_default_branch("octo", "hello")
+    github.latest_commit("octo", "hello")
     assert "authorization" not in fake_github[-1].headers
 
 
@@ -188,7 +199,7 @@ def test_a_used_up_limit_is_said_and_not_asked_again_until_it_resets(monkeypatch
     with pytest.raises(github.RateLimited, match="Try again in 20 minutes"):
         github.recent_changes("octo", "hello")
     with pytest.raises(github.RateLimited):
-        github.get_default_branch("octo", "hello")
+        github.latest_commit("octo", "hello")
     assert len(calls) == 1
 
 
@@ -196,7 +207,7 @@ def test_other_refusals_are_not_taken_for_the_limit(monkeypatch):
     monkeypatch.setattr(github, "_limited_until", 0.0)
     monkeypatch.setattr(github, "_client", httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(403))))
     with pytest.raises(httpx.HTTPStatusError):
-        github.get_default_branch("octo", "hello")
+        github.latest_commit("octo", "hello")
     assert github._limited_until == 0.0
 
 
@@ -235,4 +246,4 @@ def test_fetch_repo_downloads_in_parallel_and_keeps_paths_matched(fake_github, m
     monkeypatch.setattr(github, "download_file", slow_download)
     _, files = github.fetch_repo("https://github.com/octo/hello")
     assert peak[0] > 1  # more than one download at a time
-    assert all(src == f"# /octo/hello/dev/{path}" for path, src in files.items() if path not in ("logo.png", "vendor/lib/"))
+    assert all(src == f"# /octo/hello/c1/{path}" for path, src in files.items() if path not in ("logo.png", "vendor/lib/"))

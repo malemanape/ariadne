@@ -1,3 +1,4 @@
+import hashlib
 import math
 import re
 import time
@@ -97,8 +98,9 @@ def _limit_reset(r: httpx.Response) -> float | None:
     return min(max(reset, now + 1), now + 3600)
 
 
-def get_default_branch(owner: str, repo: str) -> str:
-    return _get(f"{API}/repos/{owner}/{repo}").json()["default_branch"]
+def latest_commit(owner: str, repo: str) -> str:
+    """The hash of the default branch's newest commit."""
+    return _get(f"{API}/repos/{owner}/{repo}/commits?per_page=1").json()[0]["sha"]
 
 
 def _tree(owner: str, repo: str, ref: str, query: str = "") -> list[dict]:
@@ -107,10 +109,10 @@ def _tree(owner: str, repo: str, ref: str, query: str = "") -> list[dict]:
     return _get(f"{API}/repos/{owner}/{repo}/git/trees/{quote(ref, safe='')}{query}").json()["tree"]
 
 
-def list_files(owner: str, repo: str, branch: str, part: str = "") -> list[str]:
-    """Paths of indexable files (languages.py) in the repo, or in one folder of it (`part`), filtered and capped;
-    Python first and binaries last, so code wins the cap. Raises TooBig over TOO_MANY_FILES."""
-    ref = branch
+def list_files(owner: str, repo: str, ref: str, part: str = "") -> dict[str, str]:
+    """{path: git's hash of its content} of the indexable files (languages.py) in the repo at a commit or branch, or in
+    one folder of it (`part`), filtered and capped; Python first and binaries last, so code wins the cap. Raises TooBig
+    over TOO_MANY_FILES."""
     for name in part.split("/") if part else ():  # down to the folder, one listing per level
         ref = next((i["sha"] for i in _tree(owner, repo, ref) if i["path"] == name and i["type"] == "tree"), None)
         if not ref:
@@ -120,17 +122,17 @@ def list_files(owner: str, repo: str, branch: str, part: str = "") -> list[str]:
     files = sum(item["type"] == "blob" for item in tree)
     if files > TOO_MANY_FILES and (parts := _parts(tree, prefix)):  # no folders to pick from: index it, capped
         raise TooBig(files, parts)
-    paths = sorted(
-        (item["path"] + ("/" if item["type"] == "commit" else "")  # a submodule: a marker, never fetched
+    found = sorted(
+        ((item["path"] + ("/" if item["type"] == "commit" else ""), item["sha"])  # a submodule: a marker, never fetched
         for item in tree
         if item["type"] in ("blob", "commit")
         and language_of(item["path"] + ("/" if item["type"] == "commit" else ""))
         and item.get("size", 0) <= MAX_FILE_BYTES
         and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
         and not TEST_FILE.search(item["path"].rpartition("/")[2])),
-        key=lambda p: (language_of(p) != "python", language_of(p) in MARKERS, p),  # code, other text, markers
+        key=lambda f: (language_of(f[0]) != "python", language_of(f[0]) in MARKERS, f[0]),  # code, other text, markers
     )
-    return paths[:MAX_FILES]
+    return dict(found[:MAX_FILES])
 
 
 def _parts(tree: list[dict], prefix: str) -> list[dict]:
@@ -140,20 +142,33 @@ def _parts(tree: list[dict], prefix: str) -> list[dict]:
     return [{"path": prefix + folder, "files": n} for folder, n in count.most_common()]
 
 
-def download_file(owner: str, repo: str, branch: str, path: str) -> str:
-    r = _get(f"{RAW}/{owner}/{repo}/{quote(branch)}/{quote(path)}")
+def download_file(owner: str, repo: str, ref: str, path: str) -> str:
+    r = _get(f"{RAW}/{owner}/{repo}/{quote(ref)}/{quote(path)}")
     return r.content.decode("utf-8", errors="replace")
 
 
-def fetch_repo(url: str) -> tuple[str, dict[str, str]]:
-    """URL -> (default branch, {path: source}) for every indexable text file in the repo, or in the folder it names."""
+def _git_hash(source: str) -> str:
+    """The hash git gives a file with this content, as in GitHub's file list."""
+    data = source.encode()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def fetch_repo(url: str, commit: str | None = None, have: dict[str, str] | None = None) -> tuple[str, dict[str, str]]:
+    """URL -> (commit, {path: source}) for every indexable text file in the repo, or in the folder it names, at that
+    commit (the latest if none is given). `have`: sources we hold already, not downloaded again if git's hash matches."""
     owner, repo = parse_repo_url(url)
-    branch = get_default_branch(owner, repo)
-    paths = list_files(owner, repo, branch, part_of(url))
+    commit = commit or latest_commit(owner, repo)  # not the branch: raw files by branch name can be minutes old
+    have = have or {}
+
+    def source(file: tuple[str, str]) -> str:
+        path, sha = file
+        if language_of(path) in MARKERS:  # binaries and submodules: listed, never downloaded
+            return ""
+        return have[path] if path in have and _git_hash(have[path]) == sha else download_file(owner, repo, commit, path)
+
+    files = list_files(owner, repo, commit, part_of(url))
     with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:  # httpx.Client is safe to share across threads
-        # Binaries and submodules are markers only: listed, never downloaded.
-        sources = pool.map(lambda p: "" if language_of(p) in MARKERS else download_file(owner, repo, branch, p), paths)
-    return branch, dict(zip(paths, sources))
+        return commit, dict(zip(files, pool.map(source, files.items())))
 
 
 def recent_changes(owner: str, repo: str, max_commits: int = HOTSPOT_COMMITS) -> dict:
