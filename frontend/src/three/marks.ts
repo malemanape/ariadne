@@ -1,6 +1,6 @@
 // What the city shows for the current mode, worked out from the map alone (no three.js, so it is testable):
 // the mood, the floors that glow, rings around keeps, the files the thread walks through and the keep that pulses.
-import type { Impact, ThreadStep } from '../Graph'
+import type { Change, Impact, ThreadStep } from '../Graph'
 import type { Island } from './layout'
 import { moodFor, type Mood } from './mood'
 import { C } from './palette'
@@ -50,8 +50,8 @@ export function stops(map: RepoMap, thread: ThreadStep[]): Stop[] {
   })
 }
 
-export function marks(map: RepoMap, { thread, step, impact, heat }: {
-  thread: ThreadStep[]; step?: number; impact?: Impact | null; heat?: Record<string, number> | null
+export function marks(map: RepoMap, { thread, step, impact, change, heat }: {
+  thread: ThreadStep[]; step?: number; impact?: Impact | null; change?: Change; heat?: Record<string, number> | null
 }): Marks {
   const byPath = new Map(map.files.map((f) => [f.path, f]))
   const floorOf = new Map<string, number>()  // class or function id -> its floor
@@ -96,6 +96,17 @@ export function marks(map: RepoMap, { thread, step, impact, heat }: {
     if (!f) continue
     if (out.walk[out.walk.length - 1] !== f.id) out.walk.push(f.id)
     if (out.mood === 'golden') out.floors.set(f.id, [...new Set([...(out.floors.get(f.id) ?? []), floorOf.get(s.node_id) ?? 0])])
+  }
+  // A pull request, with its thread: rings as in a blast, and light in every floor it changes, also those off the thread.
+  for (const a of change?.affected ?? []) {
+    const f = byPath.get(a.path)
+    if (f) out.rings.set(f.id, C.impact)
+  }
+  for (const c of change?.changed ?? []) {
+    const f = byPath.get(c.path)
+    if (!f) continue
+    out.rings.set(f.id, C.thread)
+    out.floors.set(f.id, [...new Set([...(out.floors.get(f.id) ?? []), ...(floorOf.has(c.id) ? [floorOf.get(c.id)!] : all(c.path))])])
   }
   if (thread.length) out.yarn = 1 - 0.7 * ((step ?? thread.length) / thread.length)
   if (out.hottest && !out.walk.length) out.walk = [out.hottest]

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import Busy from './Busy'
-import type { Impact, ThreadStep } from './Graph'
+import type { Change, Impact, ThreadStep } from './Graph'
 import { buildingOf, buildingLabel } from './three/layout'
 import type { MapFile, RepoMap } from './three/scene'
 
 // The city as a plain list: folders, files, classes, functions, with calls and inheritance written out. For screen
 // readers, reduced motion, or a quick read. The modes show as words: thread steps, commits, "may be affected".
-export default function ListView({ repoId, thread, step, impact, heat, onSelect }: {
-  repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
+export default function ListView({ repoId, thread, step, impact, change, heat, onSelect }: {
+  repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null; change?: Change
   heat: Record<string, number> | null; onSelect: (id: string) => void
 }) {
   const [map, setMap] = useState<RepoMap | null>(null)
@@ -49,7 +49,9 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
   thread.slice(0, step ?? thread.length).forEach((s, i) => steps.set(s.node_id, [...(steps.get(s.node_id) ?? []), i + 1]))
   const threadPaths = new Set(thread.slice(0, step ?? thread.length).map((s) => s.file_path))
   const overloads = new Set(map!.overloads)
-  const hops = new Map(impact?.affected.map((a) => [a.path, a.hops]))
+  const changed = new Set(change?.changed.map((c) => c.path))
+  // They come nearest first, and of a file's several places the nearest counts.
+  const hops = new Map((impact ?? change)?.affected.filter((a) => !changed.has(a.path)).reverse().map((a) => [a.path, a.hops]))
 
   const item = (id: string, label: string) => (
     <>
@@ -91,6 +93,7 @@ export default function ListView({ repoId, thread, step, impact, heat, onSelect 
                       <span className="text-light"> · {buildingLabel(f)} · {f.lines} {f.lines === 1 ? 'line' : 'lines'}{rooms > 0 && `, ${rooms} ${code ? 'function' : 'section'}${rooms === 1 ? '' : 's'}`}</span>
                       {commits && <span className="label ml-2 bg-heat-1 px-1">{commits} {commits === 1 ? 'commit' : 'commits'}</span>}
                       {impact?.root.path === f.path && <span className="label ml-2 bg-thread px-1 text-bg">Change starts here</span>}
+                      {changed.has(f.path) && <span className="label ml-2 bg-thread px-1 text-bg">Changed</span>}
                       {hop !== undefined && <span className="label ml-2 bg-impact px-1 text-bg">May be affected, {hop} {hop === 1 ? 'link' : 'links'} away</span>}
                     </summary>
                     <div className="ml-4 space-y-1 border-l-2 border-stone pl-3">

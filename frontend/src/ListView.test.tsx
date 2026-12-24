@@ -26,6 +26,16 @@ it('writes out calls, inheritance and the thread, and opens what you click', asy
   expect(onSelect).toHaveBeenCalledWith('w')
 })
 
+it('says which files a pull request changes and which may be affected, by their nearest place', async () => {
+  const at = (path: string, hops: number) => ({ id: `${path}${hops}`, path, hops })
+  const change = { changed: [{ id: 'u', path: 'src/signer.py' }], affected: [at('src/signer.py', 1), at('src/encoding.py', 1), at('src/encoding.py', 3)] }
+  render(<ListView repoId="r" thread={[]} change={change} heat={null} onSelect={() => {}} />)
+  await screen.findByRole('heading', { name: 'src' })
+  const file = (name: string) => screen.getAllByText(name).find((e) => e.closest('summary'))!.closest('summary')!.textContent
+  expect(file('signer.py')).toMatch(/Changed$/)
+  expect(file('encoding.py')).toMatch(/May be affected, 1 link away$/)
+})
+
 it('labels @overload signatures as such', async () => {
   const fn = (id: string) => ({ id, name: 'loads' })
   MAP.files.push({ id: 'o', path: 'src/ser.py', lines: 9, sections: [{ class: null, functions: [fn('o1'), fn('o2'), fn('o3')] }] })
