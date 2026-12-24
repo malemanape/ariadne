@@ -71,7 +71,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Watch indexing happen.** Fetching → Parsing → Embedding → Ready, streamed live.
 - **Keep it current.** "Refresh from GitHub" in the Menu indexes only the files that changed since the city was built. The old city stays open until the new one is complete.
 
-**Languages.** Python gets the full picture: classes, functions, imports, calls and inheritance. JavaScript/TypeScript, Java/Kotlin, Go, Rust and C/C++ get classes, functions and imports; C#, Ruby, PHP, Swift, Scala, Lua and Bash get classes and functions. Docs (Markdown headings and links), skills, notebooks and config files get their own structure, and any other text file can still be asked about.
+**Languages.** Python gets the full picture: classes, functions, imports, calls and inheritance. JavaScript/TypeScript, Java/Kotlin, Go, Rust and C/C++ get classes, functions and imports (path aliases in `tsconfig.json`, module names in `go.mod` and Java's same-package names included); C#, Ruby, PHP, Swift, Scala, Lua and Bash get classes and functions. Docs (Markdown headings and links), skills, notebooks and config files get their own structure, and any other text file can still be asked about.
 
 ## 🧭 How it works
 
