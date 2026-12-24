@@ -1,4 +1,4 @@
-"""Python: classes, functions, calls, imports and web routes (FastAPI / Flask) via tree-sitter."""
+"""Python: classes, functions, calls, imports and web routes (FastAPI / Flask here, Django in lang/routes.py) via tree-sitter."""
 
 import ast
 import posixpath
@@ -6,6 +6,7 @@ import posixpath
 from tree_sitter_language_pack import get_parser
 
 from app.lang.base import LanguageSpec, Node
+from app.lang.routes import django
 
 _parser = get_parser("python")
 HTTP_VERBS = {"get", "post", "put", "patch", "delete", "head", "options"}  # @app.get("/x"), @router.post("/x")
@@ -17,6 +18,8 @@ def parse(path: str, source: str) -> list[Node]:
     data = source.encode()
     root = _parser.parse(data).root_node
     file_node = Node("file", path, path, 1, max(1, len(source.splitlines())), source, _imports(root))
+    if "django" in source:
+        file_node.registers = django(root)
     return [file_node, *_definitions(root, path, data, prefix="", routers=_routers(root))]
 
 

@@ -7,6 +7,21 @@ from typing import Literal
 SECTION_SEP = " › "  # joins a section to its parent headings; rarely in a heading itself
 
 
+@dataclass(frozen=True)
+class Registration:
+    """A route written apart from its handler: Express's `app.get("/x", show)`, Django's `path("x/", views.show)`. Or a
+    mount, which serves another router's routes under a path: `app.use("/x", router)`, `path("x/", include("shop.urls"))`."""
+
+    method: str  # "GET", ...; "ANY"; "" for a mount
+    path: str  # joined to its mounts' paths as is
+    on: str  # the router or URL list it is added to, as written
+    # What it leads to, as (import as written, name in that file); an import of "" is this file. The first one in the repo counts.
+    targets: tuple[tuple[str, str], ...]
+    start_line: int
+    end_line: int
+    code: str
+
+
 @dataclass
 class Node:
     kind: Literal["file", "class", "function", "route", "chunk", "section", "skill"]
@@ -23,7 +38,9 @@ class Node:
     calls: list[str] = field(default_factory=list)
     # Function nodes only: web routes its decorators register, as (method, path). Also not stored on the row.
     routes: list[tuple[str, str]] = field(default_factory=list)
-    handler: str = ""  # route nodes only: the qualified name of the function that serves it
+    handler: str = ""  # route nodes only: the qualified name of the function that serves it, when its decorators say so
+    registers: list[Registration] = field(default_factory=list)  # file nodes only; becomes route nodes, not stored on the row
+    targets: tuple[tuple[str, str], ...] = ()  # route nodes made from a Registration: its targets
     # References as written, each (edge kind, target): ("links", "docs/a.md"), ("embeds", "img/x.png"), ("mentions", "sign").
     # Not stored on the row; turned into edges when the target is a repo file or symbol.
     refs: list[tuple[str, str]] = field(default_factory=list)

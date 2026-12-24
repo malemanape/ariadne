@@ -20,6 +20,8 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run ruff check
+      # The route tests use real grammars and skip any that isn't here; the tests themselves fetch nothing.
+      - run: uv run python -c "import tree_sitter_language_pack as p; p.prefetch(['javascript', 'typescript', 'java'])"
       - run: uv run pytest
 
   frontend:

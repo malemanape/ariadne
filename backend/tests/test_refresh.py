@@ -118,6 +118,24 @@ def test_a_refreshed_city_is_the_same_as_a_new_one(city):
     assert refreshed == (names(city).keys(), edges(city))
 
 
+def test_a_changed_mount_renames_the_routes_of_the_file_it_leads_to(city):
+    urls = "from django.urls import include, path\nurlpatterns = [path('%s/', include('blog.urls'))]\n"
+    files = FILES | {
+        "blog/urls.py": "from django.urls import path\nfrom . import views\nurlpatterns = [path('new/', views.new)]\n",
+        "blog/views.py": "def new(request): ...\n",
+    }
+    for commit, prefix in ("c2", "blog"), ("c3", "news"):
+        city["github"] = (commit, files | {"urls.py": urls % prefix})
+        city["embedded"].clear()
+        indexer.refresh_repo(ID)
+        route = f"route blog/urls.py ANY /{prefix}/new/"
+        assert [n for n in names(city) if n.startswith("route")] == [route]
+        assert (route, "function blog/views.py new", "handles") in edges(city)
+    # blog/urls.py itself didn't change, but its route did.
+    assert indexer.PROGRESS[ID] == {"stage": "ready", "changed": 2}
+    assert not any("views.py" in t.split("\n")[0] for t in city["embedded"])
+
+
 def test_nothing_is_done_when_the_commit_is_the_same(city):
     indexer.refresh_repo(ID)
     assert indexer.PROGRESS[ID] == {"stage": "ready", "changed": 0}

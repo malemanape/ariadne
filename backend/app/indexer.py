@@ -1,6 +1,7 @@
 import logging
 import posixpath
-from collections import Counter
+from collections import Counter, deque
+from collections.abc import Callable
 from contextvars import Context, copy_context
 from datetime import UTC, datetime, timedelta
 from queue import SimpleQueue
@@ -14,10 +15,11 @@ from app.embeddings import embed
 from app.errors import from_gemini, indexing_problem
 from app.github import TooBig, fetch_repo, latest_commit, parse_repo_url
 from app.lang import SPECS, spec_for
-from app.lang.base import SECTION_SEP
+from app.lang.base import SECTION_SEP, Registration
 from app.parser import Node, parse_file
 
 log = logging.getLogger(__name__)
+Resolver = Callable[[str, str], str | None]  # (import as written, importer's path) -> the repo file it means
 
 # shortcut: long nodes (whole files) are cut for embedding; providers truncate anyway. Chunk them if retrieval on big files is poor.
 MAX_EMBED_CHARS = 8000
@@ -188,10 +190,13 @@ def _refresh(repo: dict, commit: str) -> int:
     for row in db.node_places(repo_id):
         stored.setdefault(row["path"], []).append(row)
     kept, fresh = [], []  # kept: (node, its id)
-    for path, source in files.items():
-        nodes = parse_file(path, source)
+    parsed = {path: parse_file(path, source) for path, source in files.items()}
+    routes: dict[str, list[Node]] = {}
+    for r in route_nodes([n for nodes in parsed.values() for n in nodes]):  # a file's routes change with what mounts it
+        routes.setdefault(r.path, []).append(r)
+    for path, nodes in parsed.items():
         same_code = nodes[0].code == have.get(path)  # the file node; a notebook's holds its code cells, not its source
-        nodes += route_nodes(nodes)
+        nodes += routes.get(path, [])
         rows = stored.get(path, [])
         ids = {_place(row): row["id"] for row in rows}
         # Also changed: a file the parser reads differently than when it was indexed, or with two nodes in one place.
@@ -252,21 +257,76 @@ def _texts(nodes: list[Node]) -> list[str]:
     return [f"{n.kind} {n.name} ({n.path})\n{n.code}"[:MAX_EMBED_CHARS] for n in nodes]
 
 
+MAX_PREFIXES = 5  # paths one router's routes are shown under: more is a loop, or gates nobody could read
+
+
 def route_nodes(nodes: list[Node]) -> list[Node]:
-    """One `route` node ("GET /users") per route a function's decorators register, carrying the handler's code."""
-    return [
+    """One `route` node ("GET /users") per route a function's decorators register, carrying the handler's code; and one
+    per route written apart from its handler, carrying that line. `nodes`: the whole repo's, as routers mount each other
+    across files."""
+    out = [
         Node("route", f"{method} {path}", n.path, n.start_line, n.end_line, n.code, handler=n.name)
         for n in nodes if n.kind == "function"
         for method, path in n.routes
     ]
+    files = {n.path: n.registers for n in nodes if n.kind == "file" and n.registers}
+    if not files:
+        return out
+    prefixes = _prefixes(files, _import_resolver(nodes))
+    apart = {}  # by place, as two equal routes on one line are one
+    for path, registers in files.items():
+        for r in registers:
+            for prefix in prefixes.get((path, r.on), [""]) if r.method else ():
+                name = f"{r.method} /{(prefix + r.path).lstrip('/')}"
+                apart[(path, name, r.start_line, r.end_line)] = Node("route", name, path, r.start_line, r.end_line, r.code, targets=r.targets)
+    return out + list(apart.values())
 
 
-def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]:
-    """(source_id, target_id, kind): a file/class `contains` its direct children; a file `imports` repo files;
-    a function `calls` repo functions; a route `handles` -> its handler function; a class `inherits` its repo bases."""
-    by_key = {(n.path, "" if n.kind == "file" else n.name): i for n, i in zip(nodes, ids)}
-    # Imports resolve within one language: {language: {module key: path}}.
-    modules: dict[str, dict[str, str]] = {}
+def _prefixes(files: dict[str, list[Registration]], resolve: Resolver) -> dict[tuple[str, str], list[str]]:
+    """{(file, router in it): the paths it is mounted under}, followed from the routers nothing mounts."""
+    routers = {path: list(dict.fromkeys(r.on for r in registers)) for path, registers in files.items()}
+    mounts = [(path, r) for path, registers in files.items() for r in registers if not r.method]
+    local = {(path, name) for path, r in mounts for module, name in r.targets if not module and name in routers[path]}
+    under: dict[tuple[str, str], list[tuple[str, tuple[str, str]]]] = {}
+    for path, r in mounts:
+        for module, name in r.targets:
+            at = resolve(module, path) if module else path
+            if at not in routers:
+                continue
+            # The router by its name, or whatever the file exports: all it doesn't mount itself.
+            found = [name] if name in routers[at] else [on for on in routers[at] if (at, on) not in local] if module else []
+            under.setdefault((path, r.on), []).extend((r.path, (at, on)) for on in found)
+            break
+    mounted = {router for children in under.values() for _, router in children}
+    out: dict[tuple[str, str], list[str]] = {}
+    todo = deque(((path, on), "") for path, names in routers.items() for on in names if (path, on) not in mounted)
+    while todo:
+        router, prefix = todo.popleft()
+        known = out.setdefault(router, [])
+        if prefix not in known and len(known) < MAX_PREFIXES:  # also what ends a loop
+            known.append(prefix)
+            todo.extend((child, prefix + path) for path, child in under.get(router, ()))
+    return out
+
+
+def _find_handler(route: Node, resolve: Resolver, names: dict[str, dict[str, str]]) -> str | None:
+    """A route's targets -> the id of the function or class it leads to. `names`: {path: {name: id}}."""
+    for module, name in route.targets:
+        inside = names.get((resolve(module, route.path) if module else route.path) or "", {})
+        if name in inside:
+            return inside[name]
+        # `users.list` may be a method of the class or object that file exports: take the only one of that name.
+        if module or "." in name:
+            last = name.rpartition(".")[2]
+            alike = [i for n, i in inside.items() if not name or n.rpartition(".")[2] == last]
+            if len(alike) == 1:
+                return alike[0]
+    return None
+
+
+def _import_resolver(nodes: list[Node]) -> Resolver:
+    """(import as written, importer's path) -> the repo file it means, or None. Imports resolve within one language."""
+    modules: dict[str, dict[str, str]] = {}  # {language: {module key: path}}
     for n in nodes:
         if n.kind == "file" and (spec := spec_for(n.path)):
             modules.setdefault(spec.name, {})[spec.module_path(n.path)] = n.path
@@ -274,19 +334,39 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
     resolvers = {
         name: spec.for_project(sources) if (spec := SPECS[name]).for_project else spec.resolve_import for name in modules
     }
+
+    def resolve(module: str, importer: str) -> str | None:
+        language = spec_for(importer).name
+        return resolvers[language](module, importer, modules[language])
+
+    return resolve
+
+
+def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]:
+    """(source_id, target_id, kind): a file/class `contains` its direct children; a file `imports` repo files;
+    a function `calls` repo functions; a route `handles` -> its handler (a function, or a Django class view); a class
+    `inherits` its repo bases."""
+    by_key = {(n.path, "" if n.kind == "file" else n.name): i for n, i in zip(nodes, ids)}
+    resolve = _import_resolver(nodes)
+    # Overloaded methods share a name, so a decorated handler is found by its line too.
+    decorated = {(n.path, n.name, n.start_line): i for n, i in zip(nodes, ids) if n.kind == "function"}
+    names: dict[str, dict[str, str]] = {}  # {path: {function or class: id}}
+    for n, i in zip(nodes, ids):
+        if n.kind in ("function", "class"):
+            names.setdefault(n.path, {})[n.name] = i
     imported: dict[str, set[str]] = {}  # file path -> repo files it imports
     edges = set()
     for n, i in zip(nodes, ids):
         if n.kind == "file":
             spec = spec_for(n.path)
             for module in n.imports if spec else ():  # plain files have none
-                target = resolvers[spec.name](module, n.path, modules[spec.name])
+                target = resolve(module, n.path)
                 if target and target != n.path:
                     edges.add((i, by_key[(target, "")], "imports"))
                     imported.setdefault(n.path, set()).add(target)
         elif n.kind == "route":
             edges.add((by_key[(n.path, "")], i, "contains"))
-            if handler := by_key.get((n.path, n.handler)):
+            if handler := decorated.get((n.path, n.handler, n.start_line)) or _find_handler(n, resolve, names):
                 edges.add((i, handler, "handles"))
         else:
             sep = SECTION_SEP if n.kind == "section" else "."
