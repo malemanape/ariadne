@@ -107,3 +107,30 @@ What each unattended step left for the owner, newest last.
 - Whether answers got better. One run with `--answers 10` gave cited 0.900, but on another set of 10 questions than in 9.4, only one of them a "this" question (0.5).
 - `npx vitest run --maxWorkers=3` as one command: run as three shards with one worker each, because of the hang in 9.3. All 43 files, 179 tests passed.
 - Some shell commands were refused (an in-place `sed`, `wait`, some with two git commands). The edit tool and separate commands did the same; no check was left out.
+
+## 9.6 Cost and speed panel (24 Dec 2026)
+
+**What changed**
+- Every finished answer writes one line to the server log, like `Answer: {"embedding_ms": 212, "search_ms": 90, "first_words_ms": 1140, "input_tokens": 4812, "output_tokens": 312, "from_cache": false, "total_ms": 3260}` (made-up numbers). It holds only times, counts and whether the answer came from the cache. A test checks that no question or key gets into it.
+- With `?dev=1` in the address, the question asks the backend for those numbers and a small panel shows them under the answer. Without it they are neither sent nor shown.
+- `ask_llm()` and `stream_llm()` can fill in the tokens used, read from the Gemini, Groq or Ollama reply. A number the provider doesn't give is left out, not shown as 0.
+
+**Decisions to check**
+- The spec doesn't show this panel. It is a slate box with a stone border, like the 9.5 chip, at the end of each answer. Please add it to the canvas, or say what it should look like.
+- "Wait for first words" is only the wait for the AI, after embedding and search. "Total" is the whole request on the server, saving the answer included, but not the network.
+- "Tokens out" includes Gemini's thinking tokens, as they are billed as output. There is no price in the panel, only tokens.
+- "Answer cache" is Ariadne's own. "Of those, cached by the AI" is the part of the prompt the provider had cached, and shows only when it says so.
+- The numbers are not saved with a cached answer: a cache hit shows its own (short) total and no tokens, since it used none.
+- The log line goes through Uvicorn's logger, the only one that prints INFO on Render. Turning INFO on for everything would also log the database URLs, which can hold words of a question.
+
+**Needs you**
+- An older gap, not changed here: when a database request fails, the existing error log includes its URL. After the keyword search of 9.3 that URL can hold the code names from a question (never the key, and not the whole question). Say if you want those URLs cut from the log.
+
+**Migrations to run:** none.
+
+**Not tested**
+- A real answer: starting the backend writes to the live database, so there are no real timings or token counts yet. The token field names are tested on made-up replies only. Open the app with `?dev=1`, ask something new, and check that the token rows are there.
+- How the panel looks in a real browser, phones included.
+- Tokens of the question's embedding are not counted, nor those of failed or broken-off answers, summaries, the tour or the blast radius reasons.
+- `npx vitest run --maxWorkers=3` ran as one command this time: all 43 files, 180 tests passed, so the hang from 9.3 didn't come back.
+- Some shell commands were refused (`cd` followed by git, `npm --prefix`). Separate commands did the same; no check was left out.

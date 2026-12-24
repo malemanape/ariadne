@@ -182,8 +182,9 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 - ✅ **9.5 Ask about what you're looking at:** the ask box sends the current view (selected file, class or function, or the current thread step); retrieval always includes that node and its neighbours; a chip says what "this" is ("Asking about: class Signer · signer.py") and can be removed. The answer cache key includes it.
   **Done when:** with `Signer` in `signer.py` selected, "what does this do?" retrieves `Signer` first, and the chip is there and removable by keyboard.
   Checked (24 Dec 2026, `backend/evals/runs/2026-12-24T013844.json` before, `2026-12-24T013932.json` after): on the indexed itsdangerous, `Signer` went from 4th to 1st. Over five "this" questions: recall@8 0.267 → 0.800, MRR 0.090 → 0.667, in the prompt 0.267 → 1.000. The other 51 questions score the same as in 9.4. No migration.
-- **9.6 Cost and speed panel:** tokens, cache hits and time per step of each answer (embedding, search, first words, total), logged on the server and shown in a small panel off by default (`?dev=1`). Never a key or a question in the log.
+- ✅ **9.6 Cost and speed panel:** tokens, cache hits and time per step of each answer (embedding, search, first words, total), logged on the server and shown in a small panel off by default (`?dev=1`). Never a key or a question in the log.
   **Done when:** an answer shows its timings and tokens with `?dev=1`, and nothing shows without it.
+  Checked (24 Dec 2026) by tests with a mocked backend and LLM; not yet with a real answer in a browser. No migration.
 
 ## Phase 10 — Show it (Stage G)
 - ✅ **10.1 Live demo:** ariadne-dun.vercel.app, backend on Render, example cities ready to open.
