@@ -4,6 +4,7 @@ import Answer from './Answer'
 import AnswerStats, { type Stats } from './AnswerStats'
 import BlastRadius from './BlastRadius'
 import Busy from './Busy'
+import { marksOf, type Compared } from './compared'
 import CopyLink from './CopyLink'
 import ErrorNote from './ErrorNote'
 import { canRecord, download, filmThread, threadPicture, type Film, type Thread } from './exportThread'
@@ -29,13 +30,14 @@ import { fileName, stepName, stepPlace } from './steps'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
 import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
+import Versions, { CompareForm } from './Versions'
 
 // The graph views (React Flow, three.js) load once a city is ready, so the Start screen opens fast.
 const Graph = lazy(() => import('./Graph'))
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null; commit_sha?: string | null }
 type Answered = { answer: string; sources: Source[]; node_ids: string[]; read?: { chunks: number; files: string[] }; stats?: Stats }
-type Turn = Partial<Answered> & { question: string; about?: string; pull?: Pull; error?: string }  // about: the code that "this" was
+type Turn = Partial<Answered> & { question: string; about?: string; pull?: Pull; compared?: Compared; error?: string }  // about: the code that "this" was
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
 const MODES: [Mode, string, string][] = [
@@ -45,6 +47,8 @@ const MODES: [Mode, string, string][] = [
 ]
 const PULL_LINK = /github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/
 const NO_STEPS: Source[] = []
+const THINKING = 'Thinking about your question…'
+const COMPARING = 'Comparing the two versions…'  // the one wait without the AI
 const isDev = () => new URLSearchParams(location.search).get('dev') === '1'  // the backend sends `stats` only for this
 // A new address in the bar, so Back returns to the one before. None when we are there already.
 const setAddress = (path: string) => { if (path !== location.pathname) history.pushState(null, '', path + (isDev() ? '?dev=1' : '')) }
@@ -86,7 +90,8 @@ export default function App() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [asking, setAsking] = useState<string | null>(null)  // the question waiting for its answer
   const [pullLink, setPullLink] = useState<string | null>(null)  // in the pull request field; null: folded away
-  const [reading, setReading] = useState(false)  // `asking` is a pull request
+  const [comparing, setComparing] = useState(false)  // the form to compare two versions is open
+  const [waitNote, setWaitNote] = useState(THINKING)  // what `asking` waits for
   const [written, setWritten] = useState('')  // the answer to `asking` so far, as it streams in
   const [announced, setAnnounced] = useState('')  // said once to screen readers when an answer is done, not per piece
   const [starting, setStarting] = useState(false)  // asked the server for a city, no answer yet
@@ -110,7 +115,6 @@ export default function App() {
     unfollow.current()
     setRefreshed(null)
     setAsking(null)
-    setReading(false)
     setWritten('')
   }
 
@@ -118,6 +122,9 @@ export default function App() {
   // A pull request shows with its thread: every place it changes, and their blast radius.
   const pull = shown === null ? undefined : turns[shown]?.pull
   const change = useMemo(() => pull && { changed: pull.files.flatMap((f) => f.places), affected: pull.affected }, [pull])
+  // Two versions compared: what happened to each file.
+  const compared = shown === null ? undefined : turns[shown]?.compared
+  const versions = useMemo(() => compared && marksOf(compared), [compared])
   // Player position, tied to the turn it was set for so switching threads starts from "all steps".
   const [play, setPlay] = useState<{ turn: number; step: number | undefined } | null>(null)
   const step = play && play.turn === shown ? play.step : undefined
@@ -170,6 +177,7 @@ export default function App() {
     api<RepoMap>(`/repos/${repoId}/map`).then((m) => setMap({ repo: repoId, map: m }), () => setMap({ repo: repoId, map: null }))
   }, [repoId, ready])
   const repoMap = map && map.repo === repoId ? map.map : null
+  const fileIds = useMemo(() => repoMap && new Map(repoMap.files?.map((f) => [f.path, f.id])), [repoMap])
   const mapLoading = ready && map?.repo !== repoId
   const firstQuestions = starters(repoMap)
   // Jump to: Ctrl K / Cmd K or the Search button.
@@ -229,6 +237,7 @@ export default function App() {
     const pr = PULL_LINK.test(target)
     setPullLink(pr ? target : null)
     if (pr) setPanel(true)
+    setComparing(false)
     setRepo(null)
     setStarting(true)
     setRepoError('')
@@ -313,7 +322,7 @@ export default function App() {
     setSelected(null)
     setTour(null)
     setTurns((t) => [...t, turn])
-    setAnnounced('Answer ready')
+    setAnnounced(turn.compared ? 'Comparison ready' : 'Answer ready')
   }
 
   async function takeTour() {
@@ -351,17 +360,23 @@ export default function App() {
     e.preventDefault()
     if (!repo || !pullLink?.trim() || asking !== null) return
     const n = PULL_LINK.exec(pullLink)?.[1]
-    setReading(true)
     answerTo(n ? `Pull request #${n}` : 'Pull request', async () => {
       const res = await api<Answered & { pull: Pull }>(`/repos/${repo.id}/pr`, { link: pullLink.trim() })
       return { question: `Pull request #${res.pull.number}: ${res.pull.title}`, ...res }
-    }).then((done) => { if (done) setPullLink(null) })  // after an error the link stays, to try again
+    }, 'Reading the pull request…').then((done) => { if (done) setPullLink(null) })  // after an error the link stays, to try again
+  }
+  function compare(older: string, newer: string) {
+    if (!repo || asking !== null) return
+    const question = `Compare ${older} with ${newer}`
+    answerTo(question, async () => ({ question, compared: await api<Compared>(`/repos/${repo.id}/compare?${new URLSearchParams({ old: older, new: newer })}`) }),
+      COMPARING).then((done) => { if (done) setComparing(false) })
   }
   // One at a time: `title` waits in the panel until `work` has its answer. Resolves to whether it got one.
-  async function answerTo(title: string, work: (onDelta: (text: string) => void, signal: AbortSignal) => Promise<Turn>) {
+  async function answerTo(title: string, work: (onDelta: (text: string) => void, signal: AbortSignal) => Promise<Turn>, note = THINKING) {
     const v = visit.current, stop = new AbortController()
     asked.current = stop
     setAsking(title)
+    setWaitNote(note)
     setAnnounced('')
     setMode('thread')  // asked from the code panel: the answer is written where the code was
     setSelected(null)
@@ -375,7 +390,6 @@ export default function App() {
     } finally {
       if (v === visit.current) {
         setAsking(null)
-        setReading(false)
         setWritten('')
       }
     }
@@ -527,6 +541,7 @@ export default function App() {
             </button>
             {repo && <CopyLink path={linkTo(repo.url)} label="Copy link to this city" className="link min-h-11 text-sm text-soft hover:text-ink" />}
             <button className="link min-h-11 text-sm text-soft hover:text-ink" aria-expanded={pullLink !== null} onClick={() => setPullLink(pullLink === null ? '' : null)}>Explain a pull request</button>
+            <button className="link min-h-11 text-sm text-soft hover:text-ink" aria-expanded={comparing} onClick={() => setComparing(!comparing)}>Compare two versions</button>
           </div>
           {pullLink !== null && (
             <form onSubmit={explainPull} className="flex flex-wrap gap-2">
@@ -535,6 +550,7 @@ export default function App() {
               <button className="btn min-h-11" disabled={asking !== null}>Explain</button>
             </form>
           )}
+          {comparing && repo && <CompareForm repoId={repo.id} disabled={asking !== null} onCompare={compare} />}
           {touring && <Busy label="Picking the stops for your tour…" />}
           {tourError && <ErrorNote text={tourError} />}
         </div>
@@ -545,13 +561,13 @@ export default function App() {
           <article key={i} className="space-y-3 border-t-2 border-slate pt-3">
             <div className="flex items-start justify-between gap-2">
               <h2 className="text-base">{t.question}</h2>
-              {path.length > 0 && (
+              {(path.length > 0 || t.compared) && (
                 <button
                   className="btn shrink-0"
                   aria-pressed={shown === i}
                   onClick={() => { setShown(shown === i ? null : i); setTour(null); restart(false) }}
                 >
-                  {shown === i ? 'Hide thread' : 'Show thread'}
+                  {shown === i ? 'Hide' : 'Show'} {t.compared ? 'marks' : 'thread'}
                 </button>
               )}
             </div>
@@ -564,6 +580,7 @@ export default function App() {
               </details>
             )}
             {t.pull && <PullFiles pull={t.pull} onOpen={setSelected} />}
+            {t.compared && <Versions compared={t.compared} files={fileIds} onOpen={setSelected} />}
             {t.answer && (
               <NextSteps read={t.read} steps={path} current={((shown === i ? step : undefined) ?? path.length) - 1} map={repoMap}
                 lit={lit === i} onLight={() => setLit(lit === i ? null : i)} onBlast={startBlast} onOpen={setSelected}
@@ -600,7 +617,7 @@ export default function App() {
         <article aria-label={written ? 'The answer so far' : 'Waiting for the answer'} aria-busy className="space-y-3 border-t-2 border-slate pt-3">
           <h2 className="text-base">{asking}</h2>
           {/* Citations stay plain numbers until the answer is done and its thread is known. */}
-          {written ? <Answer text={written} /> : <Busy label={reading ? 'Reading the pull request…' : 'Thinking about your question…'} slow="Still thinking. The free AI can take a minute when it's busy…" />}
+          {written ? <Answer text={written} /> : <Busy label={waitNote} slow={waitNote === COMPARING ? undefined : "Still thinking. The free AI can take a minute when it's busy…"} />}
         </article>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announced}</p>
@@ -672,7 +689,7 @@ export default function App() {
                 <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
                   selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                   thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
-                  impact={mode === 'blast' ? impact : null} change={mode === 'thread' && !tour ? change : undefined} heat={mode === 'hotspots' ? heat : null}
+                  impact={mode === 'blast' ? impact : null} change={mode === 'thread' && !tour ? change : undefined} versions={mode === 'thread' && !tour ? versions : undefined} heat={mode === 'hotspots' ? heat : null}
                   map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
                   presenting={presenting} onPresent={() => present(true)} onFrame={filming ? film.reel.frame : undefined}
                   focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />

@@ -6,10 +6,11 @@ import { fakeCanvas } from './test/canvas'
 
 // The views need a canvas or React Flow's measuring; stand in for them and show what they were given.
 vi.mock('./Graph', () => ({
-  default: ({ mode, thread, heat, impact, change, onSelect, onFrame }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; change?: Change; onSelect: (id: string) => void; onFrame?: (canvas: HTMLCanvasElement) => void }) => (
+  default: ({ mode, thread, heat, impact, change, versions, onSelect, onFrame }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; change?: Change; versions?: Map<string, string>; onSelect: (id: string) => void; onFrame?: (canvas: HTMLCanvasElement) => void }) => (
     <>
       <p>view: {mode}, {thread.length} steps, heat {heat ? 'on' : 'off'}, blast {impact ? 'on' : 'off'}</p>
       {change && <p>lit: {change.changed.map((c) => c.id).join(' ')}; near: {change.affected.map((a) => a.id).join(' ')}</p>}
+      {versions && <p>marked: {[...versions].map(([path, what]) => `${path} ${what}`).join(', ')}</p>}
       <button onClick={() => onSelect('signer')}>Signer in the view</button>
       {onFrame && <button onClick={() => onFrame(document.createElement('canvas'))}>Draw a frame</button>}
     </>
@@ -20,13 +21,14 @@ let answer: (res: unknown) => void = () => {}  // /ask waits until a test answer
 let hotFails = false
 let commit: { commit_sha?: string } = {}  // empty: a server whose database can't refresh
 let refused = ''  // why /refresh says no
-vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') || url.endsWith('/pr') ? new Promise((done) => { answer = done })
+vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') || url.endsWith('/pr') || url.includes('/compare?') ? new Promise((done) => { answer = done })
   : hotFails && url.endsWith('/hotspots') ? { ok: false, json: async () => ({ detail: 'GitHub is busy.' }) }
   : refused && url.endsWith('/refresh') ? { ok: false, json: async () => ({ detail: refused }) } : ({
   ok: true,
   json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null, ...commit }
     : url.endsWith('/health') ? { status: 'ok' }
     : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } }
+    : url.endsWith('/versions') ? { branches: ['main'], commits: [{ sha: 'abcdef1234', title: 'Rotate keys', date: '2026-03-03T00:00:00Z' }] }
     : url.endsWith('/impact') ? { affected: [] }
     : url.endsWith('/nodes/signer') ? { id: 'signer', kind: 'class', name: 'Signer', path: 'src/signer.py', start_line: 1, end_line: 1, code: 'class Signer: ...', out: [], in: [] }
     : url.endsWith('/nodes/a') ? { id: 'a', kind: 'file', name: 'pkg/a.py', path: 'pkg/a.py' }
@@ -371,6 +373,51 @@ it('explains a pull request: its places light up with their blast radius, and a 
   fireEvent.click(screen.getByRole('button', { name: 'Show thread' }))
   fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
   expect(screen.queryByText(/^lit:/)).toBeNull()  // each mode shows its own thing
+})
+
+it('compares two versions: three lists in the panel, and the same words for the views', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Compare two versions' }))
+  const older = screen.getByLabelText('Older version') as HTMLInputElement
+  await waitFor(() => expect([...older.list!.options].map((o) => `${o.value}: ${o.textContent}`)).toEqual(['main: Branch', 'abcdef1: 2026-03-03 · Rotate keys']))
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  type('Older version', ' v1.0 ')
+  type('Newer version', 'feat/a&b')
+  const compare = () => fireEvent.click(screen.getByRole('button', { name: 'Compare' }))
+  const sent = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/compare?'))
+  compare()
+  expect(sent()).toEqual(['/api/repos/r/compare?old=v1.0&new=feat%2Fa%26b'])
+  expect(await screen.findByText('Comparing the two versions…')).toBeTruthy()
+  await act(async () => answer({ ok: false, json: async () => ({ detail: 'GitHub has no branch, tag or commit called “v1.0” in this repo.' }) }))
+  expect(screen.getByRole('alert').textContent).toContain('called “v1.0”')
+  expect((screen.getByLabelText('Older version') as HTMLInputElement).value).toBe(' v1.0 ')  // still there, to correct
+
+  compare()
+  const version = (ref: string) => ({ ref, sha: `${ref}5678901`, date: '2026-01-02T00:00:00Z' })
+  const reply = (lists: object) => act(async () => answer({ ok: true, json: async () => ({ old: version('v1.0'), new: version('main'), added: [], removed: [], changed: [], ...lists }) }))
+  await reply({ added: ['pkg/a.py'], removed: ['pkg/old.py'], changed: ['pkg/b.py'] })
+  expect(screen.getByText('Comparison ready').getAttribute('aria-live')).toBe('polite')
+  const lists = () => [...screen.getAllByRole('region', { name: 'Differences' }).at(-1)!.querySelectorAll('details')].map((d) => [d.querySelector('summary')!.textContent, ...[...d.querySelectorAll('li')].map((li) => li.textContent)])
+  expect(lists()).toEqual([['added (1)', 'pkg/a.py'], ['removed (1)', 'pkg/old.py · not in this city'], ['changed (1)', 'pkg/b.py']])
+  expect(screen.getByText('marked: pkg/a.py added, pkg/old.py removed, pkg/b.py changed')).toBeTruthy()
+  expect(screen.queryByLabelText('Older version')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide marks' }))
+  expect(screen.queryByText(/^marked:/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Show marks' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
+  expect(screen.queryByText(/^marked:/)).toBeNull()  // each mode shows its own thing
+  fireEvent.click(screen.getByRole('button', { name: 'Thread' }))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Compare two versions' }))
+  type('Older version', 'v1.0')
+  type('Newer version', 'main')
+  compare()
+  await reply({})
+  expect(screen.getByText('The files Ariadne shows are the same in both.')).toBeTruthy()
 })
 
 it('shows that the city is opening after an example is picked, and takes no second click', async () => {
