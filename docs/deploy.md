@@ -46,8 +46,9 @@ Never commit `.env`. An empty value means "use the default".
 | `CLIENT_IP_HEADER` | behind a proxy | Header holding the visitor's IP, for limits per visitor. `CF-Connecting-IP` on Render: check it after the first deploy (below). For a list like `X-Forwarded-For`, the last entry is used. Leave empty locally. |
 | `MALLOC_ARENA_MAX` | no | Read by Linux, not Ariadne: `2` keeps memory low with threads. |
 | `LLM_MAX_RETRIES` | no (3) | Retries when the LLM is busy. |
-| `LLM_FALLBACK_MODEL` | no | A second model from the same provider, e.g. `gemini-2.5-flash-lite`, tried when `LLM_MODEL` is still overloaded (503) after its retries. Must be one your Gemini key can use. |
+| `LLM_FALLBACK_MODEL` | no | A second model from the same provider, e.g. `gemini-2.5-flash-lite`, tried when `LLM_MODEL` is still overloaded (503) after its retries, or silent for half of `LLM_TIMEOUT`. Must be one your Gemini key can use. |
 | `LLM_TIMEOUT` | no (90) | Seconds one LLM call may take, retries included; for a streamed answer, until its first words. |
+| `LLM_THINKING_LEVEL` | no | `minimal`, `low`, `medium` or `high`: how long a Gemini 3 or later model thinks before it answers. Unset uses the model's default. Try `low` if first words are slow, and ask a question after changing it: a model that doesn't know the setting refuses every call. |
 | `EMBEDDING_PROVIDER` | no (`gemini`) | `gemini` or `ollama`. |
 | `EMBEDDING_MODEL` | no (`gemini-embedding-001`) | Must give 768 dimensions. |
 | `EMBEDDING_BATCH_SIZE` | no (100) | Texts per embedding request. |
