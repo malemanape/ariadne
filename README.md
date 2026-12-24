@@ -90,6 +90,25 @@ question ─▶ embed() ─▶ top-k nodes by similarity (pgvector)
                       ─▶ cited steps [1] [2] … = the thread on the map
 ```
 
+### How good is it?
+
+`uv run python -m scripts.eval` (from `backend/`) asks a fixed set of [questions](backend/evals/questions.json), each with the functions, classes or sections a good answer must cite, and scores what retrieval brings back. Baseline, 24 December 2026, `gemini-embedding-001`, 51 questions:
+
+| Questions | Count | Recall@8 | MRR | In the prompt |
+|---|---|---|---|---|
+| **All** | 51 | 0.79 | 0.64 | 0.85 |
+| By name: "What does `want_bytes` do?" | 16 | 1.00 | 0.80 | 1.00 |
+| "How does X work?" | 22 | 0.82 | 0.78 | 0.86 |
+| "Where is X used?" | 13 | 0.48 | 0.21 | 0.64 |
+| `pallets/itsdangerous` | 25 | 0.69 | 0.59 | 0.80 |
+| `fastapi/full-stack-fastapi-template` | 26 | 0.89 | 0.69 | 0.89 |
+
+*Recall@8*: the share of the expected nodes among the 8 hits. *MRR*: 1 / the rank of the first expected one. *In the prompt*: the share that reaches the LLM once neighbours in the graph are added. Over 10 answers from `gemini-3.5-flash-lite`, the citations covered 0.85 of the expected nodes; that is a small sample, so read it as a rough check.
+
+It is strict: a class or file that contains the expected function doesn't count. 25 more questions, on the docs repo `jlevy/the-art-of-command-line`, are written but not scored yet, because the copy in the database was indexed before Markdown had sections.
+
+The repos must be indexed first. Add `--answers 10` to score citations too, and `--compare OLD NEW` to compare two saved runs.
+
 ### Architecture
 
 ```

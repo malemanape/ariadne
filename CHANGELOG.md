@@ -12,6 +12,7 @@
 
 ### Added
 - Slow steps of an answer are logged by name; a long wait says it's still working; optional `LLM_THINKING_LEVEL`.
+- `scripts/eval.py` scores retrieval and citations on 76 fixed questions about three repos; the baseline is in the README.
 
 ### Upgrading
 - Run `backend/migrations/011_exact_search.sql`. No re-index needed.
