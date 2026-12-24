@@ -4,6 +4,7 @@ import '@xyflow/react/dist/style.css'
 import { api } from './api'
 import Busy from './Busy'
 import { H, landmarks, languageDot, layoutGraph, loners, shortNames, spread, W, type Arranged, type GraphEdge, type GraphNode } from './arrange'
+import type { Film } from './exportThread'
 import type { RepoMap } from './three/scene'
 import ListView from './ListView'
 import HoverCard from './HoverCard'
@@ -125,7 +126,7 @@ const EDGE_TYPES = { thread: ThreadEdge }
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent, onFrame }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
@@ -139,6 +140,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   jump?: { id: string; n: number } | null  // Jump to: go to this file, class or function
   lit?: string[]  // file paths to light up: what an answer was based on
   presenting?: boolean; onPresent?: () => void  // presenter mode (3D)
+  onFrame?: Film['frame']  // a clip being recorded (3D)
 }) {
   const [line, setLine] = useState(false)  // the pointer is on the thread: it thickens
   const [legend, setLegend] = useState(false)
@@ -362,7 +364,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   if (as === '3D') {
     return (
       <Suspense fallback={<div className="relative h-full"><Busy label="Raising the city…" overlay /></div>}>
-        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} />
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} onFrame={onFrame} />
       </Suspense>
     )
   }

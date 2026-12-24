@@ -188,12 +188,15 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 
 ## Phase 10 — Show it (Stage G)
 - ✅ **10.1 Live demo:** ariadne-dun.vercel.app, backend on Render, example cities ready to open.
-- **10.2 Re-index only what changed:** "Refresh" compares the repo's current commit with the one indexed (GitHub's tree gives a hash per file), re-embeds changed files only, and rebuilds the edges. A failed refresh leaves the old city working. It has the same limits and key rules as indexing.
+- ✅ **10.2 Re-index only what changed:** "Refresh" compares the repo's current commit with the one indexed (GitHub's tree gives a hash per file), re-embeds changed files only, and rebuilds the edges. A failed refresh leaves the old city working. It has the same limits and key rules as indexing.
+  Needs `migrations/012_refresh.sql`; until it is run, the app doesn't offer Refresh.
   **Done when:** a test shows that changing 1 file of 10 embeds only that file's nodes, and that deleted files go.
-- **10.3 Export a thread:** as a PNG (title, repo, question, numbered steps), and as a short WebM clip of Ariadne walking it where the browser can record a canvas. Made in the browser; nothing is uploaded.
+- ✅ **10.3 Export a thread:** as a PNG (title, repo, question, numbered steps), and as a short WebM clip of Ariadne walking it where the browser can record a canvas. Made in the browser; nothing is uploaded.
   **Done when:** both download from a finished answer, and the clip button is hidden where recording isn't supported.
-- **10.4 Shareable links:** `/r/<owner>/<repo>` opens that city, with `?ask=…` filling in the question. An answer that is already cached shows at once; otherwise the visitor presses Ask, so a link can't spend anyone's allowance. A Copy link button; Back and Forward work; Vercel serves these paths.
+  Checked (24 Dec 2026) by tests with a stand-in canvas and recorder; not yet in a real browser. No migration.
+- ✅ **10.4 Shareable links:** `/r/<owner>/<repo>` opens that city, with `?ask=…` filling in the question. An answer that is already cached shows at once; otherwise the visitor presses Ask, so a link can't spend anyone's allowance. A Copy link button; Back and Forward work; Vercel serves these paths.
   **Done when:** a link to an example with a question opens in a fresh browser with the question ready.
+  Checked (24 Dec 2026) by tests with a mocked backend; not yet in a real browser or on Vercel. No migration.
 
 ## Phase 11 — Bigger features (Stage H)
 Each on its own branch, with a mockup or screenshot in `docs/design/` when it adds a screen.

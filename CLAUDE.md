@@ -68,7 +68,7 @@ backend/
     errors.py       # failures -> plain words for visitors; raw errors go to the log only
   scripts/          # run by hand: index_examples.py, touch_icon.py, eval.py (scores retrieval; only reads the database)
   evals/            # eval.py's questions and saved runs (gitignored; keep one with `git add -f`)
-  migrations/       # 001_init.sql … 011_exact_search.sql, run in order
+  migrations/       # 001_init.sql … 012_refresh.sql, run in order
   tests/
 frontend/           # Vite + React + TS
 .env.example

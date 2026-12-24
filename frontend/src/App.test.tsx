@@ -2,23 +2,28 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import App from './App'
 import type { Mode } from './Graph'
+import { fakeCanvas } from './test/canvas'
 
 // The views need a canvas or React Flow's measuring; stand in for them and show what they were given.
 vi.mock('./Graph', () => ({
-  default: ({ mode, thread, heat, impact, onSelect }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; onSelect: (id: string) => void }) => (
+  default: ({ mode, thread, heat, impact, onSelect, onFrame }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; onSelect: (id: string) => void; onFrame?: (canvas: HTMLCanvasElement) => void }) => (
     <>
       <p>view: {mode}, {thread.length} steps, heat {heat ? 'on' : 'off'}, blast {impact ? 'on' : 'off'}</p>
       <button onClick={() => onSelect('signer')}>Signer in the view</button>
+      {onFrame && <button onClick={() => onFrame(document.createElement('canvas'))}>Draw a frame</button>}
     </>
   ),
 }))
 vi.mock('./three/stage', () => ({ createStage: () => ({ setBuilt: () => {}, dispose: () => {} }) }))
 let answer: (res: unknown) => void = () => {}  // /ask waits until a test answers
 let hotFails = false
+let commit: { commit_sha?: string } = {}  // empty: a server whose database can't refresh
+let refused = ''  // why /refresh says no
 vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ask') ? new Promise((done) => { answer = done })
-  : hotFails && url.endsWith('/hotspots') ? { ok: false, json: async () => ({ detail: 'GitHub is busy.' }) } : ({
+  : hotFails && url.endsWith('/hotspots') ? { ok: false, json: async () => ({ detail: 'GitHub is busy.' }) }
+  : refused && url.endsWith('/refresh') ? { ok: false, json: async () => ({ detail: refused }) } : ({
   ok: true,
-  json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null }
+  json: async () => url.endsWith('/repos') ? { id: 'r', url: 'https://github.com/o/r', status: 'ready', error: null, ...commit }
     : url.endsWith('/health') ? { status: 'ok' }
     : url.endsWith('/hotspots') ? { commits: 30, since: null, until: null, files: { 'pkg/a.py': 4, 'pkg/b.py': 2 } }
     : url.endsWith('/impact') ? { affected: [] }
@@ -232,6 +237,87 @@ it('asks about the step the thread is at', async () => {
   ask('Why?')
   expect(lastAsked()).toEqual({ question: 'Why?', node_id: 's2' })
   await act(async () => answer({ ok: true, json: async () => ({ answer: 'Because.', sources: [], node_ids: [] }) }))
+  expect(screen.getByText('Because.')).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: 'Copy link' })).toHaveLength(1)  // the first answer's: a link can't say what "this" was
+})
+
+// A finished answer with a thread of two steps.
+async function answered() {
+  localStorage.clear()
+  const page = render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  fireEvent.change(await screen.findByLabelText('Question'), { target: { value: 'How does signing work?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  const step = (id: string, name: string) => ({ node_id: id, kind: 'function', name, file_path: 'src/signer.py', start_line: 1, end_line: 2 })
+  await act(async () => answer({ ok: true, json: async () => ({ answer: 'By [1] and [2].', sources: [step('s1', 'Signer.sign'), step('s2', 'want_bytes')], node_ids: ['s1', 's2'] }) }))
+  return page
+}
+
+it('saves a finished answer as a picture, and as a clip of the 3D view playing its thread', async () => {
+  const fake = fakeCanvas()
+  try {
+    await answered()
+    const asked = vi.mocked(fetch).mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: 'Save as picture' }))
+    await screen.findByText('Picture saved')
+    expect(fake.saved).toEqual([{ name: 'ariadne-o-r-how-does-signing-work.png', type: 'image/png' }])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save as clip' }))
+    expect(screen.getByRole('button', { name: '3D' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('Recording the clip: step 1 of 2. Keep this tab open.')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Play the thread' })).toBeNull()  // the clip plays it
+    for (let i = 0; i < 40; i++) fireEvent.click(screen.getByRole('button', { name: 'Draw a frame' }))
+    expect(screen.getByText(/step 2 of 2/)).toBeTruthy()
+    for (let i = 0; i < 40 && screen.queryByText('Draw a frame'); i++) await act(async () => fireEvent.click(screen.getByText('Draw a frame')))
+    await screen.findByText('Clip saved')
+    expect(fake.saved[1]).toEqual({ name: 'ariadne-o-r-how-does-signing-work.webm', type: 'video/webm' })
+    expect(screen.queryByText(/Recording the clip/)).toBeNull()
+    expect(screen.getByRole('group', { name: 'Play the thread' })).toBeTruthy()
+    expect(vi.mocked(fetch).mock.calls.length).toBe(asked)  // nothing was sent anywhere
+  } finally {
+    fake.undo()
+  }
+})
+
+it('stops recording when the view goes elsewhere or on Cancel, and saves nothing', async () => {
+  const fake = fakeCanvas()
+  try {
+    await answered()
+    const leave = [() => screen.getAllByRole('button', { name: 'Cancel the clip' })[0], () => screen.getByRole('button', { name: '2D' }),
+      () => screen.getByRole('button', { name: 'Go to step 2' }), () => screen.getByRole('button', { name: 'Hotspots' })]
+    for (const out of leave) {
+      fireEvent.click(screen.getByRole('button', { name: 'Save as clip' }))
+      for (let i = 0; i < 5; i++) fireEvent.click(screen.getByRole('button', { name: 'Draw a frame' }))
+      await act(async () => fireEvent.click(out()))
+      expect(screen.queryByText(/Recording the clip/)).toBeNull()
+      expect(screen.queryByText('Draw a frame')).toBeNull()
+    }
+    expect(fake.recorders).toHaveLength(leave.length)
+    expect(fake.release).toHaveBeenCalledTimes(leave.length)
+    expect(fake.saved).toEqual([])
+    expect(screen.queryByRole('alert')).toBeNull()
+  } finally {
+    fake.undo()
+  }
+})
+
+it('offers no clip where a canvas cannot be recorded, and nothing to save for an answer without a thread', async () => {
+  const { unmount } = await answered()  // jsdom: no MediaRecorder
+  expect(screen.getByRole('button', { name: 'Save as picture' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Save as clip' })).toBeNull()
+  unmount()
+  const fake = fakeCanvas()
+  try {
+    render(<App />)
+    fireEvent.click(screen.getByText('pallets/itsdangerous'))
+    fireEvent.change(await screen.findByLabelText('Question'), { target: { value: 'How?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    await act(async () => answer({ ok: true, json: async () => ({ answer: 'Like this.', sources: [], node_ids: [] }) }))
+    await screen.findByText('Like this.')
+    expect(screen.queryByRole('group', { name: 'Save this thread' })).toBeNull()
+  } finally {
+    fake.undo()
+  }
 })
 
 it('shows that the city is opening after an example is picked, and takes no second click', async () => {
@@ -274,6 +360,83 @@ it('keeps How it works, Gemini key and Open another repo in the Menu', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Open another repo' }))
   expect(screen.getByRole('button', { name: 'Build the city' })).toBeTruthy()
+})
+
+it('refreshes a city from the Menu, keeps the old one open meanwhile, and opens the new one when asked', async () => {
+  localStorage.setItem('ariadne.intro', 'seen')
+  const streams: { url: string; closed: boolean; onmessage?: (e: { data: string }) => void }[] = []
+  vi.stubGlobal('EventSource', class {
+    static CLOSED = 2
+    url: string
+    closed = false
+    constructor(url: string) {
+      this.url = url
+      streams.push(this)
+    }
+    close() { this.closed = true }
+  })
+  const say = (p: unknown) => act(() => streams.at(-1)!.onmessage!({ data: JSON.stringify(p) }))
+  const calls = (end: string) => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(end)).length
+  const pickRefresh = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh from GitHub' }))
+  }
+  commit = { commit_sha: 'c1' }
+  try {
+    render(<App />)
+    fireEvent.click(screen.getByText('pallets/itsdangerous'))
+    await screen.findByRole('list', { name: 'Questions to start with' })  // made from the map, so that has been read
+    const maps = calls('/map'), opens = calls('/repos')
+
+    refused = 'Refreshing a city needs your own free Gemini key, like building one.'
+    pickRefresh()
+    expect((await screen.findByRole('alert')).textContent).toContain("the city you see hasn't changed. Refreshing a city needs")
+    expect(screen.getByRole('button', { name: 'Add your Gemini key' })).toBeTruthy()
+    expect(streams).toHaveLength(0)
+
+    refused = ''
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(1))
+    expect(streams[0].url).toBe('/api/repos/r/events')
+    say({ stage: 'embedding', done: 0, total: 3, files: 10 })
+    const note = screen.getByRole('region', { name: 'Refresh' })
+    expect(note.textContent).toContain('0 of 3 changed pieces indexed')
+    expect(screen.getByLabelText('Question')).toBeTruthy()  // the old city is still open
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.queryByRole('menuitem', { name: 'Refresh from GitHub' })).toBeNull()  // one at a time
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))  // closed again
+
+    say({ stage: 'ready' })  // no `changed`: the server restarted halfway
+    expect(screen.getByRole('alert').textContent).toContain('Refresh again')
+    expect(streams[0].closed).toBe(true)
+
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(2))
+    say({ stage: 'ready', changed: 0 })
+    expect(note.textContent).toContain('up to date with GitHub')
+    expect(screen.queryByRole('button', { name: 'Open the new city' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('region', { name: 'Refresh' })).toBeNull()
+
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(3))
+    say({ stage: 'ready', changed: 1 })
+    expect(screen.getByRole('region', { name: 'Refresh' }).textContent).toContain('1 file changed on GitHub')
+    expect([calls('/repos'), calls('/map')]).toEqual([opens, maps])  // nothing reloads until you say so
+    fireEvent.click(screen.getByRole('button', { name: 'Open the new city' }))
+    await screen.findByLabelText('Question')
+    await waitFor(() => expect([calls('/repos'), calls('/map')]).toEqual([opens + 1, maps + 1]))
+    expect(screen.queryByRole('region', { name: 'Refresh' })).toBeNull()
+
+    pickRefresh()
+    await waitFor(() => expect(streams).toHaveLength(4))
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open another repo' }))
+    expect(streams[3].closed).toBe(true)  // left the city: no longer followed
+  } finally {
+    commit = {}
+    refused = ''
+  }
 })
 
 it('tries the hotspots again after an error, or goes to Blast radius instead', async () => {

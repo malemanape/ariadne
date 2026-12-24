@@ -12,7 +12,7 @@ from app import db
 from app.config import settings
 from app.embeddings import embed
 from app.errors import from_gemini, indexing_problem
-from app.github import TooBig, fetch_repo
+from app.github import TooBig, fetch_repo, latest_commit, parse_repo_url
 from app.lang import spec_for
 from app.lang.base import SECTION_SEP
 from app.parser import Node, parse_file
@@ -35,13 +35,23 @@ PROGRESS: dict[str, dict] = {}
 
 # One repo at a time, to keep memory low. shortcut: the queue is in memory, so run one backend worker; what a restart
 # drops is marked failed by recover(), with a retry.
-_jobs: SimpleQueue[tuple[Context, str, str]] = SimpleQueue()
+_jobs: SimpleQueue[tuple[Context, str, str | None]] = SimpleQueue()  # no URL: refresh a city that is ready
 KEEP_DAYS = 30
+NOTHING_TO_READ = "No readable text files found in this repo"
 RESTARTED = "The server restarted while this city was waiting or being built. Try again: it starts from the beginning."
 
 
 def enqueue(repo_id: str, url: str) -> None:
     _jobs.put((copy_context(), repo_id, url))  # the context carries the visitor's key (visitor.py), gone when the job is
+
+
+def refreshing(repo_id: str) -> bool:
+    return PROGRESS.get(repo_id, {}).get("stage", "ready") not in ("ready", "failed")
+
+
+def enqueue_refresh(repo_id: str) -> None:
+    PROGRESS[repo_id] = {"stage": "pending"}  # now, so /events doesn't end on the last job's "ready"
+    _jobs.put((copy_context(), repo_id, None))
 
 
 def start_worker() -> None:
@@ -53,7 +63,10 @@ def _work(jobs: SimpleQueue) -> None:
         clean_up()  # at startup, which a server that sleeps does often, and after each new repo: no scheduler needed
         context, repo_id, url = jobs.get()
         try:
-            context.run(index_repo, repo_id, url)
+            if url:
+                context.run(index_repo, repo_id, url)
+            else:
+                context.run(refresh_repo, repo_id)
         except Exception:  # only when the DB is down while saving "failed"; the next job still gets its turn
             log.exception("Couldn't save the result of indexing %s", repo_id)
         del context  # don't hold the key while waiting for the next job
@@ -78,6 +91,15 @@ def recover() -> None:
         db.fail_unfinished(RESTARTED)
     except httpx.HTTPError as e:  # DB paused or unreachable: still start, so /health answers
         log.warning("Couldn't check for unfinished repos: %s", e)
+    _drop_staging()
+
+
+def _drop_staging() -> None:
+    """Throw away what a refresh had collected; after one that finished, that is only the empty row."""
+    try:
+        db.drop_staging()
+    except httpx.HTTPError as e:  # the next refresh or start tries again
+        log.warning("Couldn't clear up after a refresh: %s", e)
 
 
 def _progress(repo_id: str, progress: dict) -> None:
@@ -93,9 +115,9 @@ def index_repo(repo_id: str, url: str) -> None:
     try:
         db.set_status(repo_id, "indexing")
         _progress(repo_id, {"stage": "fetching"})
-        _, files = fetch_repo(url)
+        commit, files = fetch_repo(url)
         if not files:  # else it ends "ready" with an empty graph and nothing to ask about
-            raise ValueError("No readable text files found in this repo")
+            raise ValueError(NOTHING_TO_READ)
         _progress(repo_id, {"stage": "parsing", "files": len(files)})
         parsed = [n for path, src in files.items() for n in parse_file(path, src)]
         nodes = [n for n in parsed if n.kind not in OPTIONAL_KINDS]
@@ -125,6 +147,10 @@ def index_repo(repo_id: str, url: str) -> None:
                 log.warning("Skipped routes (run migrations/004_routes.sql?): %s", e)
                 routes = []
         _insert_edges(repo_id, build_edges(nodes + routes, ids + route_ids))
+        try:
+            db.set_commit(repo_id, commit)
+        except httpx.HTTPStatusError as e:  # only Refresh needs it
+            log.warning("Couldn't save the commit (run migrations/012_refresh.sql?): %s", e)
         db.set_status(repo_id, "ready")
         PROGRESS[repo_id] = {"stage": "ready"}
     except Exception as e:
@@ -135,14 +161,80 @@ def index_repo(repo_id: str, url: str) -> None:
         db.set_status(repo_id, "failed", error)
 
 
-def _store(repo_id: str, nodes: list[Node], done: int, total: int, files: int) -> list[str]:
-    """Embed and insert per batch, to keep each request (and memory) bounded. Returns the new ids in order."""
+def refresh_repo(repo_id: str) -> None:
+    """Bring a ready city up to date with GitHub. It stays `ready`, and as it was, until the last step swaps everything
+    in at once, so a refresh that fails changes nothing. Ends in `ready` with `changed` (how many files), or `failed`."""
+    try:
+        _progress(repo_id, {"stage": "fetching"})
+        repo = db.get_repo(repo_id)
+        commit = latest_commit(*parse_repo_url(repo["url"]))
+        changed = 0 if commit == repo["commit_sha"] else _refresh(repo, commit)
+        PROGRESS[repo_id] = {"stage": "ready", "changed": changed}
+    except Exception as e:
+        log.exception("Refreshing %s failed", repo_id)
+        _progress(repo_id, {"stage": "failed", "error": indexing_problem(e)})
+
+
+def _refresh(repo: dict, commit: str) -> int:
+    """Embeds the nodes of new and changed files only, and rebuilds every edge. Returns how many files were added,
+    changed or deleted."""
+    repo_id = repo["id"]
+    have = db.file_sources(repo_id)
+    _, files = fetch_repo(repo["url"], commit, have)
+    if not files:
+        raise ValueError(NOTHING_TO_READ)
+    _progress(repo_id, {"stage": "parsing", "files": len(files)})
+    stored: dict[str, list[dict]] = {}
+    for row in db.node_places(repo_id):
+        stored.setdefault(row["path"], []).append(row)
+    kept, fresh = [], []  # kept: (node, its id)
+    for path, source in files.items():
+        nodes = parse_file(path, source)
+        same_code = nodes[0].code == have.get(path)  # the file node; a notebook's holds its code cells, not its source
+        nodes += route_nodes(nodes)
+        rows = stored.get(path, [])
+        ids = {_place(row): row["id"] for row in rows}
+        # Also changed: a file the parser reads differently than when it was indexed, or with two nodes in one place.
+        if same_code and len(nodes) == len(rows) == len(ids) and ids.keys() == {_place(vars(n)) for n in nodes}:
+            kept += [(n, ids[_place(vars(n))]) for n in nodes]
+            del stored[path]
+        else:
+            fresh += nodes
+    # What is left in `stored` belongs to changed and deleted files.
+    changed = len(stored.keys() | {n.path for n in fresh})
+    staging_id, new_ids = None, []
+    try:
+        if fresh:
+            _drop_staging()  # left by one that couldn't clear up
+            staging_id = db.create_staging(repo)
+            new_ids = _store(repo_id, fresh, 0, len(fresh), len(files), into=staging_id)
+        _progress(repo_id, {"stage": "linking", "files": len(files)})
+        # In the order index_repo has them, so names that clash get the same edges.
+        order = {path: i for i, path in enumerate(files)}
+        linked = [p for p in [*kept, *zip(fresh, new_ids)] if p[0].kind != "chunk"]
+        linked.sort(key=lambda p: (p[0].kind == "skill", order[p[0].path]))
+        edges = build_edges([n for n, _ in linked], [i for _, i in linked])
+        db.finish_refresh(repo_id, staging_id, commit, [row["id"] for rows in stored.values() for row in rows], edges)
+    finally:
+        if staging_id:
+            _drop_staging()
+    return changed
+
+
+def _place(node: dict) -> tuple:
+    """What tells a file's nodes apart, for a node as parsed or as stored."""
+    return node["kind"], node["name"], node["start_line"], node["end_line"]
+
+
+def _store(repo_id: str, nodes: list[Node], done: int, total: int, files: int, into: str | None = None) -> list[str]:
+    """Embed and insert per batch, to keep each request (and memory) bounded. Returns the new ids in order. `into`: the
+    repo row that gets the nodes, if it isn't the one whose progress this is."""
     ids = []
     size = settings.embedding_batch_size
     for i in range(0, len(nodes), size):
         _progress(repo_id, {"stage": "embedding", "done": done + i, "total": total, "files": files})
         batch = nodes[i : i + size]
-        ids += db.insert_nodes(repo_id, batch, embed(_texts(batch)))
+        ids += db.insert_nodes(into or repo_id, batch, embed(_texts(batch)))
     return ids
 
 

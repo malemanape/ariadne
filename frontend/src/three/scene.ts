@@ -1320,6 +1320,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
 
   // ---- Loop ---------------------------------------------------------------------------------------
   const clock = new THREE.Clock()
+  let onFrame: ((canvas: HTMLCanvasElement) => void) | null = null
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
     pace(t)
@@ -1371,6 +1372,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     moveLeap(t)
     sky.follow(camera)
     px.render(scene, camera)
+    onFrame?.(el)  // right away: the browser clears a WebGL canvas once the frame is shown
     labels.update(camera, avoid())
     targets.update(camera)
     placeKnots()
@@ -1387,6 +1389,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     keepOut(boxes: () => Rect[]) { avoid = boxes },  // screen boxes over the scene that names must not go under
     setFocus(on: boolean) { veil.visible = on },
     setFog,
+    watch(each: typeof onFrame) { onFrame = each },  // gets the canvas after every frame, to record it
     view,
     islands: islands.map(({ path, name, x, z, r }) => ({ path, name, x, z, r })),
     setMood,

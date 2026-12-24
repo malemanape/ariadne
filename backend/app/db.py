@@ -64,6 +64,32 @@ def delete_repo(repo_id: str) -> None:
     _client.delete("/repos", params={"id": f"eq.{repo_id}"}).raise_for_status()
 
 
+def set_commit(repo_id: str, commit: str) -> None:
+    _update_repo(repo_id, {"commit_sha": commit})
+
+
+# A refresh keeps its new nodes under a repo row with this in place of a URL, until finish_refresh moves them over.
+STAGING = "refresh:"
+
+
+def create_staging(repo: dict) -> str:
+    """A hidden repo row to collect a refresh's new nodes in; returns its id."""
+    return create_repo(STAGING + repo["id"], repo["owner"], repo["name"])["id"]
+
+
+def drop_staging() -> None:
+    """Delete every staging row, with the nodes still under it. Only one refresh runs at a time."""
+    _client.delete("/repos", params={"url": f"like.{STAGING}*"}).raise_for_status()
+
+
+def finish_refresh(repo_id: str, staging_id: str | None, commit: str, drop: list[str], edges: list[tuple[str, str, str]]) -> None:
+    """Swap a refresh into the city, all or nothing (migrations/012_refresh.sql): staged nodes in, `drop` out, new edges."""
+    _client.post("/rpc/finish_refresh", json={
+        "p_repo_id": repo_id, "p_staging_id": staging_id, "p_commit": commit, "p_drop": drop,
+        "p_edges": [{"source_id": s, "target_id": t, "kind": k} for s, t, k in edges],
+    }).raise_for_status()
+
+
 def mark_example(repo_id: str) -> None:
     _update_repo(repo_id, {"is_example": True})
 
@@ -229,6 +255,17 @@ def list_nodes(repo_id: str, kind: str) -> list[dict]:
         "/nodes",
         {"repo_id": f"eq.{repo_id}", "kind": f"eq.{kind}", "select": "id,kind,name,path,start_line,end_line,summary", "order": "path,id"},
     )
+
+
+def node_places(repo_id: str) -> list[dict]:
+    """Every node of a repo: what it is and where, without its code."""
+    return _all_rows("/nodes", {"repo_id": f"eq.{repo_id}", "select": "id,kind,name,path,start_line,end_line", "order": "id"})
+
+
+def file_sources(repo_id: str) -> dict[str, str]:
+    """{path: source} of a repo's files, as they were indexed."""
+    rows = _all_rows("/nodes", {"repo_id": f"eq.{repo_id}", "kind": "eq.file", "select": "path,code", "order": "id"})
+    return {r["path"]: r["code"] for r in rows}
 
 
 # A Python def or class whose first line is a string. shortcut: a signature with a quote in it ("x: str = 'a'") is

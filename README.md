@@ -59,6 +59,8 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Ask how something works.** Starter questions, made from the parsed code, get you going. The answer **streams in** as it's written and cites its steps as `[1]`, `[2]`, …; the same numbers appear on the map, the path between them is drawn in thread orange, and everything else dims.
 - **Ask about what you're looking at.** With code open, or at a step of the thread, "what does this do?" is enough: a chip above the Ask box says what "this" is, and you can take it away.
 - **Play the thread.** Step through an answer one stop at a time (Play, ‹ ›), or press `F` to see only the thread.
+- **Save the thread.** Under an answer: "Save as picture" (a PNG with the repo, the question and the numbered steps) or "Save as clip" (a WebM video of the 3D view playing it, where the browser can record one). Both are made in your browser; nothing is uploaded.
+- **Share a link.** Every city has its own address, `/r/<owner>/<repo>`, and "Copy link" under an answer adds the question. Whoever opens it sees the saved answer at once, or finds the question ready to send: opening a link never spends anyone's allowance.
 - **Walk it in 3D.** The repo becomes a pixel city: folders are islands and districts, files are keeps (one floor per class), imports are roads and bridges, recent commits light the windows. Ariadne walks the answer leaving red yarn. **Present mode** flies the camera along the thread.
 - **Step inside a file.** Click a keep: floors are classes, rooms are functions, with the code one click away.
 - **See what a change may break.** "Show what may be affected" walks imports, calls and containment backwards from a node and lights up the blast radius; "Explain why" adds a one-line reason for the nearest ones. It says *may*: static analysis misses dynamic calls.
@@ -67,6 +69,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Explore your way.** 2D graph (Files / Functions), 3D city, or a plain **List**; `Ctrl K` jumps to any file or function.
 - **See the web routes.** FastAPI and Flask decorators become route nodes like `GET /users`, linked to their handlers (and gates in the 3D city).
 - **Watch indexing happen.** Fetching → Parsing → Embedding → Ready, streamed live.
+- **Keep it current.** "Refresh from GitHub" in the Menu indexes only the files that changed since the city was built. The old city stays open until the new one is complete.
 
 **Languages.** Python gets the full picture: classes, functions, imports, calls and inheritance. JavaScript/TypeScript, Java/Kotlin, Go, Rust and C/C++ get classes, functions and imports; C#, Ruby, PHP, Swift, Scala, Lua and Bash get classes and functions. Docs (Markdown headings and links), skills, notebooks and config files get their own structure, and any other text file can still be asked about.
 
@@ -122,6 +125,7 @@ GitHub ──fetch files─▶ parser (tree-sitter) ──nodes──▶ embed()
                                                                         │
 Browser (React + React Flow + three.js)                                 │
   ├─ POST /repos            start indexing (background task) ──────────┤
+  ├─ POST /repos/{id}/refresh  re-index only what changed ──────────────┤
   ├─ GET  /repos/{id}/events SSE progress                               │
   ├─ GET  /repos/{id}/graph  ?level=file|function  ◀────────────────────┤
   ├─ GET  /repos/{id}/map    the 3D city's data ◀───────────────────────┤

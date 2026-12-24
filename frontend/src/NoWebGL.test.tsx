@@ -17,8 +17,10 @@ const map = (files: string[]): RepoMap => ({
 })
 
 it('says the city needs WebGL instead of building it forever', async () => {
-  render(<Graph3D repoId="r" map={map(['app/a.py'])} thread={[]} heat={null} onSelect={() => {}} />)
+  const onFrame = vi.fn()
+  render(<Graph3D repoId="r" map={map(['app/a.py'])} thread={[]} heat={null} onSelect={() => {}} onFrame={onFrame} />)
   expect((await screen.findByRole('alert')).textContent).toMatch(/needs WebGL.*Try 2D or List/)
+  expect(onFrame).toHaveBeenCalledWith(null)  // a clip waiting for frames hears it too
   expect(screen.queryByText('Building the city…')).toBeNull()
 })
 

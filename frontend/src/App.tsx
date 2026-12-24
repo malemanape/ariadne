@@ -1,13 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { API, api, askStream, repoName, repoOf } from './api'
+import { api, askStream, repoName, repoOf } from './api'
 import Answer from './Answer'
 import AnswerStats, { type Stats } from './AnswerStats'
 import BlastRadius from './BlastRadius'
 import Busy from './Busy'
+import CopyLink from './CopyLink'
 import ErrorNote from './ErrorNote'
+import { canRecord, download, filmThread, threadPicture, type Film, type Thread } from './exportThread'
 import KeyDialog from './KeyDialog'
 import Menu from './Menu'
 import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
+import { linkTo, MAX_QUESTION, readLink } from './link'
 import type { Hotspots, Impact, Level, Mode, ThreadStep, View } from './Graph'
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
@@ -17,6 +20,8 @@ import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
 import NodePanel, { type NodeDetail, type Source } from './NodePanel'
+import RefreshNote from './RefreshNote'
+import { follow } from './follow'
 import StepList from './StepList'
 import { starters } from './starters'
 import { fileName, stepName, stepPlace } from './steps'
@@ -27,8 +32,9 @@ import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
 // The graph views (React Flow, three.js) load once a city is ready, so the Start screen opens fast.
 const Graph = lazy(() => import('./Graph'))
 
-type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
-type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; stats?: Stats; error?: string }
+type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null; commit_sha?: string | null }
+type Answered = { answer: string; sources: Source[]; node_ids: string[]; read?: { chunks: number; files: string[] }; stats?: Stats }
+type Turn = Partial<Answered> & { question: string; about?: string; error?: string }  // about: the code that "this" was
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
 const MODES: [Mode, string, string][] = [
@@ -37,6 +43,9 @@ const MODES: [Mode, string, string][] = [
   ['blast', 'Blast radius', 'bg-impact'],
 ]
 const NO_STEPS: Source[] = []
+const isDev = () => new URLSearchParams(location.search).get('dev') === '1'  // the backend sends `stats` only for this
+// A new address in the bar, so Back returns to the one before. None when we are there already.
+const setAddress = (path: string) => { if (path !== location.pathname) history.pushState(null, '', path + (isDev() ? '?dev=1' : '')) }
 // A pixel speech bubble for Ask on the folded rail.
 const SPEECH = (
   <svg viewBox="0 0 8 8" className="size-4" fill="currentColor" shapeRendering="crispEdges"><path d="M0 1h8v5H4L2 8V6H0z" /></svg>
@@ -89,9 +98,13 @@ export default function App() {
   // Bumped whenever the repo changes, so a reply that was on its way for the old one is dropped, not shown in the new one.
   const visit = useRef(0)
   const asked = useRef<AbortController | null>(null)  // the question being answered, stopped when you leave its repo
+  const unfollow = useRef(() => {})  // stops following a refresh, which goes on at the server
   const leave = () => {
     visit.current++
     asked.current?.abort()
+    asked.current = null
+    unfollow.current()
+    setRefreshed(null)
     setAsking(null)
     setWritten('')
   }
@@ -176,36 +189,38 @@ export default function App() {
   // Follow indexing over Server-Sent Events until ready / failed.
   useEffect(() => {
     if (!repoId || !busy) return
-    let events: EventSource, timer = 0, tries = 0
-    const follow = () => {
-      events = new EventSource(`${API}/repos/${repoId}/events`)
-      events.onmessage = (e) => {
-        tries = 0
-        const p: Progress = JSON.parse(e.data)
-        setProgress(p)
-        if (p.stage === 'ready' || p.stage === 'failed') {
-          events.close()  // else the browser reconnects when the server ends the stream
-          setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
-        }
-      }
-      events.onerror = () => {
-        if (events.readyState !== EventSource.CLOSED) return  // the browser reconnects by itself
-        // Refused: the server may be restarting, which takes about a minute.
-        if (++tries <= 24) timer = window.setTimeout(follow, 5000)
-        else setRepoError('Lost touch with the server while it was building this city. Try again in a minute.')
-      }
-    }
-    follow()
-    return () => { clearTimeout(timer); events.close() }
+    return follow(repoId, (p) => {
+      setProgress(p)
+      if (p.stage === 'ready' || p.stage === 'failed') setRepo((r) => r && { ...r, status: p.stage as Repo['status'], error: p.error ?? null })
+    }, () => setRepoError('Lost touch with the server while it was building this city. Try again in a minute.'))
   }, [repoId, busy])
 
-  async function build(target: string) {
+  // Refresh: re-index what changed on GitHub, while this city stays open.
+  const [refreshed, setRefreshed] = useState<Progress | null>(null)  // how far it is, and how it ended
+  const refreshing = !!refreshed && refreshed.stage !== 'ready' && refreshed.stage !== 'failed'
+  async function refresh() {
+    if (!repo) return
+    const v = visit.current
+    const failed = (error: string) => { if (v === visit.current) setRefreshed({ stage: 'failed', error }) }
+    setRefreshed({ stage: 'pending' })
+    try {
+      await api(`/repos/${repo.id}/refresh`, {})
+      if (v === visit.current) unfollow.current = follow(repo.id, setRefreshed, () => failed('Lost touch with the server during the refresh. Try again in a minute.'))
+    } catch (err) {
+      failed((err as Error).message)
+    }
+  }
+
+  // `ask`: what goes in the Ask box. `linked`: opened from the address, which never builds a city that isn't there.
+  async function build(target: string, { ask = question, linked = false } = {}) {
     leave()
     const v = visit.current
     setUrl(target)
+    setQuestion(ask)
     setRepo(null)
     setStarting(true)
     setRepoError('')
+    setMap(null)  // it may be the same city, refreshed
     setTurns([])
     setSelected(null)
     setShown(null)
@@ -218,8 +233,11 @@ export default function App() {
     setProgress(null)
     setLit(null)
     try {
-      const r = await api<Repo>('/repos', { url: target })
-      if (v === visit.current) setRepo(r)
+      const r = await api<Repo>('/repos', { url: target, ...(linked && { build: false }) })
+      if (v !== visit.current) return
+      setRepo(r)
+      if (!linked) setAddress(linkTo(r.url))
+      if (ask.trim() && r.status === 'ready') showSaved(r.id, ask)
     } catch (err) {
       if (v !== visit.current) return
       setRepo(null)
@@ -239,6 +257,7 @@ export default function App() {
   function keySaved() {
     setKeying(false)
     if (wantsKey(repoError || (repo?.status === 'failed' && repo.error) || '')) build(url)  // carry on with what needed it
+    else if (wantsKey(refreshed?.error ?? '')) refresh()
   }
 
   // Back to the start screen; the link stays in the field to edit.
@@ -248,6 +267,41 @@ export default function App() {
     setRepo(null)
     setRepoError('')
     setProgress(null)
+    setQuestion('')
+    setAddress('/')
+  }
+
+  // The address names a city (/r/owner/repo?ask=…): open it at the start, and again on Back and Forward.
+  const openAddress = () => {
+    const link = readLink(location)
+    if (!link) return false
+    build(link.url, { ask: link.ask, linked: true })
+    if (link.ask) setPanel(true)  // the question waits there
+    return true
+  }
+  useEffect(() => {
+    openAddress()
+    const onMove = () => { if (!openAddress()) reset() }
+    addEventListener('popstate', onMove)
+    return () => removeEventListener('popstate', onMove)
+  }, [])
+
+  // A question already answered in this city shows its answer at once. Any other waits in the box for the Ask button,
+  // so opening a link never uses up a question.
+  async function showSaved(repoId: string, q: string) {
+    const v = visit.current
+    const saved = await api<Answered | null>(`/repos/${repoId}/saved-answer`, { question: q, dev: isDev() || undefined }).catch(() => null)
+    if (!saved || v !== visit.current || asked.current) return  // asked.current: they pressed Ask meanwhile
+    setQuestion('')
+    showAnswer({ question: q, ...saved }, 0)
+  }
+  function showAnswer(turn: Turn, at: number) {
+    setShown(at)
+    restart(false)
+    setSelected(null)
+    setTour(null)
+    setTurns((t) => [...t, turn])
+    setAnnounced('Answer ready')
   }
 
   async function takeTour() {
@@ -282,17 +336,10 @@ export default function App() {
     setAnnounced('')
     setMode('thread')  // asked from the code panel: the answer is written where the code was
     setSelected(null)
-    const dev = new URLSearchParams(location.search).get('dev') === '1' || undefined  // the backend sends `stats` only for this
     try {
-      const res = await askStream<{ answer: string; sources: Source[]; node_ids: string[]; stats?: Stats }>(`/repos/${repo.id}/ask`, { question: q, node_id: about?.node_id, dev },
+      const res = await askStream<Answered>(`/repos/${repo.id}/ask`, { question: q, node_id: about?.node_id, dev: isDev() || undefined },
         { onDelta: (text) => { if (v === visit.current) setWritten((w) => w + text) }, signal: stop.signal })
-      if (v !== visit.current) return
-      setShown(turns.length)
-      restart(false)
-      setSelected(null)
-      setTour(null)
-      setTurns((t) => [...t, { question: q, ...res }])
-      setAnnounced('Answer ready')
+      if (v === visit.current) showAnswer({ question: q, about: about?.node_id, ...res }, turns.length)
     } catch (err) {
       if (v === visit.current) setTurns((t) => [...t, { question: q, error: (err as Error).message }])
     } finally {
@@ -346,11 +393,45 @@ export default function App() {
   }
 
   const goTo = (turn: number, s: number) => {
+    stopFilm()  // a clip walks the thread by itself
     setShown(turn)
     setTour(null)
     setPlay({ turn, step: s })
     restart(false)
   }
+
+  // Save a thread: as a picture, or as a clip of the 3D view playing it, recorded while you watch. Whatever takes the
+  // view away from the thread stops the recording, and nothing is saved.
+  const [film, setFilm] = useState<{ turn: number; reel: Film } | null>(null)
+  const [saveError, setSaveError] = useState<{ turn: number; text: string } | null>(null)
+  const filming = !!film && ready && view === '3D' && mode === 'thread' && shown === film.turn && !tour && !selected
+  function stopFilm() {
+    film?.reel.cancel()
+    setFilm(null)
+  }
+  useEffect(() => { if (film && !filming) stopFilm() })
+  async function save(turn: number, make: (t: Thread) => Promise<Blob | null>, ending: 'png' | 'webm') {
+    if (!repo) return
+    const v = visit.current, t: Thread = { repo: repoName(repo.url), question: turns[turn].question, steps: stepsOf(turns[turn]) }
+    setSaveError(null)
+    setAnnounced('')
+    try {
+      const blob = await make(t)
+      if (!blob || v !== visit.current) return
+      download(blob, t, ending)
+      setAnnounced(ending === 'png' ? 'Picture saved' : 'Clip saved')
+    } catch (err) {
+      if (v === visit.current) setSaveError({ turn, text: (err as Error).message })
+    }
+  }
+  const record = (turn: number) => save(turn, (t) => {
+    goTo(turn, 1)
+    setView('3D')
+    const reel = filmThread(t, (s) => setPlay({ turn, step: s }))
+    setFilm({ turn, reel })
+    return reel.done.finally(() => setFilm((f) => (f?.reel === reel ? null : f)))
+  }, 'webm')
+
   const playable = mode === 'thread' && !tour && thread.length > 1
   const canAsk = mode === 'thread' || !!selected  // the Ask box, under the answers and under any open code
 
@@ -409,9 +490,12 @@ export default function App() {
           onEnd={() => setTour(null)} onSelect={setSelected} />
       ) : (
         <div className="space-y-1">
-          <button className="link min-h-11 text-sm text-soft hover:text-ink" onClick={takeTour} disabled={touring} aria-busy={touring}>
-            {touring ? 'Preparing the tour…' : 'Take the tour'}
-          </button>
+          <div className="flex flex-wrap gap-x-4">
+            <button className="link min-h-11 text-sm text-soft hover:text-ink" onClick={takeTour} disabled={touring} aria-busy={touring}>
+              {touring ? 'Preparing the tour…' : 'Take the tour'}
+            </button>
+            {repo && <CopyLink path={linkTo(repo.url)} label="Copy link to this city" className="link min-h-11 text-sm text-soft hover:text-ink" />}
+          </div>
           {touring && <Busy label="Picking the stops for your tour…" />}
           {tourError && <ErrorNote text={tourError} />}
         </div>
@@ -445,6 +529,17 @@ export default function App() {
                 lit={lit === i} onLight={() => setLit(lit === i ? null : i)} onBlast={startBlast} onOpen={setSelected}
                 onInside={(p) => { const f = repoMap?.files.find((x) => x.path === p); if (f) goJump(f); else openFile(p) }} />
             )}
+            {t.answer && path.length > 0 && (
+              <div role="group" aria-label="Save this thread" className="flex flex-wrap gap-2">
+                <button className="btn min-h-11" onClick={() => save(i, threadPicture, 'png')}>Save as picture</button>
+                {canRecord() && (filming && film.turn === i
+                  ? <button className="btn min-h-11" onClick={stopFilm}>Cancel the clip</button>
+                  : <button className="btn min-h-11" onClick={() => record(i)} title="Records the 3D view while the thread plays">Save as clip</button>)}
+              </div>
+            )}
+            {saveError?.turn === i && <ErrorNote text={saveError.text} />}
+            {/* None for a question about open code: the link can't say what its "this" was. */}
+            {t.answer && !t.about && repo && <div className="flex flex-wrap gap-2"><CopyLink path={linkTo(repo.url, t.question)} label="Copy link" className="btn min-h-11" /></div>}
             {path.length === 0 && t.sources && t.sources.length > 0 && (
               <div className="text-sm">
                 <p className="label text-light">Read for this answer</p>
@@ -508,19 +603,22 @@ export default function App() {
         <div className={`max-sm:order-first max-sm:ml-auto ${ready ? '' : 'sm:ml-auto'}`}>
           <Menu items={[
             ...(ready ? [{ name: 'How it works', go: () => setIntro(!intro), checked: intro }] : []),
+            // Offered when the server can do it: its database then has a commit for each repo.
+            ...(ready && repo.commit_sha !== undefined && !refreshing ? [{ name: 'Refresh from GitHub', go: refresh }] : []),
             { name: 'Gemini key', go: openKeyDialog },
             ...(repo || repoError ? [{ name: 'Open another repo', go: reset }] : []),
           ]} />
         </div>
       </header>
 
+      {ready && refreshed && !presenting && <RefreshNote progress={refreshed} onOpen={() => build(repo.url)} onClose={() => setRefreshed(null)} />}
       {keying && <KeyDialog onSaved={keySaved} onClose={() => setKeying(false)} />}
       {jumping && ready && <JumpTo map={repoMap} loading={mapLoading} onGo={goJump} onClose={() => setJumping(false)} />}
       {!repo && !repoError && <Start url={url} onUrl={setUrl} onBuild={build} starting={starting} />}
       {repo?.status === 'failed' && !repoError && progress?.parts?.length ? (
         <PickPart url={repo.url} error={repo.error ?? ''} parts={progress.parts} onPick={build} onRetry={reset} />
       ) : (repoError || repo?.status === 'failed') && (
-        <Problem error={repoError || repo?.error || 'Indexing failed.'} onAgain={() => build(url)} onRetry={reset} onExample={build} />
+        <Problem error={repoError || repo?.error || 'Indexing failed.'} onAgain={() => build(url)} onRetry={reset} onExample={(u) => build(u, { ask: '' })} />
       )}
       {busy && !repoError && <Indexing repo={repo.url} progress={progress} />}
 
@@ -536,11 +634,18 @@ export default function App() {
                   thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
                   impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
                   map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
-                  presenting={presenting} onPresent={() => present(true)}
+                  presenting={presenting} onPresent={() => present(true)} onFrame={filming ? film.reel.frame : undefined}
                   focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
               </Suspense>
+              {filming && <div className="absolute inset-0 z-20" />}{/* a stray click or drag would end up in the clip */}
             </div>
-            {playable && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} arrows={view !== '3D'} />}
+            {filming && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t-2 border-ink bg-navy px-3 py-1">
+                <p role="status" className="text-sm font-semibold">Recording the clip: step {step} of {thread.length}. Keep this tab open.</p>
+                <button className="btn min-h-11 sm:ml-auto" onClick={stopFilm}>Cancel the clip</button>
+              </div>
+            )}
+            {playable && !filming && <ThreadPlayer key={player.key} autoplay={player.auto} steps={thread} step={step} onStep={onStep} focus={focus} onFocus={setFocus} arrows={view !== '3D'} />}
             {presenting && tour && <ThreadPlayer steps={tour.stops} step={tour.step} onStep={(s) => setTour({ ...tour, step: s ?? tour.stops.length })} arrows={false} />}
           </section>
           {!panel && !presenting && (
@@ -602,7 +707,7 @@ export default function App() {
                   id="q"
                   className="field min-h-11 min-w-0 flex-1 text-base"
                   placeholder="How does … work?"
-                  maxLength={500}
+                  maxLength={MAX_QUESTION}
                   aria-describedby={about && 'about'}
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}

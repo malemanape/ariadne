@@ -134,3 +134,85 @@ What each unattended step left for the owner, newest last.
 - Tokens of the question's embedding are not counted, nor those of failed or broken-off answers, summaries, the tour or the blast radius reasons.
 - `npx vitest run --maxWorkers=3` ran as one command this time: all 43 files, 180 tests passed, so the hang from 9.3 didn't come back.
 - Some shell commands were refused (`cd` followed by git, `npm --prefix`). Separate commands did the same; no check was left out.
+
+## 10.2 Re-index only what changed (24 Dec 2026)
+
+**What changed**
+- "Refresh from GitHub" in the Menu (`POST /repos/{id}/refresh`). It reads GitHub's latest commit; if that is the one the city was built from, it stops there. Otherwise it compares git's hash of each file, downloads and embeds only new and changed files, and rebuilds every edge.
+- The old city stays open and `ready` all along. New nodes are collected under a hidden `repos` row (its URL is `refresh:<repo id>`), and one database function swaps everything in at once. If anything fails, or the server restarts, the old city is as it was.
+- Unchanged files keep their nodes, with their ids and summaries.
+- Tests on a made-up repo of ten files: changing one embeds its three nodes and nothing else; deleted files go; a refreshed city has the same nodes and edges as one built new; a failed fetch, embedding or swap changes nothing.
+- Indexing now reads files at one commit instead of from the branch, and saves that commit.
+
+**Migrations to run**
+- `backend/migrations/012_refresh.sql`: a `repos.commit_sha` column and the function `finish_refresh`. Until then everything else works and the Menu doesn't offer Refresh.
+
+**Needs you**
+- After the migration, Refresh can bring the old copies from 9.2 up to date (`jlevy/the-art-of-command-line`, `pallets/itsdangerous`, `fastapi/full-stack-fastapi-template`), with no need to delete their rows. They have no saved commit, so every file is compared: the Markdown sections and missing files get added. Take a new evaluation baseline afterwards.
+
+**Decisions to check**
+- The spec doesn't show this. Progress and result are a navy strip under the top bar, made from the app's own parts. Please add it to the canvas, or say what it should look like.
+- The new city doesn't open by itself: the strip says how many files changed and has "Open the new city", because opening it clears the answers on screen.
+- Any visitor with a Gemini key can refresh any city, the examples too, as they can build any. It counts in the same 5 an hour as building. If files changed, the city's saved answers and tour are deleted; for an example, making them again uses your key, within the daily caps.
+- A refresh with the same commit does nothing, even if Ariadne's parser has improved since. To apply a better parser (11.1, for example), empty the repo's `commit_sha` first, or delete its row and build it again.
+
+**Known limits**
+- An answer that is being written at the moment of the swap can be saved with steps that point at old code. Opening such a step says it isn't in the city any more.
+- Notebooks, and files that aren't UTF-8, are downloaded each time, but embedded again only if their code changed.
+
+**Not tested**
+- The migration itself: I can't run SQL here, so `finish_refresh` has never run. The tests use a stand-in that does the same in Python. Try it on a small repo first.
+- A real refresh against GitHub, Gemini and Supabase, and how long the swap takes on a big city.
+- How the strip looks in a real browser, phones included: only component tests.
+- Two commands were refused (hashing a sample file with git, and a separate type check). The hash is tested against a known example from the Pro Git book, and `npm run build` does the type check.
+
+## 10.3 Export a thread (24 Dec 2026)
+
+**What changed**
+- A finished answer with a thread has two new buttons under it: "Save as picture" and "Save as clip" (`frontend/src/exportThread.ts`). Both files are made in the browser, with no new dependency; nothing is sent anywhere.
+- The picture is a PNG, 1200 px wide and as tall as it needs: Ariadne, the repo, the question, then the numbered steps with their files.
+- The clip is a WebM of the 3D view playing the thread from step 1, with a caption bar (step, function, file, repo, question). It takes as long as Play does: 2.6 seconds a step, 5 for a step in another folder, and a bit more on the last one.
+- "Save as clip" is hidden where the browser can't record a canvas as WebM, older Safari for example.
+
+**Decisions to check**
+- The spec shows none of this. The buttons, the recording strip and the picture use the app's own colours, fonts and parts. Please add them to the canvas, or say what they should look like.
+- The clip records the view you are looking at, so it switches to 3D and you watch it being made. Going elsewhere (2D, another mode, a step, open code) or "Cancel the clip" stops it, and nothing is saved. A hidden tab pauses it.
+- File names on buildings and the numbered knots are HTML over the 3D canvas, so they are not in the clip. The caption names the step instead.
+- With reduced motion the button stays, but the clip cuts from step to step, as the 3D view does: Ariadne doesn't walk in it.
+- An answer that cites nothing has no thread, so it gets neither button.
+
+**Migrations to run:** none.
+
+**Not tested**
+- Anything in a real browser: looking for an installed one was refused. The tests use a stand-in canvas and recorder. Please save one picture and one clip in Chrome and in Firefox, and check how the picture looks, that the clip plays smoothly and that Ariadne is in it.
+- File size and speed. The recorder is asked for up to 6 Mbit/s, so 20 seconds could be about 15 MB; a slow device may drop frames.
+- Chrome's recorder is known to leave the length out of a WebM, so some players may not let you skip through it.
+- Clips on phones, and of a repo big enough for regions: a thread that crosses regions holds still in the clip while the next one is built.
+
+## 10.4 Shareable links (24 Dec 2026)
+
+**What changed**
+- Opening a city puts `/r/<owner>/<repo>` in the address bar, and that address opens the city again. A folder built on its own keeps GitHub's form: `/r/<owner>/<repo>/tree/HEAD/<path>`. Back and Forward move between cities and the start screen.
+- `?ask=…` puts the question in the Ask box. If its answer is saved, the answer and its thread show at once (`POST /repos/{id}/saved-answer`, which only reads the cache). If not, the question waits for the Ask button.
+- "Copy link to this city" sits next to "Take the tour", and "Copy link" under each answer adds its question. Where the browser refuses to copy, the link shows in a field to copy by hand.
+- Vercel serves the app for `/r/<owner>/<repo>` and anything under it (`frontend/vercel.json`). Other unknown addresses still get the 404 page.
+- The crash screen has "Back to the start" next to "Reload", as a reload now opens the same city again.
+
+**Decisions to check**
+- A link never builds a city either, as that would spend the visitor's own Gemini key. If the city isn't there, or its last build failed, the problem screen says so and offers "Build the city". The question is kept.
+- An answer to a question about open code (the 9.5 chip) has no "Copy link": the link can't say what "this" was. Adding the node to the link is possible, but its id changes when its file does.
+- Asking a question doesn't change the address, so Back never steps through questions, and a reload brings back only the city, or the question the link came with.
+- Going back to the start screen now empties the Ask box, so a question doesn't follow you to another city.
+- The spec shows none of this. The buttons and the field are the app's own parts. Please add them to the canvas, or say what they should look like.
+
+**Needs you**
+- Deploy the backend before the frontend, or together. An older backend doesn't know "don't build", so until it is updated a link to a missing city, opened by someone with a saved key, would start building it.
+
+**Migrations to run:** none.
+
+**Not tested**
+- A real browser or Vercel. After deploying, open `https://ariadne-dun.vercel.app/r/pallets/itsdangerous?ask=How%20does%20signing%20work%3F` in a private window: the city should open with the question in the box, or with its answer. Then try Back and Forward, and one Copy link.
+- Whether the dev server serves these paths: starting it was refused. The tests cover the app with a mocked backend, and only the text of the Vercel rule.
+- A link opened while the free server sleeps: the start screen shows its waking steps meanwhile. If the request gives up first, "Try again" keeps the question.
+- Repo names in the address are case-sensitive, as saved. Copied links are always right; one typed by hand in another case says the city isn't built.
+- Some commands were refused (inline Python, `cd` followed by git or grep). The edit tool and separate commands did the same; no check was left out.
