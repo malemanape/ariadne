@@ -8,6 +8,7 @@ it('shows a friendly page with a way forward when the app crashes, without the r
   render(<ErrorBoundary><Broken /></ErrorBoundary>)
   expect(screen.getByRole('alert').textContent).toMatch(/lost the thread/)
   expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Back to the start' }).getAttribute('href')).toBe('/')
   expect(document.body.textContent).not.toMatch(/not a function/)
   vi.restoreAllMocks()
 })

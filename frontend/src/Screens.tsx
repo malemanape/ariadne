@@ -196,7 +196,7 @@ const PROBLEMS: [RegExp, string][] = [
 
 export function Problem({ error, onAgain, onRetry, onExample }: { error: string; onAgain: () => void; onRetry: () => void; onExample: (url: string) => void }) {
   // Nothing wrong with the repo: the message says what happened and what to do.
-  const keyless = wantsKey(error), passing = /try again/i.test(error)
+  const keyless = wantsKey(error), unbuilt = /build it now/i.test(error), passing = unbuilt || /try again/i.test(error)  // unbuilt: from a shared link
   const sentence = PROBLEMS.find(([re]) => re.test(error))?.[1] ?? (keyless || passing ? error : "Ariadne couldn't build this city.")
   return (
     <Scene image="problem">
@@ -214,7 +214,7 @@ export function Problem({ error, onAgain, onRetry, onExample }: { error: string;
       )}
       <div className="flex flex-wrap gap-2">
         {keyless && <button className="btn-primary min-h-11" onClick={openKeyDialog}>Add your Gemini key</button>}
-        {passing && <button className={`${keyless ? 'btn' : 'btn-primary'} min-h-11`} onClick={onAgain}>Try again</button>}
+        {passing && <button className={`${keyless ? 'btn' : 'btn-primary'} min-h-11`} onClick={onAgain}>{unbuilt ? 'Build the city' : 'Try again'}</button>}
         <button className={`${passing || keyless ? 'btn' : 'btn-primary'} min-h-11`} onClick={onRetry}>Try another link</button>
         <button className="btn min-h-11" onClick={() => onExample(`https://github.com/${EXAMPLES[0]}`)}>Open an example</button>
       </div>

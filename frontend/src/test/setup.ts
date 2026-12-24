@@ -1,7 +1,10 @@
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  history.replaceState(null, '', '/')  // opening a city changes the address, and the next test would open that city
+})
 
 // jsdom has no matchMedia; tests flip `matches` to simulate prefers-reduced-motion.
 export const motion = { reduced: false }

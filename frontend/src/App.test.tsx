@@ -237,6 +237,8 @@ it('asks about the step the thread is at', async () => {
   ask('Why?')
   expect(lastAsked()).toEqual({ question: 'Why?', node_id: 's2' })
   await act(async () => answer({ ok: true, json: async () => ({ answer: 'Because.', sources: [], node_ids: [] }) }))
+  expect(screen.getByText('Because.')).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: 'Copy link' })).toHaveLength(1)  // the first answer's: a link can't say what "this" was
 })
 
 // A finished answer with a thread of two steps.
