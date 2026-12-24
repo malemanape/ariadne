@@ -203,8 +203,9 @@ Each on its own branch, with a mockup or screenshot in `docs/design/` when it ad
 - ✅ **11.1 Language gaps:** Java same-package references, a Go module's root package (`go.mod`), TypeScript path aliases (`tsconfig.json`).
   **Done when:** each has a resolver test on a small sample that fails without it.
   Checked (24 Dec 2026) by tests on small samples; not yet on a real repo. No migration; cities built before need a rebuild to show the new links.
-- **11.2 More framework routes:** Express, Spring and Django URLconf as gates, like FastAPI and Flask.
+- ✅ **11.2 More framework routes:** Express, Spring and Django URLconf as gates, like FastAPI and Flask.
   **Done when:** each framework's sample shows its routes with an edge to the right handler.
+  Checked (24 Dec 2026) by tests on a small sample of each; not yet on a real repo or on screen. No migration; cities built before need a rebuild to show the new gates.
 - **11.3 MCP server:** `uv run python -m app.mcp_server` (stdio, runs locally with the owner's `.env`): tools to list repos, search, read a node, get the callers and callees, and the blast radius. Read-only and no LLM calls: the calling agent does the thinking. The `mcp` Python package is the one new dependency this plan allows.
   **Done when:** a test calls every tool through the MCP client in memory, and the README shows how to add it to Claude Code.
 - **11.4 Explain this PR:** paste a pull request link of an indexed repo: its changed files light up with their blast radius, and a thread runs through the change. The files and lines come from the GitHub API and the graph; one LLM call explains.
