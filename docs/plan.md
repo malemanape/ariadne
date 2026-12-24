@@ -170,6 +170,47 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 - ✅ **9.1 Streaming answers:** `POST /repos/{id}/ask` with `Accept: text/event-stream` sends the answer as Server-Sent Events while the model writes it (`delta`, then `done` with the sources and thread, or `error`); `llm.py::stream_llm()` streams from Gemini, Groq and Ollama. Rate limits, quotas, the BYO key and the answer cache run before the first byte, as for JSON; a broken-off answer isn't cached. The UI shows the text as it arrives, draws the thread at `done`, says "Answer ready" once, and falls back to plain JSON if the stream gives nothing.
   **Done when:** an answer's first words appear before it's finished, and the thread lights up when it is.
 
+- **9.2 Evaluation harness:** `uv run python -m scripts.eval` (from `backend/`), read-only on the database. 20 to 30 questions each for itsdangerous, `full-stack-fastapi-template` and one docs repo (`the-art-of-command-line`), kept in the repo, each with the nodes (path and name) a good answer must cite; mix exact names, "how does X work" and "where is X used". It scores retrieval (recall@8 and MRR; embeddings only, cached in a gitignored file so a re-run is free) and, with `--answers N`, citations on N questions through the LLM. Runs are saved as small JSON files so two can be compared (`--compare`). Before writing questions, check that the expected nodes exist in the real source.
+  **Done when:** it runs in one command, its own logic is tested without a network, and the baseline scores are in the README with the date, the model and the number of questions.
+- **9.3 Hybrid search:** keyword search next to the vector search, the two lists merged (reciprocal rank fusion), so exact names like `want_bytes` are always found. Prefer PostgREST filters that need no migration.
+  **Done when:** 9.2 shows a measured gain on the same questions, or it is dropped and the numbers are written down here.
+- **9.4 Smarter graph retrieval:** the 1-hop expansion picks by edge type (callers, callees, parent class, inherits) and keeps what fits the question.
+  **Done when:** as 9.3: a measured gain, or dropped with its numbers.
+- **9.5 Ask about what you're looking at:** the ask box sends the current view (selected file, class or function, or the current thread step); retrieval always includes that node and its neighbours; a chip says what "this" is ("Asking about: class Signer · signer.py") and can be removed. The answer cache key includes it.
+  **Done when:** with `Signer` in `signer.py` selected, "what does this do?" retrieves `Signer` first, and the chip is there and removable by keyboard.
+- **9.6 Cost and speed panel:** tokens, cache hits and time per step of each answer (embedding, search, first words, total), logged on the server and shown in a small panel off by default (`?dev=1`). Never a key or a question in the log.
+  **Done when:** an answer shows its timings and tokens with `?dev=1`, and nothing shows without it.
+
+## Phase 10 — Show it (Stage G)
+- ✅ **10.1 Live demo:** ariadne-dun.vercel.app, backend on Render, example cities ready to open.
+- **10.2 Re-index only what changed:** "Refresh" compares the repo's current commit with the one indexed (GitHub's tree gives a hash per file), re-embeds changed files only, and rebuilds the edges. A failed refresh leaves the old city working. It has the same limits and key rules as indexing.
+  **Done when:** a test shows that changing 1 file of 10 embeds only that file's nodes, and that deleted files go.
+- **10.3 Export a thread:** as a PNG (title, repo, question, numbered steps), and as a short WebM clip of Ariadne walking it where the browser can record a canvas. Made in the browser; nothing is uploaded.
+  **Done when:** both download from a finished answer, and the clip button is hidden where recording isn't supported.
+- **10.4 Shareable links:** `/r/<owner>/<repo>` opens that city, with `?ask=…` filling in the question. An answer that is already cached shows at once; otherwise the visitor presses Ask, so a link can't spend anyone's allowance. A Copy link button; Back and Forward work; Vercel serves these paths.
+  **Done when:** a link to an example with a question opens in a fresh browser with the question ready.
+
+## Phase 11 — Bigger features (Stage H)
+Each on its own branch, with a mockup or screenshot in `docs/design/` when it adds a screen.
+- **11.1 Language gaps:** Java same-package references, a Go module's root package (`go.mod`), TypeScript path aliases (`tsconfig.json`).
+  **Done when:** each has a resolver test on a small sample that fails without it.
+- **11.2 More framework routes:** Express, Spring and Django URLconf as gates, like FastAPI and Flask.
+  **Done when:** each framework's sample shows its routes with an edge to the right handler.
+- **11.3 MCP server:** `uv run python -m app.mcp_server` (stdio, runs locally with the owner's `.env`): tools to list repos, search, read a node, get the callers and callees, and the blast radius. Read-only and no LLM calls: the calling agent does the thinking. The `mcp` Python package is the one new dependency this plan allows.
+  **Done when:** a test calls every tool through the MCP client in memory, and the README shows how to add it to Claude Code.
+- **11.4 Explain this PR:** paste a pull request link of an indexed repo: its changed files light up with their blast radius, and a thread runs through the change. The files and lines come from the GitHub API and the graph; one LLM call explains.
+  **Done when:** a mocked PR lights up the right nodes, also when it adds or deletes files.
+- **11.5 Compare two versions:** pick two commits or branches of an indexed repo: buildings added, removed or changed. Structure only: no embeddings, no LLM.
+  **Done when:** two fixture trees give the right three lists, and the view shows them with more than colour.
+
+## Phase 12 — Design touches
+Small, with reduced motion respected, and none may slow the 3D view.
+- **12.1 Faded past threads:** earlier questions leave dim strands on the ground.
+- **12.2 Sky changes between modes:** Hotspots fades the sunset to night, Blast radius turns the sun red, over about a second.
+- **12.3 Ariadne reacts:** she looks up when a keep lights, steps back as a blast spreads, and waves when indexing finishes.
+- **12.4 Drawbridge** on the entry keep (`__init__.py`, `index.js`), and **Ariadne's portrait** in the ask panel header, holding the thread.
+  **Done when (each):** a test covers its logic, and the draw-call test of a big repo still passes.
+
 ## Later
 Hover-to-focus, search.
 

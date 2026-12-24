@@ -17,3 +17,6 @@ dist/
 # Claude Code: personal settings
 .claude/settings.local.json
 .pr-body.md
+
+# docs/run/run-plan.ps1: its progress and the sessions' output
+.run/
