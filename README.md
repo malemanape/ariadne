@@ -143,6 +143,7 @@ Browser (React + React Flow + three.js)                                 │
 | Retrieval and the thread | `retrieval.py` |
 | Summaries · blast radius · tour · 3D map data | `summaries.py` · `impact.py` · `tour.py` · `repo_map.py` |
 | The only LLM calls / the only embedding call | `llm.py::ask_llm()` and `stream_llm()`, `embeddings.py::embed()` (Gemini, Groq or Ollama, swappable via `.env`) |
+| The graph as tools for coding agents (MCP) | `mcp_server.py` |
 | Database (Supabase REST) | `db.py`, `migrations/*.sql` |
 | UI | `frontend/src/` (`App.tsx`, `Graph.tsx`, `ListView.tsx`, `NodePanel.tsx`, `ThreadPlayer.tsx`, `Tour.tsx`) |
 | 3D city | `frontend/src/Graph3D.tsx`, `frontend/src/three/` · design notes in [`docs/design/pixel-3d.md`](docs/design/pixel-3d.md) |
@@ -178,6 +179,26 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, a Supabase project, a
 cd backend; uv run ruff check; uv run pytest
 cd frontend; npm run lint; npm test; npm run build
 ```
+
+### Use it from Claude Code (MCP)
+
+`backend/app/mcp_server.py` gives a coding agent the same graph as tools. It runs on your own computer with your `.env` (steps 1 and 2 above) and knows the repos you have indexed in the app; the app itself doesn't have to be running. Add it once, with your own path:
+
+```powershell
+claude mcp add --scope user ariadne '--' uv run --directory C:/path/to/ariadne/backend python -m app.mcp_server
+```
+
+Then `/mcp` in Claude Code should show `ariadne` as connected. Try: *"Use ariadne to find what calls `want_bytes` in itsdangerous, and what a change to it may affect."*
+
+| Tool | Gives |
+|---|---|
+| `list_repos` | the indexed repos, with their ids |
+| `search` | the files, classes, functions and sections that fit a question or a name best |
+| `read_node` | one of them with its code (cut at 30,000 characters) |
+| `callers_and_callees` | what calls it and what it calls, and its other links (imports, inheritance, routes, …) |
+| `blast_radius` | what may be affected if it changes |
+
+They only read, and never call the LLM: the agent does the thinking. `search` embeds its query, so it uses a little of your embedding quota. Other MCP clients can start the same command over stdio.
 
 ## 🚀 Deploy it
 

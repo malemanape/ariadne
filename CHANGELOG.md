@@ -16,6 +16,7 @@
 - "Refresh from GitHub" in the Menu re-indexes only the files that changed; the old city stays open until the new one is complete.
 - Shareable links: `/r/<owner>/<repo>` opens a city and `?ask=` fills in a question. "Copy link" buttons, and Back and Forward work.
 - More import links: TypeScript path aliases (`tsconfig.json`), a Go module's root package (`go.mod`), and Java/Kotlin types of the same package.
+- An MCP server (`uv run python -m app.mcp_server`): Claude Code and other agents can search an indexed repo, read its code, and follow calls and the blast radius. Read-only; setup is in the README.
 
 ### Upgrading
 - Run `backend/migrations/011_exact_search.sql`. No re-index needed.
