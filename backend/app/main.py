@@ -22,6 +22,7 @@ from app import (
     impact,
     indexer,
     llm,
+    pr,
     ratelimit,
     repo_map,
     retrieval,
@@ -61,6 +62,7 @@ ASK_LIMIT = (6, 60)
 SUMMARY_LIMIT = (30, 60)  # one per file or function opened for the first time
 KEY_CHECK_LIMIT = (10, 60)
 HOTSPOTS_LIMIT = (10, 3600)  # a new repo's hotspots cost ~31 GitHub requests, from a limit the whole site shares
+PR_LIMIT = (20, 3600)  # one or two GitHub requests each, from the same limit
 NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
 NEEDS_KEY_TO_REFRESH = "Refreshing a city needs your own free Gemini key, like building one."
 NO_REFRESH = "Refresh isn't set up on this server yet."  # migrations/012_refresh.sql hasn't been run
@@ -83,6 +85,10 @@ class AskIn(BaseModel):
     dev: bool = False  # send `stats` with the answer, for the ?dev=1 panel
 
 
+class PullIn(BaseModel):
+    link: str = Field(max_length=300)
+
+
 @app.exception_handler(RequestValidationError)
 def invalid_request(_: Request, e: RequestValidationError):
     """Plain words instead of pydantic's list, which would also repeat what was sent."""
@@ -91,6 +97,8 @@ def invalid_request(_: Request, e: RequestValidationError):
         message = f"Ask a question of up to {MAX_QUESTION} characters."
     elif "url" in fields:
         message = "Paste a GitHub repo link, like https://github.com/owner/repo."
+    elif "link" in fields:
+        message = github.NOT_A_PR
     else:
         message = "Ariadne didn't understand that request."
     return JSONResponse({"detail": message}, 422)
@@ -381,6 +389,40 @@ def repo_hotspots(repo_id: UUID, request: Request):
             raise HTTPException(503, str(e)) from None
         raise HTTPException(503, "Couldn't read the commit history from GitHub; it may be busy. Try again later.") from None
     _remember(repo["id"], "hotspots", result)
+    return result
+
+
+@app.post("/repos/{repo_id}/pr")
+def explain_pull_request(repo_id: UUID, body: PullIn, request: Request):
+    """A pull request of this repo: what it changes here, the blast radius of that, and an explanation with its thread.
+    Cached per commit of the pull request. It counts as a question."""
+    repo = _ready_repo(repo_id)
+    try:
+        owner, name, number = github.parse_pr_url(body.link)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    if (owner.lower(), name.lower()) != (repo["owner"].lower(), repo["name"].lower()):
+        raise HTTPException(400, f"That pull request belongs to {owner}/{name}, but this city is {repo['owner']}/{repo['name']}. Open that repo first.")
+    ratelimit.check(request, "pr", *PR_LIMIT)
+    try:
+        pull = github.pull_request(repo["owner"], repo["name"], number)
+        key = f"pr:{number}:{pull['head']['sha']}"
+        if (cached := _cached(repo["id"], key)) is not None:
+            return cached
+        files = github.pull_files(repo["owner"], repo["name"], number)
+    except github.RateLimited as e:
+        raise HTTPException(503, str(e)) from None
+    except ValueError:
+        raise HTTPException(404, f"GitHub has no pull request #{number} in this repo.") from None
+    except httpx.HTTPError as e:
+        log.warning("Pull request %s of %s failed: %r", number, repo["url"], e)
+        raise HTTPException(503, "Couldn't read the pull request from GitHub; it may be busy. Try again later.") from None
+    _allow_ai(request, repo, "question")
+    traced = pr.trace(repo["id"], files)
+    with _ai_errors("Pull request"):
+        result = pr.explain(pull, files, traced)
+    result["pull"] = {"number": number, "title": pull["title"], "total": pull["changed_files"]} | traced
+    _remember(repo["id"], key, result)
     return result
 
 

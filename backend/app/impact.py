@@ -24,15 +24,16 @@ EXPLAIN_SYSTEM = (
 )
 
 
-def blast_radius(start: str, edges: list[dict], max_hops: int = MAX_HOPS, limit: int = MAX_AFFECTED) -> list[dict]:
-    """Nodes reached from `start` against edge direction, closest first: [{id, hops, via, from}]."""
+def blast_radius(start: str | list[str], edges: list[dict], max_hops: int = MAX_HOPS, limit: int = MAX_AFFECTED) -> list[dict]:
+    """Nodes reached from `start` (one node or several) against edge direction, closest first: [{id, hops, via, from}]."""
+    starts = [start] if isinstance(start, str) else start
     reached_from: dict[str, list[tuple[str, str]]] = {}
     for e in edges:  # every kind points from the dependent (or container) to what it depends on
         reached_from.setdefault(e["target_id"], []).append((e["source_id"], e["kind"]))
 
-    seen = {start}
+    seen = set(starts)
     found: list[dict] = []
-    queue = deque([(start, 0)])
+    queue = deque((s, 0) for s in starts)
     while queue and len(found) < limit:
         node, hops = queue.popleft()
         if hops == max_hops:
@@ -50,11 +51,16 @@ def blast_radius(start: str, edges: list[dict], max_hops: int = MAX_HOPS, limit:
 
 def for_node(repo_id: str, node_id: str, max_hops: int = MAX_HOPS) -> dict:
     """Blast radius of one node, each affected node with its kind, name and location."""
+    return {"node_id": node_id, "max_hops": max_hops} | for_nodes(repo_id, [node_id], max_hops)
+
+
+def for_nodes(repo_id: str, node_ids: list[str], max_hops: int = MAX_HOPS) -> dict:
+    """What several nodes that change together may affect: {affected, truncated}."""
     edges = [e for kind in EDGE_KINDS for e in db.list_edges(repo_id, kind)]
-    found = blast_radius(node_id, edges, max_hops)
+    found = blast_radius(node_ids, edges, max_hops)
     info = {n["id"]: n for n in db.get_nodes_brief([f["id"] for f in found])}
     affected = [info[f["id"]] | f for f in found if f["id"] in info]
-    return {"node_id": node_id, "max_hops": max_hops, "affected": affected, "truncated": len(found) == MAX_AFFECTED}
+    return {"affected": affected, "truncated": len(found) == MAX_AFFECTED}
 
 
 def explain(target: dict, affected: list[dict]) -> dict[str, str]:
