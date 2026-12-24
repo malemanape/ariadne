@@ -70,3 +70,8 @@ def test_neighbors_rank_by_links_and_skip_hits(monkeypatch):
     monkeypatch.setattr(retrieval.db, "edges_touching", lambda ids: edges)
     monkeypatch.setattr(retrieval.db, "get_nodes", lambda ids: [{"id": i} for i in reversed(ids)])
     assert [n["id"] for n in retrieval.neighbors(hits)] == ["b", "a"]
+
+
+def test_a_group_drops_numbers_that_are_no_excerpt():
+    text, order = retrieval.thread("Load [3], then sign [1, 9].", count=4)
+    assert order == [3, 1] and text == "Load [1], then sign [2]."

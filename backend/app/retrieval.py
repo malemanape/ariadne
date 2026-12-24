@@ -80,8 +80,9 @@ def thread(text: str, count: int) -> tuple[str, list[int]]:
     step = {n: k for k, n in enumerate(order, 1)}
 
     def renumber(m: re.Match) -> str:
-        nums = [int(n) for n in m.group(1).split(",")]
-        return m.group(0) if not all(n in step for n in nums) else "[" + ", ".join(str(step[n]) for n in nums) + "]"
+        # Numbers that are no excerpt are dropped from a group: left in, [2, 9] would point at whatever is step 2 now.
+        known = [step[n] for n in map(int, m.group(1).split(",")) if n in step]
+        return "[" + ", ".join(map(str, known)) + "]" if known else m.group(0)
 
     return CITATION.sub(renumber, text), order
 
