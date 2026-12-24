@@ -13,7 +13,7 @@ from app.config import settings
 from app.embeddings import embed
 from app.errors import from_gemini, indexing_problem
 from app.github import TooBig, fetch_repo, latest_commit, parse_repo_url
-from app.lang import spec_for
+from app.lang import SPECS, spec_for
 from app.lang.base import SECTION_SEP
 from app.parser import Node, parse_file
 
@@ -270,13 +270,17 @@ def build_edges(nodes: list[Node], ids: list[str]) -> list[tuple[str, str, str]]
     for n in nodes:
         if n.kind == "file" and (spec := spec_for(n.path)):
             modules.setdefault(spec.name, {})[spec.module_path(n.path)] = n.path
+    sources = {n.path: n.code for n in nodes if n.kind == "file"}
+    resolvers = {
+        name: spec.for_project(sources) if (spec := SPECS[name]).for_project else spec.resolve_import for name in modules
+    }
     imported: dict[str, set[str]] = {}  # file path -> repo files it imports
     edges = set()
     for n, i in zip(nodes, ids):
         if n.kind == "file":
             spec = spec_for(n.path)
             for module in n.imports if spec else ():  # plain files have none
-                target = spec.resolve_import(module, n.path, modules[spec.name])
+                target = resolvers[spec.name](module, n.path, modules[spec.name])
                 if target and target != n.path:
                     edges.add((i, by_key[(target, "")], "imports"))
                     imported.setdefault(n.path, set()).add(target)

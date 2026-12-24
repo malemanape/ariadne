@@ -17,6 +17,7 @@ RAW = "https://raw.githubusercontent.com"
 SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", "migrations", "tests"}
 # Test files by each language's convention: test_x.py, x_test.go, x.test.js / x.spec.ts.
 TEST_FILE = re.compile(r"^test_|_test\.go$|\.(test|spec)\.[cm]?[jt]sx?$")
+PROJECT_FILE = re.compile(r"go\.mod|[jt]sconfig(\.[^/]+)?\.json")  # at the top only: a monorepo's many would crowd out its code
 MAX_FILE_BYTES = 200_000
 MARKERS = ("binary", "submodule")  # listed as nodes, never downloaded
 MAX_FILES = 300
@@ -130,7 +131,9 @@ def list_files(owner: str, repo: str, ref: str, part: str = "") -> dict[str, str
         and item.get("size", 0) <= MAX_FILE_BYTES
         and not SKIP_DIRS.intersection(item["path"].split("/")[:-1])
         and not TEST_FILE.search(item["path"].rpartition("/")[2])),
-        key=lambda f: (language_of(f[0]) != "python", language_of(f[0]) in MARKERS, f[0]),  # code, other text, markers
+        key=lambda f: (  # Python, what other files' imports need to resolve, other text, markers
+            language_of(f[0]) != "python", language_of(f[0]) in MARKERS, not PROJECT_FILE.fullmatch(f[0].removeprefix(prefix)), f[0],
+        ),
     )
     return dict(found[:MAX_FILES])
 

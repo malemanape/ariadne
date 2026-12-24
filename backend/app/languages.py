@@ -20,7 +20,7 @@ BINARY = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp", ".pdf", ".zip", ".gz", ".tgz", ".tar",
     ".jar", ".whl", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".wav", ".webm", ".mov", ".db", ".sqlite",
 }
-NAMES = {"README": "text", "LICENSE": "text", "Dockerfile": "dockerfile", "Makefile": "make"}
+NAMES = {"README": "text", "LICENSE": "text", "Dockerfile": "dockerfile", "Makefile": "make", "go.mod": "gomod"}
 # Generated files: big, noisy, and nothing to learn from.
 SKIP_NAMES = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "composer.lock"}
 

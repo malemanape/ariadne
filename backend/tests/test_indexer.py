@@ -1,11 +1,13 @@
 import threading
 import time
 from queue import SimpleQueue
+from types import SimpleNamespace
 
 import httpx
 
 from app import indexer
 from app.github import TooBig
+from app.lang import generic
 from app.parser import parse_file
 
 
@@ -172,6 +174,26 @@ def test_build_edges_resolves_imports():
         ("src/pkg/util.py", "src/pkg/__init__.py"),  # from pkg import signer -> the package
         ("src/pkg/sub/deep.py", "src/pkg/util.py"),  # from ..util
         ("src/pkg/sub/deep.py", "src/pkg/__init__.py"),  # import pkg
+    }
+
+
+def test_build_edges_reads_go_mod_and_tsconfig(monkeypatch):
+    # No structure, so no grammar is downloaded: file nodes carry the imports.
+    monkeypatch.setattr(generic.pack, "process", lambda source, config: SimpleNamespace(structure=[], symbols=[]))
+    files = {
+        "go.mod": "module example.com/app\n",
+        "app.go": "package app\n",
+        "cmd/main.go": 'package main\n\nimport "example.com/app"\n',
+        "web/tsconfig.json": '{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}',
+        "web/src/main.ts": 'import { api } from "@/api"\n',
+        "web/src/api.ts": "",
+        "java/acme/Cart.java": "package acme;\nclass Cart { Item item; }\n",
+        "java/acme/Item.java": "package acme;\nclass Item {}\n",
+    }
+    nodes = [n for p, s in files.items() for n in parse_file(p, s)]
+    imports = {(s, t) for s, t, k in indexer.build_edges(nodes, [f"{n.path}#{n.name}" if n.kind != "file" else n.path for n in nodes]) if k == "imports"}
+    assert imports == {
+        ("cmd/main.go", "app.go"), ("web/src/main.ts", "web/src/api.ts"), ("java/acme/Cart.java", "java/acme/Item.java"),
     }
 
 
