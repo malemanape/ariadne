@@ -16,6 +16,7 @@ def fake(monkeypatch, fetch):
     monkeypatch.setattr(indexer, "embed", lambda texts: [[0.1] * 768 for _ in texts])
     monkeypatch.setattr(indexer.db, "set_status", lambda rid, s, err=None: statuses.append((s, err)))
     monkeypatch.setattr(indexer.db, "set_progress", lambda rid, p: None)
+    monkeypatch.setattr(indexer.db, "set_commit", lambda rid, commit: None)
 
     def insert_nodes(rid, nodes, embs):
         inserted.append((nodes, embs))
@@ -74,15 +75,18 @@ def test_the_queue_runs_one_job_at_a_time_and_survives_a_crash(monkeypatch):
 
 
 def test_recover_fails_unfinished_repos_and_survives_a_db_that_is_down(monkeypatch):
-    seen = []
+    seen, dropped = [], []
     monkeypatch.setattr(indexer.db, "fail_unfinished", seen.append)
+    monkeypatch.setattr(indexer.db, "drop_staging", lambda: dropped.append(True))
     indexer.recover()
     assert seen == [indexer.RESTARTED] and "Try again" in seen[0]
+    assert dropped == [True]  # what a refresh cut off by the restart had collected
 
-    def down(error):
+    def down(*_):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(indexer.db, "fail_unfinished", down)
+    monkeypatch.setattr(indexer.db, "drop_staging", down)
     indexer.recover()  # no raise: the server must still start
 
 

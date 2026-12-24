@@ -62,6 +62,8 @@ SUMMARY_LIMIT = (30, 60)  # one per file or function opened for the first time
 KEY_CHECK_LIMIT = (10, 60)
 HOTSPOTS_LIMIT = (10, 3600)  # a new repo's hotspots cost ~31 GitHub requests, from a limit the whole site shares
 NEEDS_KEY_TO_BUILD = "Building a new city needs your own free Gemini key. The example repos are ready to explore without one."
+NEEDS_KEY_TO_REFRESH = "Refreshing a city needs your own free Gemini key, like building one."
+NO_REFRESH = "Refresh isn't set up on this server yet."  # migrations/012_refresh.sql hasn't been run
 NEEDS_KEY_TO_ASK = "This city runs on your own free Gemini key. Add one to ask questions, or try an example repo without one."
 FREE_QUESTIONS_USED = "You've used today's free questions. Add your own free Gemini key to keep asking, or come back tomorrow."
 NO_ANSWER = "The AI gave no answer this time. Try again, or word it differently."
@@ -152,6 +154,13 @@ def _allow_ai(request: Request, repo: dict, kind: Literal["question", "summary",
         raise HTTPException(429, SHARED_USED_UP)
 
 
+def _allow_indexing(request: Request, needs_key: str) -> None:
+    """Before building or refreshing a city: on the public site only with the visitor's own key, and a few an hour."""
+    if settings.public_site and not visitor.has_key():
+        raise HTTPException(403, needs_key)
+    ratelimit.check(request, "index", *INDEX_LIMIT)
+
+
 @app.post("/repos", status_code=202)
 def add_repo(body: RepoIn, request: Request):
     try:
@@ -168,9 +177,7 @@ def add_repo(body: RepoIn, request: Request):
         except httpx.HTTPError as e:  # opening it matters more
             log.warning("Couldn't note that %s was opened (run migrations/009_ship.sql?): %s", url, e)
         return existing
-    if settings.public_site and not visitor.has_key():
-        raise HTTPException(403, NEEDS_KEY_TO_BUILD)
-    ratelimit.check(request, "index", *INDEX_LIMIT)  # only new indexing costs quota; known repos above are free
+    _allow_indexing(request, NEEDS_KEY_TO_BUILD)  # only new indexing costs quota; known repos above are free
     if existing:
         db.delete_repo(existing["id"])  # retry a failed index from scratch
     try:
@@ -200,6 +207,19 @@ def _ready_repo(repo_id: UUID) -> dict:
 @app.get("/repos/{repo_id}")
 def read_repo(repo_id: UUID):
     return _repo_or_404(repo_id)
+
+
+@app.post("/repos/{repo_id}/refresh", status_code=202)
+def refresh_repo(repo_id: UUID, request: Request):
+    """Re-index what changed on GitHub since this city was built. The city stays open meanwhile. Follow it on /events,
+    which ends in `ready` with `changed` (how many files) or `failed`; without `changed`, a restart cut it off."""
+    repo = _ready_repo(repo_id)
+    if "commit_sha" not in repo:
+        raise HTTPException(503, NO_REFRESH)
+    if not indexer.refreshing(repo["id"]):  # else follow the one that is running
+        _allow_indexing(request, NEEDS_KEY_TO_REFRESH)
+        indexer.enqueue_refresh(repo["id"])
+    return {"id": repo["id"]}
 
 
 @app.get("/repos/{repo_id}/events")
