@@ -109,7 +109,6 @@ def code_names(question: str) -> list[str]:
 
 def by_keyword(nodes: list[dict], words: list[str]) -> list[dict]:
     """Nodes that have the words, best first: what is called that, then the smallest piece of code that uses it."""
-
     ends = tuple(sep + w for w in words for sep in "./")  # Signer.sign and src/signer.py go by sign and signer.py
 
     def order(n: dict) -> tuple:
