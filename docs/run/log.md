@@ -302,3 +302,33 @@ What each unattended step left for the owner, newest last.
 - Claude Code itself, and the real database: this run may only use `scripts.eval` on it. The tests call every tool through the MCP client in memory with a stand-in database, and start the server over stdio once to list its tools.
 - The `claude mcp add` command. The quotes around `--` are there because PowerShell can drop a bare one.
 - `uv add mcp` was refused, so the line was added to `pyproject.toml` by hand and installed with `uv sync`.
+
+## 11.4 Explain this PR (24 Dec 2026)
+
+**What changed**
+- "Explain a pull request" sits next to "Take the tour". Paste the link: every function, class, section or file it changes lights up, with their blast radius, and a thread runs through the change. A pull request link on the start screen opens its repo's city with the link filled in; nothing is asked until you press Explain.
+- `POST /repos/{id}/pr` (`backend/app/pr.py`) reads the pull request from GitHub, matches its changes to the parsed nodes, walks the links back from all of them together, and makes one LLM call. The result is saved per commit of the pull request, so showing it again is free until someone pushes to it.
+- A deleted file lights up, and so does what used the code in it. A renamed file lights up under the name the city knows. A new file isn't in the city yet, so it is only listed, as "not in this city".
+- Also fixed: in List view, a file with several affected places showed the distance of the farthest one. It now shows the nearest, in Blast radius too.
+
+**Decisions to check**
+- Changes are found by the text of the diff, not by its line numbers, as the city is often built from another commit. It works before and after the merge. If the text isn't there any more, only the file lights up.
+- It shows in Thread mode, in the daylight mood: rings and badges for the blast radius, the knots for the thread. In the Blast radius tab you still pick one place at a time.
+- It counts as one of a visitor's free questions, as the prompt is about as long. At most 20 an hour per visitor, because each takes one or two GitHub requests from the limit everyone shares.
+- If the AI cites no place, the thread runs through the changed places in file order.
+- No "Copy link" under it: a shared link can only hold a question so far.
+- The spec doesn't show any of this. The form, the file list and the labels are the app's own parts, and as it adds no screen there is no mockup. Please add it to the canvas, or say what it should look like.
+
+**Known limits**
+- The first 100 files of a pull request are read; the panel says so when there are more. The AI sees at most 3,000 characters of a file's diff, 24,000 in all, and can cite 20 places. All changed places light up.
+- A new function isn't in the city yet: the class or file it is added to lights up instead.
+- The pull request must be from the repo as the city names it. A repo renamed on GitHub since is refused.
+- In a repo big enough for regions, the region map marks the thread only; the rings show inside a region.
+
+**Migrations to run:** none.
+
+**Not tested**
+- A real pull request, a real answer, and how it looks in a browser, 3D and phones included: only tests with a mocked GitHub, database and LLM. A good first try is a small open pull request of one of the example repos.
+- How good the explanations are: not measured.
+- `npx vitest run --maxWorkers=3` ran as one command: 46 files, 205 tests passed. After the last small edit the same tests ran in two halves and passed.
+- `backend/probe_scratch.py` from 11.2 is still there, uncommitted.

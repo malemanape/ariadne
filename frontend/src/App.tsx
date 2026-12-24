@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, askStream, repoName, repoOf } from './api'
 import Answer from './Answer'
 import AnswerStats, { type Stats } from './AnswerStats'
@@ -20,6 +20,7 @@ import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
 import NodePanel, { type NodeDetail, type Source } from './NodePanel'
+import PullFiles, { type Pull } from './PullFiles'
 import RefreshNote from './RefreshNote'
 import { follow } from './follow'
 import StepList from './StepList'
@@ -34,7 +35,7 @@ const Graph = lazy(() => import('./Graph'))
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null; commit_sha?: string | null }
 type Answered = { answer: string; sources: Source[]; node_ids: string[]; read?: { chunks: number; files: string[] }; stats?: Stats }
-type Turn = Partial<Answered> & { question: string; about?: string; error?: string }  // about: the code that "this" was
+type Turn = Partial<Answered> & { question: string; about?: string; pull?: Pull; error?: string }  // about: the code that "this" was
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
 const MODES: [Mode, string, string][] = [
@@ -42,6 +43,7 @@ const MODES: [Mode, string, string][] = [
   ['hotspots', 'Hotspots', 'bg-glow'],
   ['blast', 'Blast radius', 'bg-impact'],
 ]
+const PULL_LINK = /github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/
 const NO_STEPS: Source[] = []
 const isDev = () => new URLSearchParams(location.search).get('dev') === '1'  // the backend sends `stats` only for this
 // A new address in the bar, so Back returns to the one before. None when we are there already.
@@ -83,6 +85,8 @@ export default function App() {
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [asking, setAsking] = useState<string | null>(null)  // the question waiting for its answer
+  const [pullLink, setPullLink] = useState<string | null>(null)  // in the pull request field; null: folded away
+  const [reading, setReading] = useState(false)  // `asking` is a pull request
   const [written, setWritten] = useState('')  // the answer to `asking` so far, as it streams in
   const [announced, setAnnounced] = useState('')  // said once to screen readers when an answer is done, not per piece
   const [starting, setStarting] = useState(false)  // asked the server for a city, no answer yet
@@ -106,10 +110,14 @@ export default function App() {
     unfollow.current()
     setRefreshed(null)
     setAsking(null)
+    setReading(false)
     setWritten('')
   }
 
   const thread = stepsOf(shown === null ? undefined : turns[shown])
+  // A pull request shows with its thread: every place it changes, and their blast radius.
+  const pull = shown === null ? undefined : turns[shown]?.pull
+  const change = useMemo(() => pull && { changed: pull.files.flatMap((f) => f.places), affected: pull.affected }, [pull])
   // Player position, tied to the turn it was set for so switching threads starts from "all steps".
   const [play, setPlay] = useState<{ turn: number; step: number | undefined } | null>(null)
   const step = play && play.turn === shown ? play.step : undefined
@@ -217,6 +225,10 @@ export default function App() {
     const v = visit.current
     setUrl(target)
     setQuestion(ask)
+    // The link of a pull request opens its repo's city, with the pull request ready to explain.
+    const pr = PULL_LINK.test(target)
+    setPullLink(pr ? target : null)
+    if (pr) setPanel(true)
     setRepo(null)
     setStarting(true)
     setRepoError('')
@@ -327,24 +339,43 @@ export default function App() {
     e.preventDefault()
     send(question)
   }
-  async function send(q: string) {
+  function send(q: string) {
     if (!repo || !q.trim() || asking !== null) return
+    setQuestion('')
+    answerTo(q, async (onDelta, signal) => ({
+      question: q, about: about?.node_id,
+      ...await askStream<Answered>(`/repos/${repo.id}/ask`, { question: q, node_id: about?.node_id, dev: isDev() || undefined }, { onDelta, signal }),
+    }))
+  }
+  function explainPull(e: FormEvent) {
+    e.preventDefault()
+    if (!repo || !pullLink?.trim() || asking !== null) return
+    const n = PULL_LINK.exec(pullLink)?.[1]
+    setReading(true)
+    answerTo(n ? `Pull request #${n}` : 'Pull request', async () => {
+      const res = await api<Answered & { pull: Pull }>(`/repos/${repo.id}/pr`, { link: pullLink.trim() })
+      return { question: `Pull request #${res.pull.number}: ${res.pull.title}`, ...res }
+    }).then((done) => { if (done) setPullLink(null) })  // after an error the link stays, to try again
+  }
+  // One at a time: `title` waits in the panel until `work` has its answer. Resolves to whether it got one.
+  async function answerTo(title: string, work: (onDelta: (text: string) => void, signal: AbortSignal) => Promise<Turn>) {
     const v = visit.current, stop = new AbortController()
     asked.current = stop
-    setQuestion('')
-    setAsking(q)
+    setAsking(title)
     setAnnounced('')
     setMode('thread')  // asked from the code panel: the answer is written where the code was
     setSelected(null)
     try {
-      const res = await askStream<Answered>(`/repos/${repo.id}/ask`, { question: q, node_id: about?.node_id, dev: isDev() || undefined },
-        { onDelta: (text) => { if (v === visit.current) setWritten((w) => w + text) }, signal: stop.signal })
-      if (v === visit.current) showAnswer({ question: q, about: about?.node_id, ...res }, turns.length)
+      const turn = await work((text) => { if (v === visit.current) setWritten((w) => w + text) }, stop.signal)
+      if (v === visit.current) showAnswer(turn, turns.length)
+      return v === visit.current
     } catch (err) {
-      if (v === visit.current) setTurns((t) => [...t, { question: q, error: (err as Error).message }])
+      if (v === visit.current) setTurns((t) => [...t, { question: title, error: (err as Error).message }])
+      return false
     } finally {
       if (v === visit.current) {
         setAsking(null)
+        setReading(false)
         setWritten('')
       }
     }
@@ -495,7 +526,15 @@ export default function App() {
               {touring ? 'Preparing the tour…' : 'Take the tour'}
             </button>
             {repo && <CopyLink path={linkTo(repo.url)} label="Copy link to this city" className="link min-h-11 text-sm text-soft hover:text-ink" />}
+            <button className="link min-h-11 text-sm text-soft hover:text-ink" aria-expanded={pullLink !== null} onClick={() => setPullLink(pullLink === null ? '' : null)}>Explain a pull request</button>
           </div>
+          {pullLink !== null && (
+            <form onSubmit={explainPull} className="flex flex-wrap gap-2">
+              <label htmlFor="pull" className="label w-full text-light">Pull request link</label>
+              <input id="pull" className="field min-h-11 min-w-0 flex-1" placeholder="https://github.com/owner/repo/pull/12" maxLength={300} value={pullLink} onChange={(e) => setPullLink(e.target.value)} required />
+              <button className="btn min-h-11" disabled={asking !== null}>Explain</button>
+            </form>
+          )}
           {touring && <Busy label="Picking the stops for your tour…" />}
           {tourError && <ErrorNote text={tourError} />}
         </div>
@@ -524,6 +563,7 @@ export default function App() {
                 <Answer text={t.answer} steps={path.length} onStep={(s) => goTo(i, s)} />
               </details>
             )}
+            {t.pull && <PullFiles pull={t.pull} onOpen={setSelected} />}
             {t.answer && (
               <NextSteps read={t.read} steps={path} current={((shown === i ? step : undefined) ?? path.length) - 1} map={repoMap}
                 lit={lit === i} onLight={() => setLit(lit === i ? null : i)} onBlast={startBlast} onOpen={setSelected}
@@ -538,8 +578,8 @@ export default function App() {
               </div>
             )}
             {saveError?.turn === i && <ErrorNote text={saveError.text} />}
-            {/* None for a question about open code: the link can't say what its "this" was. */}
-            {t.answer && !t.about && repo && <div className="flex flex-wrap gap-2"><CopyLink path={linkTo(repo.url, t.question)} label="Copy link" className="btn min-h-11" /></div>}
+            {/* None for a question about open code, as the link can't say what its "this" was, nor for a pull request. */}
+            {t.answer && !t.about && !t.pull && repo && <div className="flex flex-wrap gap-2"><CopyLink path={linkTo(repo.url, t.question)} label="Copy link" className="btn min-h-11" /></div>}
             {path.length === 0 && t.sources && t.sources.length > 0 && (
               <div className="text-sm">
                 <p className="label text-light">Read for this answer</p>
@@ -560,7 +600,7 @@ export default function App() {
         <article aria-label={written ? 'The answer so far' : 'Waiting for the answer'} aria-busy className="space-y-3 border-t-2 border-slate pt-3">
           <h2 className="text-base">{asking}</h2>
           {/* Citations stay plain numbers until the answer is done and its thread is known. */}
-          {written ? <Answer text={written} /> : <Busy label="Thinking about your question…" slow="Still thinking. The free AI can take a minute when it's busy…" />}
+          {written ? <Answer text={written} /> : <Busy label={reading ? 'Reading the pull request…' : 'Thinking about your question…'} slow="Still thinking. The free AI can take a minute when it's busy…" />}
         </article>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announced}</p>
@@ -632,7 +672,7 @@ export default function App() {
                 <Graph key={`${repo.id}:${level}`} repoId={repo.id} level={level} onLevel={setLevel} onSelect={pick} as={view} mode={mode}
                   selectedId={selected ?? (mode === 'blast' ? blastRoot : null)}
                   thread={mode === 'thread' ? graphThread : NO_STEPS} step={graphStep}
-                  impact={mode === 'blast' ? impact : null} heat={mode === 'hotspots' ? heat : null}
+                  impact={mode === 'blast' ? impact : null} change={mode === 'thread' && !tour ? change : undefined} heat={mode === 'hotspots' ? heat : null}
                   map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
                   presenting={presenting} onPresent={() => present(true)} onFrame={filming ? film.reel.frame : undefined}
                   focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />

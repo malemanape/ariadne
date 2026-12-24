@@ -59,13 +59,15 @@ function RouteLabel({ name }: { name: string }) {
 
 type Place = { id: string; path: string }
 export type Impact = { root: Place; affected: (Place & { hops: number })[] }
+// A pull request: every place it changes, and the blast radius of them together. Unlike an Impact it shows with a thread.
+export type Change = { changed: Place[]; affected: Impact['affected'] }
 
-// Nearest hop per graph node (0 = the changed node).
-function hopsByNode(nodes: GraphNode[], impact: Impact) {
+// Nearest hop per graph node (0 = a changed node).
+function hopsByNode(nodes: GraphNode[], { changed, affected }: Change) {
   const at = (n: GraphNode, p: Place) => landsOn(n, p.id, p.path)
   const hops = new Map<string, number>()
   for (const n of nodes) {
-    const near = at(n, impact.root) ? 0 : Math.min(...impact.affected.filter((a) => at(n, a)).map((a) => a.hops))
+    const near = changed.some((c) => at(n, c)) ? 0 : Math.min(...affected.filter((a) => at(n, a)).map((a) => a.hops))
     if (Number.isFinite(near)) hops.set(n.id, near)
   }
   return hops
@@ -126,13 +128,14 @@ const EDGE_TYPES = { thread: ThreadEdge }
 // The 2D graph, the 3D city, or the same structure as a plain list (chosen in the top bar; thread and step carry over).
 export type View = '2D' | '3D' | 'List'
 
-export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent, onFrame }: {
+export default function Graph({ repoId, level, onLevel, selectedId, onSelect, thread, step, impact = null, change, heat = null, mode = 'thread', as = '2D', onStep, focus = false, map, jump, lit, presenting, onPresent, onFrame }: {
   repoId: string; level: Level; onLevel: (l: Level) => void
   as?: View
   mode?: Mode  // picks what the 3D click does; what shows comes from thread, impact and heat
   selectedId: string | null; onSelect: (id: string) => void; thread: ThreadStep[]
   step?: number  // show only the first `step` steps of the thread; all of them when undefined
   impact?: Impact | null  // a blast radius to show
+  change?: Change  // the pull request the thread runs through
   heat?: Hotspots | null  // commits per file to show
   onStep?: (step: number) => void  // a click on a knot
   focus?: boolean  // dim everything but the thread
@@ -169,13 +172,13 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   const filesAt = useMemo(() => new Map(map?.files.map((f) => [f.path, f])), [map])
   const view = useMemo(() => {
     if (!graph || !marked) return null
-    // A blast radius takes over the graph while shown; otherwise the thread (if any) does.
-    const blast = impact ? hopsByNode(graph.nodes, impact) : null
+    // A blast radius takes over the graph while shown; otherwise the thread (if any) does, with a pull request's blast.
+    const blast = impact ? hopsByNode(graph.nodes, { changed: [impact.root], affected: impact.affected }) : change ? hopsByNode(graph.nodes, change) : null
     const changes = heat ? heat.files : null
     const busiest = changes ? Math.max(0, ...graph.nodes.map((n) => changes[n.path] ?? 0)) : 0
     const active = blast !== null || thread.length > 0
     const read = lit ? new Set(lit) : null
-    const shown = blast ? [] : thread
+    const shown = impact ? [] : thread
     const cur = (step ?? shown.length) - 1  // the current step, 0-based: walked up to here
     // Graph node each step lands on: the thread runs between them.
     const path = shown.map((s) => graph.nodes.find((n) => onNode(s, n))?.id)
@@ -229,7 +232,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
           ...(color ? { borderColor: color, borderWidth: hop === 0 ? 3 : 2 } : {}),
           ...(!color && read?.has(n.path) ? { borderColor: SKY, borderWidth: 3 } : {}),
           ...(n.id === selectedId ? { borderColor: 'var(--color-ink)', borderWidth: 3 } : {}),
-          ...((near ? !near.has(n.id) : active && !color && !read?.has(n.path)) ? { opacity: near ? 0.4 : focus && !blast ? 0.1 : 0.3 } : {}),
+          ...((near ? !near.has(n.id) : active && !color && !read?.has(n.path)) ? { opacity: near ? 0.4 : focus && !impact ? 0.1 : 0.3 } : {}),
         },
       }
     })
@@ -249,7 +252,7 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
         animated: touching && !reduced,
         style: {
           ...(color ? { stroke: color, strokeWidth: 2 } : {}),
-          ...((near ? !touching : active && !color) ? { opacity: focus && !blast ? 0.05 : 0.15 } : {}),
+          ...((near ? !touching : active && !color) ? { opacity: focus && !impact ? 0.05 : 0.15 } : {}),
         },
         zIndex: color ? 1 : 0,
       }
@@ -266,9 +269,9 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
       return n ? [{ n, steps: path.flatMap((p, i) => (p === id ? [i] : [])) }] : []
     })
     // What to bring into view: the whole blast radius, or the thread / tour step being played.
-    const goTo = blast ? [...blast.keys()] : step !== undefined && path[cur] ? [path[cur]!] : []
+    const goTo = step !== undefined && path[cur] ? [path[cur]!] : blast ? [...blast.keys()] : []
     return { nodes, edges, focus: goTo, tagged, knots, cur }
-  }, [graph, marked, thread, step, impact, heat, selectedId, hover, reduced, zoom, close, focus, line, lit, filesAt])
+  }, [graph, marked, thread, step, impact, change, heat, selectedId, hover, reduced, zoom, close, focus, line, lit, filesAt])
 
   // Zoomed out: names over the cards, at a fixed size on screen. What's shown right now first, then the landmarks,
   // then the folders; ones that would cover another move aside.
@@ -357,14 +360,14 @@ export default function Graph({ repoId, level, onLevel, selectedId, onSelect, th
   if (as === 'List') {
     return (
       <div className="flex h-full flex-col">
-        <ListView repoId={repoId} thread={thread} step={step} impact={impact} heat={heat?.files ?? null} onSelect={onSelect} />
+        <ListView repoId={repoId} thread={thread} step={step} impact={impact} change={change} heat={heat?.files ?? null} onSelect={onSelect} />
       </div>
     )
   }
   if (as === '3D') {
     return (
       <Suspense fallback={<div className="relative h-full"><Busy label="Raising the city…" overlay /></div>}>
-        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} onFrame={onFrame} />
+        <Graph3D repoId={repoId} thread={thread} step={step} impact={impact} change={change} heat={heat} selectedId={selectedId} onSelect={onSelect} stepIn={mode !== 'blast'} onStep={onStep} focus={focus} map={map} jump={jump} lit={lit} presenting={presenting} onPresent={onPresent} onFrame={onFrame} />
       </Suspense>
     )
   }

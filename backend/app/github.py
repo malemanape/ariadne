@@ -34,6 +34,8 @@ _client = httpx.Client(timeout=30, follow_redirects=True)
 _limited_until = 0.0
 
 _URL_RE = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/.*)?$")
+_PR_RE = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/pull/([0-9]{1,9})(?:[/?#].*)?$")
+NOT_A_PR = "Paste a pull request link, like https://github.com/owner/repo/pull/12."
 PART = "/tree/HEAD/"  # one folder of a repo, as the "which part first" screen asks for it
 
 
@@ -172,6 +174,24 @@ def fetch_repo(url: str, commit: str | None = None, have: dict[str, str] | None 
     files = list_files(owner, repo, commit, part_of(url))
     with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:  # httpx.Client is safe to share across threads
         return commit, dict(zip(files, pool.map(source, files.items())))
+
+
+def parse_pr_url(url: str) -> tuple[str, str, int]:
+    """'https://github.com/owner/repo/pull/12[/files]' -> ('owner', 'repo', 12)."""
+    if not (m := _PR_RE.match(url.strip())):
+        raise ValueError(NOT_A_PR)
+    return m.group(1), m.group(2), int(m.group(3))
+
+
+def pull_request(owner: str, repo: str, number: int) -> dict:
+    """A pull request as GitHub describes it: title, body, state, merged, changed_files, head.sha …"""
+    return _get(f"{API}/repos/{owner}/{repo}/pulls/{number}").json()
+
+
+def pull_files(owner: str, repo: str, number: int) -> list[dict]:
+    """The files a pull request changes: {filename, status, previous_filename if renamed, patch unless binary or too big}."""
+    # shortcut: the first 100 files, one request; read more pages if bigger pull requests matter.
+    return _get(f"{API}/repos/{owner}/{repo}/pulls/{number}/files?per_page=100").json()
 
 
 def recent_changes(owner: str, repo: str, max_commits: int = HOTSPOT_COMMITS) -> dict:

@@ -49,6 +49,14 @@ describe('marks', () => {
     expect(m.hops).toEqual(new Map([['c', 1], ['b', 0]]))
   })
 
+  it('golden hour with a pull request: rings on what it changes and may affect, light in every changed floor', () => {
+    const change = { changed: [{ id: 'Am', path: 'a.py' }, { id: 'fb', path: 'b.py' }, { id: 'n', path: 'gone.py' }], affected: [{ id: 'Cc', path: 'c.py', hops: 1 }, { id: 'fa', path: 'a.py', hops: 1 }] }
+    const m = marks(MAP, { thread: [{ node_id: 'fb', file_path: 'b.py' }], step: 1, change })
+    expect([m.mood, m.walk]).toEqual(['golden', ['b']])  // the thread still runs
+    expect(m.rings).toEqual(new Map([['c', C.impact], ['a', C.thread], ['b', C.thread]]))
+    expect(m.floors).toEqual(new Map([['b', [0]], ['a', [1]]]))
+  })
+
   it('beads flow from caller to callee', () => {
     const calls = [{ source_id: 'fb', target_id: 'Am' }]
     expect(flows({ ...MAP, calls })).toEqual(new Set(['b\na']))

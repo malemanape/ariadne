@@ -5,7 +5,7 @@ import ErrorNote from './ErrorNote'
 import type { Impact } from './Graph'
 import { fileName } from './steps'
 
-type Affected = { id: string; kind: string; name: string; path: string; hops: number; via: string; reason?: string | null }
+export type Affected = { id: string; kind: string; name: string; path: string; hops: number; via: string; reason?: string | null }
 type ImpactResult = { node_id: string; max_hops: number; affected: Affected[]; truncated: boolean }
 type Root = { id: string; kind: string; name: string; path: string }
 
@@ -68,18 +68,24 @@ export default function BlastRadius({ repoId, rootId, onSelect, onShow }: {
       )}
       {explaining && <Busy label="Writing why each one may break…" />}
       {error && <ErrorNote text={error} />}
-      <ul className="space-y-2">
-        {result.affected.map((a) => (
-          <li key={a.id}>
-            <span className="mr-1 rounded-full bg-impact px-1.5 font-semibold text-bg">+{a.hops}</span>
-            <button className="link font-mono break-all" onClick={() => onSelect(a.id)}>
-              {a.kind === 'file' ? a.path : a.name}
-            </button>
-            <span className="text-light"> · {VIA[a.via] ?? a.via}</span>
-            {a.reason && <p className="mt-0.5 pl-6 text-soft">{a.reason}</p>}
-          </li>
-        ))}
-      </ul>
+      <AffectedList affected={result.affected} onSelect={onSelect} />
     </section>
+  )
+}
+
+export function AffectedList({ affected, onSelect }: { affected: Affected[]; onSelect: (id: string) => void }) {
+  return (
+    <ul className="space-y-2">
+      {affected.map((a) => (
+        <li key={a.id}>
+          <span className="mr-1 rounded-full bg-impact px-1.5 font-semibold text-bg">+{a.hops}</span>
+          <button className="link font-mono break-all" onClick={() => onSelect(a.id)}>
+            {a.kind === 'file' ? a.path : a.name}
+          </button>
+          <span className="text-light"> · {VIA[a.via] ?? a.via}</span>
+          {a.reason && <p className="mt-0.5 pl-6 text-soft">{a.reason}</p>}
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -51,6 +51,20 @@ describe('Graph 2D / 3D', () => {
   })
 })
 
+it('shows a pull request with its thread: changed files, how far its blast reaches, and the knots', async () => {
+  const files = ['a.py', 'b.py', 'c.py', 'd.py'].map((path) => ({ ...NODES[0], id: path[0], name: path, path }))
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ nodes: files, edges: [{ source_id: 'c', target_id: 'a' }] }) } as Response)
+  // f is a function in a.py, so its file lights up; b.py isn't on the thread, but it's changed too.
+  const change = { changed: [{ id: 'f', path: 'a.py' }, { id: 'b', path: 'b.py' }], affected: [{ id: 'g', path: 'c.py', hops: 1 }, { id: 'x', path: 'a.py', hops: 1 }] }
+  const { container } = render(<Graph repoId="r" level="file" onLevel={() => {}} selectedId={null} onSelect={() => {}} thread={[{ node_id: 'f', file_path: 'a.py' }]} change={change} />)
+  expect(await screen.findByRole('button', { name: /^Step 1/ })).toBeTruthy()
+  const card = (id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!
+  expect(['a', 'b', 'c', 'd'].map((id) => card(id).textContent)).toEqual([
+    expect.stringContaining('changed'), expect.stringContaining('changed'), expect.stringContaining('+1'), 'd.py',
+  ])
+  expect(['a', 'b', 'c', 'd'].map((id) => card(id).style.opacity)).toEqual(['', '', '', '0.3'])
+})
+
 describe('Graph 2D cards', () => {
   it('shows file names, keeping the path for the hover card', async () => {
     vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ nodes: [{ ...NODES[0], path: 'pkg/deep/a.py', name: 'pkg/deep/a.py' }], edges: [] }) } as Response)

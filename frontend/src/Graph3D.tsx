@@ -3,7 +3,7 @@ import { api } from './api'
 import { afterPaint } from './afterPaint'
 import Busy from './Busy'
 import type { Film } from './exportThread'
-import type { Impact, ThreadStep } from './Graph'
+import type { Change, Impact, ThreadStep } from './Graph'
 import { createCity, type City, type MapFile, type Place, type RepoMap } from './three/scene'
 import { fileName, stepName } from './steps'
 import { BUILDINGS, buildingFor, canEnter, filesOn, isDocs, layout, regionsOf, startOf, type Building, type Island } from './three/layout'
@@ -36,7 +36,7 @@ type Hotspots = { files: Record<string, number> }
 const NO_THREAD: ThreadStep[] = []
 
 type Props = {
-  repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null
+  repoId: string; thread: ThreadStep[]; step?: number; impact?: Impact | null; change?: Change
   heat: Hotspots | null; selectedId?: string | null; onSelect: (id: string) => void
   stepIn?: boolean  // a click on a keep goes inside; off while it picks a blast radius
   onStep?: (step: number) => void  // a click on a knot
@@ -93,7 +93,7 @@ export default function Graph3D({ map: given, ...props }: Props) {
 
 // Click a keep to step inside (floors are classes, desks are functions). Its controls sit in a bar above the scene and
 // its code in the side column, so nothing covers the room.
-function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map, error, jump, lit, presenting = false, onPresent, onFrame, region }: Props & {
+function Archipelago({ repoId, thread, step, impact, change, heat, selectedId = null, onSelect, stepIn = true, onStep, focus = false, map, error, jump, lit, presenting = false, onPresent, onFrame, region }: Props & {
   error: string; region?: { name: string; leave: () => void }  // the region this is, and the way back out of it
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -145,13 +145,13 @@ function Archipelago({ repoId, thread, step, impact, heat, selectedId = null, on
   // The mode picks the mood and what glows: thread or tour steps, hotspots, or a blast radius (three/marks.ts).
   useEffect(() => {
     if (!city || !map) return
-    const m = marks(map, { thread, step, impact, heat: heat?.files ?? null })
+    const m = marks(map, { thread, step, impact, change, heat: heat?.files ?? null })
     for (const f of map.files) if (lit?.includes(f.path) && !m.rings.has(f.id)) m.rings.set(f.id, C.sky)  // what an answer read
     city.setMood(m.mood)
     city.show(m)
     city.setThread(impact ? [] : m.walk)
     city.pulse(m.pulse)
-  }, [city, map, thread, step, impact, heat, lit])
+  }, [city, map, thread, step, impact, change, heat, lit])
 
   // The plaque names the step on the keep it reached. While stepping through, the camera goes there too.
   useEffect(() => {
