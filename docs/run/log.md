@@ -437,3 +437,28 @@ What each unattended step left for the owner, newest last.
 - How it looks: starting a dev server was refused again. `preview.html?stage=indexing&built=1&reduced=0` shows the wave; for the other two, play a thread and pick a file in Blast radius. Please check that the head tilt can be seen from behind, as she turns her back to the camera to look at the building.
 - How long linking takes on a real repo, and frame rate on a real device.
 - All checks passed: 46 files and 226 frontend tests in one command, 415 backend tests, both linters and the build.
+
+## 12.4 Drawbridge and portrait (24 Dec 2026)
+
+**What changed**
+- **Drawbridge.** In 3D, an entry file's building has a lowered drawbridge at its front: two posts, a plank deck and two chains. It shows on the islands and on a folder's plate. Ariadne stands at its foot, and roads and the thread start there.
+- **Portrait.** The Ask panel now starts with a small pixel portrait of Ariadne and the title "Ask Ariadne". A line in the thread's colour runs from the yarn ball in her hand along the header. The header shows in Thread mode only, and not while code is open in the panel.
+- Entry buildings that look the same share one batch. In the tests with 300 files, 12 drawbridges draw in as many calls as 6, and the limit of 700 calls still holds.
+
+**Decisions to check**
+- The drawbridge goes on the files that already get the gold spire: each folder's front-door file, and names like `main.py` and `app.py`. So a repo has several.
+- Guild halls get one too. Most `__init__.py` and `index.js` files have no classes, so they are guild halls, not keeps. Other entry buildings, such as a README's library, keep only the spire.
+- Square keeps (Java-style islands) get none: their corner faces the front.
+- It is always down and never moves, so reduced motion needs no special case.
+- The doorstep of an entry keep is 0.4 units further out than before, and of a small entry hall too. The layout didn't change.
+- The spec describes neither the drawbridge nor the portrait. The shapes, the words "Ask Ariadne" and the portrait's `mid` background are mine. The pixels are the text grid in `Portrait.tsx`.
+- The Legend doesn't mention the drawbridge, as it doesn't mention the spire.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: not opened in a browser, as earlier runs were refused a dev server. Please check the portrait's face, the header on a phone, and a guild hall's drawbridge, which stands in front of its market stalls.
+- From reading the code, a square keep's door seems to be hidden inside its corner. That was so before this step, and I left it.
+- Frame rate on a real device; only the draw calls are counted.
+- All checks passed: 47 files and 230 frontend tests in one command, 415 backend tests, both linters and the build.
+- `backend/probe_scratch.py` was already there, untracked, when this run started. I didn't open, change or commit it.

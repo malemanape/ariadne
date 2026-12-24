@@ -224,7 +224,8 @@ Small, with reduced motion respected, and none may slow the 3D view.
   Checked (24 Dec 2026) by tests, the draw-call test included. Not yet seen in a browser.
 - ✅ **12.3 Ariadne reacts:** she looks up when a keep lights, steps back as a blast spreads, and waves when indexing finishes.
   Checked (24 Dec 2026) by tests, the draw-call test included. Not yet seen in a browser.
-- **12.4 Drawbridge** on the entry keep (`__init__.py`, `index.js`), and **Ariadne's portrait** in the ask panel header, holding the thread.
+- ✅ **12.4 Drawbridge** on the entry keep (`__init__.py`, `index.js`), and **Ariadne's portrait** in the ask panel header, holding the thread.
+  Checked (24 Dec 2026) by tests, the draw-call test included. Not yet seen in a browser.
   **Done when (each):** a test covers its logic, and the draw-call test of a big repo still passes.
 
 ## Later
