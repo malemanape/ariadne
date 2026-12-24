@@ -2,7 +2,7 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import type { Move } from '../moves'
-import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, walls, type Keep, type Section,
+import { around, BASE, bridgeFoot, drawbridge, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, walls, type Keep, type Section,
   blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, DISTRICT_H, mist as buildMist, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
 import { bake, instances, merged } from './bake'
 import { createBatch, type One } from './batch'
@@ -133,6 +133,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const file = fileById.get(id)!, kind = kinds.get(id)!, entry = isEntry(id, isl), lang = pennantOf(file.path), square = squares.has(isl.path), r = widths.get(id)!
     const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length)), fns = Math.min(5, functionsIn(file)), variant = seedOf(file.path) % VARIANTS
     const size = kind === 'keep' ? [floors, r, square] : isDocs(kind) ? [floors] : kind === 'hall' || kind === 'yard' ? [fns] : [variant]
+    // An entry with code in it has a drawbridge: from a keep's plinth, or from a hall's front edge. None on a square keep,
+    // whose corner faces the front.
+    const bridge = !entry ? null : kind === 'hall' ? { from: 1.35, sill: 0.25 } : kind === 'keep' && !square ? { from: r + 0.25, sill: BASE } : null
     const make = () => {
       const pennants: THREE.Object3D[] = []
       const keep = kind === 'keep' ? buildKeep({ floors, entry, square, r })
@@ -140,6 +143,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
         : kind === 'hall' ? guildhall(fns) : kind === 'yard' ? trainingYard(fns)
         : { office: blueprintOffice, vault, windmill, theatre, dyeworks, workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind](variant)
       if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
+      if (bridge) {
+        const deck = drawbridge(bridge.from, bridge.sill)
+        deck.rotation.y = FRONT - keep.group.rotation.y  // a hall is turned to the front already
+        keep.group.add(deck)
+      }
       // The language: a keep's own flag takes its colour; any other building flies a pennant on its roof.
       if (lang && kind === 'keep' && keep.flag) keep.flag.material = new THREE.MeshBasicMaterial({ color: lang.color, side: THREE.DoubleSide })
       else if (lang && !isDocs(kind)) {
@@ -151,7 +159,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if (keep.flag) pennants.push(keep.flag)
       return { keep, pennants }
     }
-    const placedAt = (x: number, z: number, height: number): Placed => ({ file, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: r + 0.65, height })
+    const placedAt = (x: number, z: number, height: number): Placed => ({ file, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: Math.max(r + 0.65, bridge ? bridgeFoot(bridge.from) : 0), height })
     return { key: [kind, entry, lang?.color, ...size].join(), make, placedAt }
   }
   // A building of its own, for a plate: at x, y, z from its island's middle. Those that look the same share their baked

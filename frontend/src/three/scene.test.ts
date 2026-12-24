@@ -1,6 +1,7 @@
 // The real city without WebGL: the pixel renderer is a stand-in, and `frames` runs the loop by hand.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type * as THREE from 'three'
+import type { Category } from './layout'
 import type { Place, RepoMap } from './scene'
 
 let loop: (() => void) | null = null
@@ -349,6 +350,62 @@ it('draws a big repo in few calls: buildings that look the same are one batch, a
   frames()
   expect(standing()).toHaveLength(0)
   expect(calls()).toBeLessThan(near / 2)
+})
+
+// The categories the backend gives, by file name.
+const sorted = (map: RepoMap, category: (path: string) => Category): RepoMap => ({ ...map, files: map.files.map((f) => ({ ...f, category: category(f.path) })) })
+
+it('lets a drawbridge down from the entry, a keep or a guild hall, and Ariadne stands at its foot', () => {
+  // How far a building on the plate reaches towards the front, near the ground.
+  const front = (id: string) => {
+    let at: THREE.Object3D | undefined, far = 0
+    seen.scene.traverseVisible((o) => { if (o.userData.fileId === id) at = o })
+    at!.updateWorldMatrix(true, true)
+    const middle = at!.getWorldPosition(at!.position.clone()), v = middle.clone()
+    at!.traverse((o) => {
+      const points = (o as THREE.Mesh).geometry?.getAttribute('position')
+      for (let i = 0; i < (points?.count ?? 0); i++) {
+        v.fromBufferAttribute(points as THREE.BufferAttribute, i).applyMatrix4(o.matrixWorld).sub(middle)
+        if (v.y < 0.2) far = Math.max(far, (v.x + v.z) / Math.SQRT2)
+      }
+    })
+    return { far, guide: guide().getWorldPosition(v).sub(middle).setY(0).length() }
+  }
+  const plate = (paths: string[], category: Category) => {
+    const { city } = build(sorted(repo(paths), (p) => (p.endsWith('.md') ? 'docs' : category)))
+    city.flyTo(paths[0].split('/')[0])
+    frames()
+    return front
+  }
+  for (const [category, entry] of [['classes', 'src/__init__.py'], ['functions', 'src/__init__.py'], ['functions', 'src/index.js']] as const) {
+    const of = plate([entry, ...SRC], category), { far, guide: post } = of(entry)
+    expect(far).toBeGreaterThan(of('src/a.py').far + 0.5)
+    expect(Math.abs(post - far)).toBeLessThan(0.1)
+  }
+  const docs = plate(['src/README.md', 'src/guide.md', ...SRC], 'classes')  // an entry, but no code
+  expect(docs('src/README.md').far).toBeCloseTo(docs('src/guide.md').far)
+  const square = plate(['src/index.js', 'src/A.java', 'src/B.java'], 'classes')  // its corner faces the front
+  expect(square('src/index.js').far).toBeCloseTo(square('src/A.java').far)
+})
+
+it('draws the drawbridges of a big repo in few calls: one look, however many folders have one', () => {
+  const calls = (folders: number) => {
+    const paths = Array.from({ length: 300 }, (_, i) => `pkg${i % folders}/${i < folders ? '__init__' : `f${i}`}.py`)
+    const { city } = build(sorted(repo(paths), () => 'functions'))
+    city.steer('zoom-in')
+    frames()
+    let all = 0, buildings = 0
+    seen.scene.traverseVisible((o) => {
+      if (!(o as THREE.Mesh).isMesh) return
+      all++
+      if (o.userData.files) buildings++
+    })
+    expect(standing()).toHaveLength(300)
+    return { all, buildings }
+  }
+  const six = calls(6)
+  expect(six.all).toBeLessThan(700)
+  expect(calls(12).buildings).toBe(six.buildings)
 })
 
 it('has critters on the islands and on a plate, but none when presenting, with less scenery, reduced motion or a slow device', () => {

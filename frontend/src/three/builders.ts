@@ -560,6 +560,27 @@ export function spire(g: THREE.Group, y: number) {
   g.add(mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(C.cream, C.impact), 0, y + 2.3, 0))
 }
 
+// An entry file's drawbridge, let down: two posts and a beam on the building's front edge, planks from there to the ground,
+// and a chain on each side. from: how far that edge is from the building's middle; sill: how high. It faces +z.
+export const bridgeFoot = (from: number) => from + 0.8
+export function drawbridge(from: number, sill: number) {
+  const g = new THREE.Group(), deck = new THREE.Group(), foot = bridgeFoot(from), long = Math.hypot(foot - from, sill), n = 5
+  deck.position.set(0, sill / 2, (from + foot) / 2)
+  deck.rotation.x = Math.atan2(sill, foot - from)
+  for (let i = 0; i < n; i++) deck.add(box(0.8, 0.07, (long / n) * 0.8, mat(C.sand), 0, 0.03, (long * (i + 0.5)) / n - long / 2))
+  for (const s of [-1, 1]) {
+    deck.add(box(0.08, 0.06, long, mat(C.brown), s * 0.3, -0.02, 0))  // the beams under the planks
+    g.add(box(0.12, 1.1, 0.12, mat(C.brown), s * 0.48, sill + 0.55, from))
+    const top = new THREE.Vector3(s * 0.48, sill + 1, from), end = new THREE.Vector3(s * 0.38, 0.1, foot - 0.1), way = end.clone().sub(top)
+    const chain = mesh(new THREE.CylinderGeometry(0.03, 0.03, way.length(), 5), mat(C.slate))
+    chain.position.copy(top).lerp(end, 0.5)
+    chain.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize())
+    g.add(chain)
+  }
+  g.add(deck, box(1.16, 0.14, 0.16, mat(C.brown), 0, sill + 1.1, from))
+  return g
+}
+
 // A web route's gate on an island's rim: two pillars, a lintel and a banner in its method's colour. It faces out.
 export function gate(color: string) {
   const g = new THREE.Group()
