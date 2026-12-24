@@ -245,7 +245,12 @@ function Archipelago({ repoId, thread, step, impact, change, versions, heat, sel
     const floor = file.sections.findIndex((s) => s.class?.id === jump.id || s.functions.some((fn) => fn.id === jump.id))
     city.enter(file.id, jump.id !== file.id && floor >= 0 ? Math.min(floor, MAX_FLOORS - 1) : undefined)
   }, [city, map, jump, fileOf, islandOf])
-  useEffect(() => { city?.setFog(new Set(islands.map((i) => i.path).filter((p) => !exploredFolders.has(p)))) }, [city, islands, exploredFolders])
+  // What a pull request or a comparison marks must show, so its islands are clear too, while it does.
+  const marked = useMemo(() => {
+    const paths = new Set([...(change?.affected.map((a) => a.path) ?? []), ...(change?.changed.map((p) => p.path) ?? []), ...(versions?.keys() ?? [])])
+    return new Set((map?.files ?? []).flatMap((f) => (paths.has(f.path) ? islandOf.get(f.id) ?? [] : [])))
+  }, [map, change, versions, islandOf])
+  useEffect(() => { city?.setFog(new Set(islands.map((i) => i.path).filter((p) => !exploredFolders.has(p) && !marked.has(p)))) }, [city, islands, exploredFolders, marked])
   return (
     <div className="flex h-full w-full flex-col bg-bg">
       {city && !presenting && (

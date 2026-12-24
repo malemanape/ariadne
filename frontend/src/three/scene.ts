@@ -16,6 +16,7 @@ import { island as buildIsland } from './island'
 import { createLabels, type Label, type Rect } from './labels'
 import { basename, buildingFor, buildingOf, BUILDINGS, canEnter, connections, doorRank, ENTRY_NAMES, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Island, type Spot } from './layout'
 import type { Stop } from './marks'
+import { TINT, type What } from '../compared'
 import { createTurn, GLOW, light, only, PANE, tint, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPace, SLOW } from './pace'
@@ -1190,7 +1191,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   }
   let hot: THREE.MeshLambertMaterial[] = []  // lit windows that breathe at night
   let tagNames: Label[] = []  // "added · signer.py" over the buildings that differ between two versions
-  type Marked = { floors?: Map<string, number[]>; rings?: Map<string, string>; tags?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number> }
+  type Marked = { floors?: Map<string, number[]>; rings?: Map<string, string>; tags?: Map<string, What>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number> }
   let marked: Marked = {}
   function show(marks: Marked) {
     if (marks !== marked) {  // not a repaint
@@ -1242,11 +1243,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       ringGroup.add(ring)
     }
     labels.remove(tagNames)
-    const tag = (text: string, x: number, y: number, z: number, id?: string) =>
-      labels.add('file', text, { at: new THREE.Vector3(x, y, z), parent: world, show: () => !inside && !fading, rank: () => (id && over === id ? -1 : 3.2) })  // pointed at, else after the islands' names
+    const tag = (text: string, x: number, y: number, z: number, id?: string, color?: string) =>
+      labels.add('file', text, { color, at: new THREE.Vector3(x, y, z), parent: world, show: () => !inside && !fading, rank: () => (id && over === id ? -1 : 3.2) })  // pointed at, else after the islands' names
     tagNames = [...tags].flatMap(([id, what]) => {
       const p = standing(id)
-      return p ? [tag(`${what} · ${basename(p.file.path)}`, p.x, p.height + 0.6, p.z, id)] : []
+      return p ? [tag(`${what} · ${basename(p.file.path)}`, p.x, p.height + 0.6, p.z, id, C[TINT[what as What]])] : []
     })
     for (const b of open?.plan.blocks ?? []) {
       const n = b.ids.filter((id) => tags.has(id)).length

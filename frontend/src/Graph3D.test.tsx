@@ -133,3 +133,12 @@ it('gives steps on one floor a single badge, and pins it where the first of them
   fireEvent.click(screen.getByText('g()'))
   expect(onStep).toHaveBeenCalledWith(3)
 })
+
+it('clears the mist over what a pull request changes, and puts it back after', async () => {
+  localStorage.clear()
+  const change = { changed: [{ id: 'b', kind: 'file', name: 'docs/b.md', path: 'docs/b.md', start_line: 1, end_line: 2 }], affected: [] }
+  const { rerender } = render(<Graph3D repoId="r2" thread={[]} heat={null} onSelect={() => {}} change={change} />)
+  await waitFor(() => expect(city.setFog).toHaveBeenLastCalledWith(new Set()))
+  rerender(<Graph3D repoId="r2" thread={[]} heat={null} onSelect={() => {}} />)
+  await waitFor(() => expect(city.setFog).toHaveBeenLastCalledWith(new Set(['docs'])))
+})

@@ -462,3 +462,21 @@ What each unattended step left for the owner, newest last.
 - Frame rate on a real device; only the draw calls are counted.
 - All checks passed: 47 files and 230 frontend tests in one command, 415 backend tests, both linters and the build.
 - `backend/probe_scratch.py` was already there, untracked, when this run started. I didn't open, change or commit it.
+
+## Review in a real browser and database (24 Dec 2026)
+
+Run against Postgres with all 12 migrations, PostgREST, the real backend, and GitHub's API played from clones of real
+repos (itsdangerous, flask, spring-petclinic, the-art-of-command-line). Embeddings and the LLM were stand-ins.
+
+**Works**
+- `011` and `012` run, twice too. A refresh gives the same nodes and edges as a fresh build; one whose swap failed halfway left the old city as it was, and the retry worked.
+- Routes of petclinic (17) and flask (18) all lead to their handlers. Pull request 442 of itsdangerous finds `Serializer.loads`.
+- The clip records (17 s, 3.4 MB in Chromium), the picture saves, and shared links, the chip and `?dev=1` show as meant, on a phone's width too.
+
+**Fixed**
+- Ariadne's portrait had a black face in production builds only: Tailwind drops colours that no class name uses.
+- A second question's answer was written below the edge of the panel. It now comes to the top; on a phone, the page does.
+- In 3D, the islands a pull request or a comparison marks could be under clouds. They are clear while the marks show.
+- The 3D words for "added", "removed" and "changed" have their colour. A long function name no longer runs out of its button.
+
+**Not checked:** Gemini, GitHub's live API, Supabase itself, Firefox and Safari, frame rate on a real device.

@@ -84,6 +84,10 @@ function mostImported(map: RepoMap | null) {
     .map((f) => ({ id: f.id, path: f.path, note: `Imported by ${count(f.id)} ${count(f.id) === 1 ? 'file' : 'files'}` }))
 }
 
+// A new question goes under the earlier ones: bring it to the top of the panel (on a phone, of the page) once, when it
+// appears, so you see its answer being written.
+const toTop = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'start' })
+
 export default function App() {
   const [url, setUrl] = useState('')
   const [repo, setRepo] = useState<Repo | null>(null)
@@ -348,6 +352,8 @@ export default function App() {
     }
   }
 
+  // Its answer lands in a new, longer article: again to the top. Not for one a shared link came with: that opens on the city.
+  const toAsked = useCallback((el: HTMLElement | null) => { if (asked.current) toTop(el) }, [])
   const ask = (e: FormEvent) => {
     e.preventDefault()
     send(question)
@@ -562,7 +568,7 @@ export default function App() {
       {turns.map((t, i) => {
         const path = stepsOf(t)
         return (
-          <article key={i} className="space-y-3 border-t-2 border-slate pt-3">
+          <article key={i} ref={toAsked} className="space-y-3 border-t-2 border-slate pt-3">
             <div className="flex items-start justify-between gap-2">
               <h2 className="text-base">{t.question}</h2>
               {(path.length > 0 || t.compared) && (
@@ -618,7 +624,7 @@ export default function App() {
         )
       })}
       {asking !== null && (
-        <article aria-label={written ? 'The answer so far' : 'Waiting for the answer'} aria-busy className="space-y-3 border-t-2 border-slate pt-3">
+        <article ref={toTop} aria-label={written ? 'The answer so far' : 'Waiting for the answer'} aria-busy className="space-y-3 border-t-2 border-slate pt-3">
           <h2 className="text-base">{asking}</h2>
           {/* Citations stay plain numbers until the answer is done and its thread is known. */}
           {written ? <Answer text={written} /> : <Busy label={waitNote} slow={waitNote === COMPARING ? undefined : "Still thinking. The free AI can take a minute when it's busy…"} />}
