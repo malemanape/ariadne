@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     llm_model: str
     llm_max_retries: int = Field(3, ge=0)  # on 429/503; small, since a user is waiting on /ask
     llm_fallback_model: str | None = None  # same provider; tried when LLM_MODEL stays overloaded (503) after its retries
+    # How long Gemini 3 and later think before answering; unset uses the model's own default. Gemini 2.5 refuses it.
+    llm_thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
     llm_timeout: float = Field(90, gt=0)  # seconds for one LLM call, retries included (to the first piece when streamed)
     supabase_url: str
     supabase_key: str

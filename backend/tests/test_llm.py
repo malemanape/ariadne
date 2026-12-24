@@ -235,3 +235,46 @@ def test_an_error_after_the_reply_began_raises_without_its_message(monkeypatch):
 
 def test_sse_data_joins_an_events_lines():
     assert list(llm.sse_data(["event: x", "data: a", "data:b", "", "", ": comment", "data: c"])) == ["a\nb", "c"]
+
+
+def test_a_silent_model_falls_back_with_half_the_time_left(monkeypatch, sleeps):
+    monkeypatch.setattr(settings, "llm_timeout", 40)
+    monkeypatch.setattr(settings, "llm_fallback_model", "small-model")
+    seen = []
+
+    def handler(request):
+        seen.append((json.loads(request.content)["model"], request.extensions["timeout"]["read"]))
+        if seen[-1][0] == "test-model":
+            raise httpx.ReadTimeout("silent", request=request)
+        return httpx.Response(200, json={"message": {"content": "hi"}})
+
+    monkeypatch.setattr(llm, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert llm.ask_llm("q") == "hi"
+    assert [m for m, _ in seen] == ["test-model", "small-model"] and seen[0][1] <= 20 < seen[1][1] <= 40
+
+
+def test_a_silent_model_without_a_fallback_gets_all_the_time(monkeypatch, sleeps):
+    monkeypatch.setattr(settings, "llm_timeout", 40)
+    calls = []
+
+    def handler(request):
+        calls.append(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("silent", request=request)
+
+    monkeypatch.setattr(llm, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(httpx.ReadTimeout):
+        llm.ask_llm("q")
+    assert len(calls) == 1 and calls[0] > 35
+
+
+def test_gemini_thinking_level_goes_to_the_main_model_only(monkeypatch, sleeps):
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "g-key")
+    monkeypatch.setattr(settings, "llm_max_retries", 0)
+    monkeypatch.setattr(settings, "llm_fallback_model", "small-model")
+    monkeypatch.setattr(settings, "llm_thinking_level", "low")
+    reply = {"candidates": [{"content": {"parts": [{"text": "hmm", "thought": True}, {"text": "h"}, {"text": "i"}]}}]}
+    calls = replies(monkeypatch, httpx.Response(503), httpx.Response(200, json=reply))
+    assert llm.ask_llm("q") == "hi"  # every part of the reply, without the thoughts
+    first, second = (json.loads(c.content) for c in calls)
+    assert first["generationConfig"] == {"thinkingConfig": {"thinkingLevel": "low"}} and "generationConfig" not in second

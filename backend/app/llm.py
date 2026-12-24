@@ -39,18 +39,25 @@ def _timeout(deadline: float) -> httpx.Timeout:
 
 
 def _send(prompt: str, system: str, stream: bool) -> httpx.Response:
-    """One call, retried on 429/503; if LLM_MODEL stays overloaded (503), LLM_FALLBACK_MODEL gets the rest of the time."""
-    deadline = _deadline()
+    """One call, retried on 429/503; if LLM_MODEL stays overloaded (503) or silent for half of LLM_TIMEOUT,
+    LLM_FALLBACK_MODEL gets the rest of the time."""
+    end = _deadline()
     fallback = settings.llm_fallback_model
     models = [settings.llm_model] + ([fallback] if fallback and fallback != settings.llm_model else [])
     for i, model in enumerate(models):
+        last = i == len(models) - 1
+        deadline = end if last else end - settings.llm_timeout / 2
         url, args = _request(prompt, system, stream, model)
         try:
             return send_with_retry(partial(_open if stream else _post, url, args, deadline), settings.llm_max_retries, "LLM", deadline)
         except httpx.HTTPStatusError as e:
-            if e.response.status_code != 503 or i == len(models) - 1 or time.monotonic() >= deadline:
+            if e.response.status_code != 503 or last:
                 raise
             log.warning("LLM %s is overloaded; trying %s", model, models[i + 1])
+        except httpx.TimeoutException:
+            if last:
+                raise
+            log.warning("LLM %s didn't answer in time; trying %s", model, models[i + 1])
     raise AssertionError("unreachable")
 
 
@@ -79,6 +86,8 @@ def _request(prompt: str, system: str, stream: bool, model: str) -> tuple[str, d
         body: dict = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
+        if settings.llm_thinking_level and model == settings.llm_model:  # the fallback may be a model that refuses it
+            body["generationConfig"] = {"thinkingConfig": {"thinkingLevel": settings.llm_thinking_level}}
         method = "streamGenerateContent" if stream else "generateContent"
         args: dict = {"headers": {"x-goog-api-key": gemini_key() or _key("gemini")}, "json": body}
         if stream:
@@ -96,7 +105,11 @@ def ask_llm(prompt: str, system: str = "") -> str:
     """The only place the app talks to an LLM. Provider comes from LLM_PROVIDER."""
     r = _send(prompt, system, stream=False).json()
     if settings.llm_provider == "gemini":
-        return r["candidates"][0]["content"]["parts"][0]["text"]
+        # A long reply can come in several parts; one without any text is an error, as it was with parts[0].
+        texts = [p["text"] for p in r["candidates"][0]["content"]["parts"] if "text" in p and not p.get("thought")]
+        if not texts:
+            raise KeyError("no text")
+        return "".join(texts)
     if settings.llm_provider == "groq":
         return r["choices"][0]["message"]["content"]
     return r["message"]["content"]
