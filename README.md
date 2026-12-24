@@ -67,7 +67,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 - **Spot the hotspots.** Files shaded by how many of the latest 30 commits changed them, so you see where work and risk gather.
 - **Take the tour.** Key files in reading order (entry points first, then the most-imported), one stop at a time with a short blurb.
 - **Explore your way.** 2D graph (Files / Functions), 3D city, or a plain **List**; `Ctrl K` jumps to any file or function.
-- **See the web routes.** FastAPI and Flask decorators become route nodes like `GET /users`, linked to their handlers (and gates in the 3D city).
+- **See the web routes.** Routes of FastAPI, Flask, Django, Express and Spring become nodes like `GET /users`, linked to their handlers, also in another file (and gates in the 3D city).
 - **Watch indexing happen.** Fetching → Parsing → Embedding → Ready, streamed live.
 - **Keep it current.** "Refresh from GitHub" in the Menu indexes only the files that changed since the city was built. The old city stays open until the new one is complete.
 

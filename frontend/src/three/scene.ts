@@ -384,8 +384,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     ray.setFromCamera(ndc, camera)
     return ray.intersectObjects(targets, true)
   }
-  const fnNames = new Map(map.files.flatMap((f) => f.sections.flatMap((s) => s.functions.map((fn) => [fn.id, fn.name]))))
-  const handlerOf = (r: Route) => `${r.handler && fnNames.has(r.handler) ? `${fnNames.get(r.handler)}() in ` : ''}${basename(r.path)}`
+  // What a route can lead to: "show()", or a Django class view, "Show".
+  const handlers = new Map(map.files.flatMap((f) => f.sections.flatMap((s): [string, string][] => [...(s.class ? [[s.class.id, s.class.name] as [string, string]] : []), ...s.functions.map((fn): [string, string] => [fn.id, `${fn.name}()`])])))
+  const handlerOf = (r: Route) => `${r.handler && handlers.has(r.handler) ? `${handlers.get(r.handler)} in ` : ''}${basename(r.path)}`
   // On a plate: the building or gate under the pointer (a gate leads to a route's handler, or to another folder).
   // or the walled block. Out over the archipelago: the island.
   function pickAt(e: PointerEvent): { keep?: Placed; gate?: Route; plate?: string } {

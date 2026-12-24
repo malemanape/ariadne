@@ -11,7 +11,7 @@ import re
 
 import tree_sitter_language_pack as pack
 
-from app.lang import imports
+from app.lang import imports, routes
 from app.lang.base import LanguageSpec, Node, resolve_nothing
 
 log = logging.getLogger(__name__)
@@ -57,13 +57,29 @@ def parse(language: str, path: str, source: str, extract=None) -> list[Node]:
     file_node = Node("file", path, path, 1, max(1, len(lines)), source, (extract or _no_imports)(source))
     try:
         # shortcut: a grammar not yet cached is downloaded on first use; offline, those files index as plain text.
-        result = pack.process(source, pack.ProcessConfig(language=_grammar(language, path), structure=True, symbols=True))
+        grammar = _grammar(language, path)
+        result = pack.process(source, pack.ProcessConfig(language=grammar, structure=True, symbols=True))
+        # shortcut: Spring in Kotlin isn't read, as its tree has other names; add it when a Kotlin repo needs gates.
+        worth = {"javascript": routes.JS_WORTH, "java": routes.SPRING_WORTH}.get(language) if grammar != "kotlin" else None
+        root = routes.parser(grammar).parse(source.encode()).root_node if worth and worth.search(source) else None
     except (pack.Error, OSError, RuntimeError) as e:  # a grammar that will not load or parse: no structure, not a failure
         log.warning("No structure for %s (%s): %s", path, language, e)
         return [file_node]
     defs = list(_walk(result.structure, "", lines, path))
     if language == "go":
         defs = _go(defs, result.symbols, lines, path)
+    if root is not None and language == "javascript":
+        file_node.registers = routes.express(root)
+        known = {(d.name.rpartition(".")[2], d.start_line) for d in defs}
+        for name, n in routes.js_functions(root):
+            start, end = n.start_point.row + 1, n.end_point.row + 1
+            if (name, start) not in known:
+                defs.append(Node("function", name, path, start, end, "\n".join(lines[start - 1 : end])))
+    elif root is not None:
+        mapped = routes.spring(root)
+        for d in defs:
+            if d.kind == "function":
+                d.routes = mapped.get((d.start_line, d.name.rpartition(".")[2]), [])
     defs.sort(key=lambda n: (n.start_line, n.name))
     return [file_node, *defs]
 

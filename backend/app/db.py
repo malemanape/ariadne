@@ -14,7 +14,7 @@ _client = httpx.Client(base_url=f"{settings.supabase_url.rstrip('/')}/rest/v1", 
 
 _RETURN = {"Prefer": "return=representation"}
 # Node fields the parser fills that only become edges, never columns.
-NOT_STORED = {"calls", "routes", "handler", "refs"}
+NOT_STORED = {"calls", "routes", "handler", "registers", "targets", "refs"}
 
 
 def _send(method: str, path: str, **kwargs):

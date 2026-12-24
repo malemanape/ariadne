@@ -44,6 +44,13 @@ def test_routes_name_their_handler():
     ]
 
 
+def test_a_gate_stands_by_its_handler_not_where_the_route_is_written():
+    routes = [node("r1", "route", "ANY /x", "urls.py", 3), node("r2", "route", "ANY /y", "urls.py", 4)]
+    handles = [{"source_id": "r1", "target_id": "g"}, {"source_id": "r2", "target_id": "c1"}]  # c1: a class view
+    out = repo_map.build(FILES, CLASSES, FUNCTIONS, CONTAINS, {}, {}, routes, handles)
+    assert [(r["path"], r["handler"]) for r in out["routes"]] == [("a.py", "g"), ("a.py", "c1")]
+
+
 def test_deeper_doc_sections_share_their_top_headings_floor():
     sections = [node("s2", "section", "Use › v1.0", "a.md", 5), node("s3", "section", "Use › v1.0 › Keys", "a.md", 9)]
     contains = [{"source_id": "f", "target_id": "s1"}, {"source_id": "s1", "target_id": "s2"}, {"source_id": "s2", "target_id": "s3"}]

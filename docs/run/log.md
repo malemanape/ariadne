@@ -244,3 +244,37 @@ What each unattended step left for the owner, newest last.
 **Not tested**
 - A real repo: only small samples, since indexing writes to the live database. Good ones to try are `go-chi/chi` (its `middleware` folder should link to the root), `square/javapoet`, and any Next.js app that uses `@/`.
 - Retrieval scores: not measured. The change adds links only when a repo is indexed again.
+
+## 11.2 More framework routes (24 Dec 2026)
+
+**What changed**
+- **Express** (JavaScript and TypeScript): `app.get("/x", show)`, `router.route("/x").get(…).post(…)` and `app.use("/x", router)`. **Django:** `path`, `re_path`, `url` and `include` in URL lists. **Spring** (Java): `@GetMapping` and the like, under their class's `@RequestMapping`.
+- Paths are joined across files: a route in `routes/users.js` mounted at `/api/users` shows as `GET /api/users/:id`. The link goes to the handler in its own file. A gate now stands by its handler, not by the file that lists the route.
+- Functions written as `exports.show = …`, in `module.exports = { … }`, or in a wrapper (`const show = asyncHandler(async (req, res) => …)`) now get their own node. The parser missed them, and most Express controllers look like that. So Node cities get more rooms.
+- A Django route can lead to a class view. The 2D function view shows that class, and the list and the gate's hover text name it.
+- Two Java methods with the same name are told apart by their line, so a route leads to the right one.
+
+**Needs you**
+- Delete `backend/probe_scratch.py`. It is a scratch file of mine with one comment in it; deleting it was refused. It isn't committed.
+- Cities built before this have none of the new gates. Refresh skips a repo whose commit hasn't changed, so empty its `commit_sha` and refresh, or delete its row and build it again.
+
+**Decisions to check**
+- Django, `app.all` and a `@RequestMapping` without a method show as `ANY /x`, since the code names no method there. Such a gate is plum, the colour other methods already had. The spec only sets blue for GET and green for POST.
+- An Express handler written on the spot (`app.get("/", (req, res) => …)`) has no link: the route's own code is the handler. Its gate stands by the file it is in.
+- Only something made with `express()` or `Router()` counts as an app or router, or a name `app` or `router` that comes from the repo itself. That keeps out `axios.get("/x")`, but also routers made by other packages.
+- A router mounted in more than 5 places shows under the first 5.
+- CI now downloads the JavaScript, TypeScript and Java grammars before the tests. A machine without them skips those tests.
+
+**Known limits**
+- Paths that aren't plain text (a constant, a regular expression, a template with a value in it) give no gate. A mount written that way is ignored, so its routes show without that part of the path.
+- Not read: Django REST framework's `router.register`, URL lists built inside a function, Spring in Kotlin, Spring mappings on an interface, and handlers reached through an `index.js` that only passes them on.
+- FastAPI's `include_router(prefix=…)` and Flask's `register_blueprint(url_prefix=…)` in another file are still not joined, as before.
+
+**Migrations to run:** none. Routes need `004_routes.sql`, as before.
+
+**Not tested**
+- A real repo: only small samples, since indexing writes to the live database. Good ones to try are `spring-projects/spring-petclinic`, a Django app with several `urls.py` files, and an Express app with a `routes/` folder.
+- On screen: how a city with many gates looks, and the plum `ANY` gates.
+- The new CI step: it hasn't run yet.
+- Retrieval scores: not measured. The change only matters for repos that are indexed again.
+- Running a small script to look at the syntax trees, and listing the grammar cache, were refused; the tests did that job instead.
