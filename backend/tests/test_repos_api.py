@@ -60,6 +60,19 @@ def test_existing_repo_is_returned_not_reindexed(api):
     assert calls["opened"] == ["old"]  # so the clean-up keeps it
 
 
+def test_a_shared_link_opens_a_city_but_never_builds_one(api, monkeypatch):
+    client, calls, state = api
+    monkeypatch.setattr(main, "INDEX_LIMIT", (0, 3600))  # not even counted
+    link = {"url": "https://github.com/o/r", "build": False}
+    for existing in (None, {"id": "old", "status": "failed"}):
+        state["existing"] = existing
+        r = client.post("/repos", json=link, headers={"X-Gemini-Key": "AIza-visitor-0123456789"})
+        assert r.status_code == 404 and r.json()["detail"] == main.NOT_BUILT
+    assert calls["created"] == calls["deleted"] == calls["tasks"] == []
+    state["existing"] = {"id": "old", "status": "ready"}
+    assert client.post("/repos", json=link).json()["id"] == "old"
+
+
 def test_failed_repo_is_recreated(api):
     client, calls, state = api
     state["existing"] = {"id": "old", "status": "failed"}
@@ -153,6 +166,24 @@ def test_identical_questions_are_cached_and_skip_the_limit(api, monkeypatch):
     assert asked == ["How does X work?"]  # second one came from the cache, and the limit of 1 wasn't hit
     r = client.post(f"/repos/{ID}/ask", json={"question": "Something else?"})
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+
+
+def test_looking_for_a_saved_answer_never_asks(api, monkeypatch):
+    client, _, _ = api
+    asked = []
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: asked.append(q) or {"answer": "A"})
+    monkeypatch.setattr(main, "ASK_LIMIT", (1, 60))
+
+    def saved(**more):
+        return client.post(f"/repos/{ID}/saved-answer", json={"question": "how does X  work?"} | more)
+
+    assert saved().status_code == 200 and saved().json() is None
+    assert asked == []
+    client.post(f"/repos/{ID}/ask", json={"question": "How does X work?"})  # looking hasn't used up the limit of 1
+    assert saved().json() == {"answer": "A"} and saved(dev=True).json()["stats"]["from_cache"] is True
+    assert saved(node_id=ID).json() is None  # about one piece of code: another question
+    assert asked == ["How does X work?"]
 
 
 def test_a_question_about_what_is_in_view_gets_that_node_and_its_own_cached_answer(api, monkeypatch):

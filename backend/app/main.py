@@ -66,6 +66,7 @@ NEEDS_KEY_TO_REFRESH = "Refreshing a city needs your own free Gemini key, like b
 NO_REFRESH = "Refresh isn't set up on this server yet."  # migrations/012_refresh.sql hasn't been run
 NEEDS_KEY_TO_ASK = "This city runs on your own free Gemini key. Add one to ask questions, or try an example repo without one."
 FREE_QUESTIONS_USED = "You've used today's free questions. Add your own free Gemini key to keep asking, or come back tomorrow."
+NOT_BUILT = "Nobody has built this city yet, or it was cleared away after a quiet month. You can build it now."
 NO_ANSWER = "The AI gave no answer this time. Try again, or word it differently."
 GONE = "This city isn't here any more. Try again from the start screen to rebuild it."
 MAX_QUESTION = 500  # characters
@@ -73,6 +74,7 @@ MAX_QUESTION = 500  # characters
 
 class RepoIn(BaseModel):
     url: str = Field(max_length=300)
+    build: bool = True  # False: opened from a shared link, which may show a city but never start (and pay for) one
 
 
 class AskIn(BaseModel):
@@ -177,6 +179,8 @@ def add_repo(body: RepoIn, request: Request):
         except httpx.HTTPError as e:  # opening it matters more
             log.warning("Couldn't note that %s was opened (run migrations/009_ship.sql?): %s", url, e)
         return existing
+    if not body.build:
+        raise HTTPException(404, NOT_BUILT)
     _allow_indexing(request, NEEDS_KEY_TO_BUILD)  # only new indexing costs quota; known repos above are free
     if existing:
         db.delete_repo(existing["id"])  # retry a failed index from scratch
@@ -248,16 +252,29 @@ async def repo_events(repo_id: UUID):
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
+def _answer_key(body: AskIn) -> str:
+    """Same question (case and spacing ignored) + same thing in view -> the same answer."""
+    same = " ".join(body.question.lower().split()) + (f"\n{body.node_id}" if body.node_id else "")
+    return "ask:" + hashlib.sha256(same.encode()).hexdigest()
+
+
+@app.post("/repos/{repo_id}/saved-answer")
+def saved_answer(repo_id: UUID, body: AskIn) -> dict | None:
+    """The cached answer to a question, or null. A shared link looks here, so opening one never calls the AI. It's a POST
+    to keep the question out of the access log."""
+    start = time.monotonic()
+    cached = _cached(_ready_repo(repo_id)["id"], _answer_key(body))
+    return cached and _measured(cached, {}, start, body.dev, from_cache=True)
+
+
 @app.post("/repos/{repo_id}/ask")
 def ask(repo_id: UUID, body: AskIn, request: Request):
     """The answer as JSON; or, with `Accept: text/event-stream`, as it's written (see _answer_events)."""
     start = time.monotonic()
     repo = _ready_repo(repo_id)
     streaming = "text/event-stream" in request.headers.get("accept", "")
-    # Same repo + same question (case and spacing ignored) + same thing in view -> the same answer, free and not rate-limited.
-    same = " ".join(body.question.lower().split()) + (f"\n{body.node_id}" if body.node_id else "")
-    key = "ask:" + hashlib.sha256(same.encode()).hexdigest()
-    if (cached := _cached(repo["id"], key)) is not None:
+    key = _answer_key(body)
+    if (cached := _cached(repo["id"], key)) is not None:  # free and not rate-limited
         cached = _measured(cached, {}, start, body.dev, from_cache=True)
         return _sse([_event("delta", {"text": cached["answer"]}), _event("done", cached)]) if streaming else cached
     viewed = _node_or_404(repo_id, body.node_id) if body.node_id else None
