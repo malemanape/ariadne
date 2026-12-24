@@ -12,6 +12,7 @@ vi.mock('./pixel', () => ({
   },
 }))
 const { createCity } = await import('./scene')
+const { C } = await import('./palette')
 
 const file = (path: string, floors = 1) => ({ id: path, path, lines: 9, sections: Array.from({ length: floors }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [{ id: `${path}#f${i}`, name: `f${i}` }] })) })
 const repo = (paths: string[], imports: [string, string][] = []): RepoMap => ({
@@ -198,6 +199,37 @@ it('follows a thread into another folder by way of the islands, and stays on the
   expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
 })
 
+it('leaves earlier threads on the ground as one mesh, on the islands and on a plate, but not inside a building', () => {
+  const strands = () => {
+    const found: THREE.Mesh[] = []
+    seen.scene.traverseVisible((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
+      if (m?.type === 'MeshBasicMaterial' && `#${m.color.getHexString()}` === C.plum) found.push(o as THREE.Mesh)
+    })
+    return found
+  }
+  const size = () => strands()[0].geometry.getAttribute('position').count
+  const { city } = build()
+  frames(1)
+  expect(strands()).toHaveLength(0)
+  city.setStrands([['src/a.py', 'src/b.py'], ['src/b.py', 'lib/x.py'], ['lib/x.py', 'lib/y.py']])
+  expect(strands()).toHaveLength(1)
+  city.flyTo('src')
+  frames()
+  expect(strands()).toHaveLength(1)
+  const withGate = size()
+  city.setStrands([['src/a.py', 'src/b.py'], ['lib/x.py', 'lib/y.py']])  // the second is on another plate
+  expect(size()).toBeLessThan(withGate)
+  city.enter('src/a.py')
+  frames()
+  expect(strands()).toHaveLength(0)
+  city.flyTo(null)
+  frames(10)
+  expect(strands()).toHaveLength(1)
+  city.setStrands([])
+  expect(strands()).toHaveLength(0)
+})
+
 it('draws a big repo in few calls: buildings that look the same are one batch, and far islands plain roofs', () => {
   const { city } = build(repo(Array.from({ length: 300 }, (_, i) => `pkg${i % 6}/f${i}.py`)))
   const calls = () => {
@@ -210,6 +242,8 @@ it('draws a big repo in few calls: buildings that look the same are one batch, a
   const near = calls()
   expect(standing()).toHaveLength(300)
   expect(near).toBeLessThan(700)  // it was about 40 per building
+  city.setStrands(Array.from({ length: 40 }, (_, i) => [`pkg${i % 6}/f${i}.py`, `pkg${(i + 1) % 6}/f${i + 1}.py`]))
+  expect(calls()).toBe(near + 1)  // all the earlier threads: one more
   for (let i = 0; i < 8; i++) city.steer('zoom-out')
   frames()
   expect(standing()).toHaveLength(0)

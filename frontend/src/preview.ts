@@ -3,7 +3,7 @@
 import './index.css'
 import { api } from './api'
 import { createCity, type RepoMap } from './three/scene'
-import { marks } from './three/marks'
+import { marks, strands } from './three/marks'
 import type { Category } from './three/layout'
 import { createStage, type StageKind } from './three/stage'
 import type { Impact } from './Graph'
@@ -46,6 +46,8 @@ city.setMood(m.mood)
 city.show(m)
 city.setThread(impact ? [] : m.walk)
 city.pulse(m.pulse)
+// ?past=<path>,<path>;<path>,<path>,... (earlier questions' threads)
+city.setStrands(strands(map, (q.get('past') ?? '').split(';').map((t) => t.split(',').map((p) => ({ node_id: '', file_path: p })))))
 const enter = byPath.get(q.get('enter') ?? '')
 if (enter) city.enter(enter)
 if (q.has('floor')) city.focus(Number(q.get('floor')))  // ?enter=...&floor=<n>

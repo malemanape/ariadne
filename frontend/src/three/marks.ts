@@ -52,6 +52,16 @@ export function stops(map: RepoMap, thread: ThreadStep[]): Stop[] {
   })
 }
 
+// The ways other questions' threads went, file to file. Each way once, whichever threads took it and in either direction.
+export function strands(map: RepoMap, past: ThreadStep[][]) {
+  const ways = new Map<string, [string, string]>()
+  for (const thread of past) {
+    const files = stops(map, thread).flatMap((s) => (s ? [s.file] : []))
+    files.slice(1).forEach((to, i) => { if (to !== files[i]) ways.set([files[i], to].sort().join('\n'), [files[i], to]) })
+  }
+  return [...ways.values()]
+}
+
 export function marks(map: RepoMap, { thread, step, impact, change, versions, heat }: {
   thread: ThreadStep[]; step?: number; impact?: Impact | null; change?: Change; versions?: Map<string, What>; heat?: Record<string, number> | null
 }): Marks {

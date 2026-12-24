@@ -960,12 +960,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const { x, z } = plan.blocks.find((b) => b.ids.includes(id)) ?? planOf(key).gates.find((g) => g.to === (up ?? to.island)) ?? edgeAt(Math.atan2(to.x - isl.x, to.z - isl.z), plan.half)
     return new THREE.Vector3(isl.x + x, 1.6, isl.z + z)
   }
+  const pixel = () => (camera.top - camera.bottom) / (container.clientHeight || 1) / (open ? frameOf(open.key).zoom : 1)  // world units per CSS pixel, seen whole
   // One run of arcs through `pts`, walked as far as point `reached`.
   function drawRun(pts: THREE.Vector3[], reached: number) {
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
     const n = Math.max(60, Math.round(curve.getLength() * 6)), all = curve.getPoints(n)
     const cut = Math.round((Math.max(0, reached) / (pts.length - 1)) * n)
-    const unit = ((camera.top - camera.bottom) / (container.clientHeight || 1) / (open ? frameOf(open.key).zoom : 1)) * (thick ? 1.4 : 1)  // world units per CSS pixel, seen whole
+    const unit = pixel() * (thick ? 1.4 : 1)
     const tube = (points: THREE.Vector3[], r: number, m: THREE.Material, order: number) => {
       const c = new THREE.CatmullRomCurve3(points), t = new THREE.Mesh(new THREE.TubeGeometry(c, points.length * 2, r, 8), m)
       t.renderOrder = order
@@ -988,6 +989,27 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       }
     }
     tube(all, unit * 2, ghostMat, 63)
+  }
+  // Other questions' threads: thin, dim lines on the ground from door to door, all of them one mesh. On a plate, a way
+  // to a file elsewhere runs to where the thread would leave it.
+  const past = new THREE.Group(), pastMat = new THREE.MeshBasicMaterial({ color: C.plum }), PAST_Y = 0.2  // plum: no ground has it; the height clears the curbs
+  world.add(past)
+  let pastWays: [string, string][] = []
+  function drawStrands() {
+    past.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+    past.clear()
+    const tubes = new THREE.Group(), r = pixel() * 2
+    for (const [a, b] of pastWays) {
+      const from = standing(a), to = standing(b), here = from ?? to
+      if (!here) continue
+      const pts = from && to ? floorPath(from, to, PAST_Y) : [door(here, PAST_Y), wayOut(from ? b : a).setY(PAST_Y)]
+      tubes.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * 2, r, 4), pastMat))
+    }
+    if (tubes.children.length) past.add(bake(tubes))
+  }
+  function setStrands(ways: [string, string][]) {
+    pastWays = ways
+    drawStrands()
   }
   // One knot per step (null: not in the city) and the current one, 0-based; then the HTML knots to pin over them.
   function setKnots(stops: Stop[], current: number) {
@@ -1055,6 +1077,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     show(marked)
     stand()
     drawThread()
+    drawStrands()
   }
 
   let mood: Mood = 'golden'
@@ -1383,6 +1406,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     guide.group.scale.setScalar(Math.min(3, Math.max(0.7, (GUIDE_PX * seen) / (container.clientHeight || 1) / GUIDE_H)))
     placePlaque()
     yarn.visible = !inside && !leap
+    past.visible = !inside
+    past.position.y = open ? open.group.position.y : 0  // it comes up with its plate
     moveLeap(t)
     sky.follow(camera)
     px.render(scene, camera)
@@ -1399,6 +1424,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     steer,
     setThread,
     setKnots,
+    setStrands,
     pinKnots(els: (HTMLElement | null)[]) { pins = els },
     keepOut(boxes: () => Rect[]) { avoid = boxes },  // screen boxes over the scene that names must not go under
     setFocus(on: boolean) { veil.visible = on },
