@@ -216,3 +216,31 @@ What each unattended step left for the owner, newest last.
 - A link opened while the free server sleeps: the start screen shows its waking steps meanwhile. If the request gives up first, "Try again" keeps the question.
 - Repo names in the address are case-sensitive, as saved. Copied links are always right; one typed by hand in another case says the city isn't built.
 - Some commands were refused (inline Python, `cd` followed by git or grep). The edit tool and separate commands did the same; no check was left out.
+
+## 11.1 Language gaps (24 Dec 2026)
+
+**What changed**
+- **TypeScript / JavaScript:** `paths` and `baseUrl` from any `tsconfig*.json` or `jsconfig*.json` in the folders above a file, the nearest first. Comments and trailing commas in them are fine; a broken one gives no aliases and doesn't stop the build.
+- **Go:** `go.mod` is now fetched and shown (a workshop, like other config files). An import of the module's own name links to its root package, also when the module sits in a folder of the repo.
+- **Java / Kotlin:** a type used without an import links to the file of that name in the same package: next to it, or under another source root (`src/test` to `src/main`). Names in comments and strings don't count.
+- Also fixed: importing an index file by its name (`./ui/index.js`) gave no link.
+- `go.mod` and tsconfig files at the top of the repo now come right after Python under the 300-file cap. Before, a big app's `tsconfig.json` came after `src/` and was cut.
+
+**Needs you**
+- Cities built before this keep their old links. Refresh skips a repo whose commit hasn't changed, so to apply this at once empty the repo's `commit_sha` and refresh, or delete its row and build it again.
+
+**Decisions to check**
+- A same-package use is saved as an `imports` link, though the code has no import line. That needs no migration, and the map, tour and blast radius use it as they are. Java cities will show more roads.
+- Java names are found with regular expressions, as the imports of these languages already were, not with tree-sitter. They go by the usual spelling and by file name: a second class inside another class's file is missed.
+- An import that starts with the module's name in `go.mod` now links to exactly that folder or to nothing. Before, it could land on another folder with the same ending. Other Go imports resolve as before.
+
+**Known limits**
+- `extends` in a tsconfig isn't followed. A base config in a folder above is found anyway; one in a package or a sibling folder isn't. Aliases set only in Vite or webpack aren't read.
+- A city of one folder (`/tree/HEAD/<path>`) doesn't see a `go.mod` or `tsconfig.json` above that folder.
+- A link to a Go package goes to one of its files, as before.
+
+**Migrations to run:** none.
+
+**Not tested**
+- A real repo: only small samples, since indexing writes to the live database. Good ones to try are `go-chi/chi` (its `middleware` folder should link to the root), `square/javapoet`, and any Next.js app that uses `@/`.
+- Retrieval scores: not measured. The change adds links only when a repo is indexed again.

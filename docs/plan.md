@@ -123,7 +123,7 @@ Today only `.py` files are fetched, so a docs-only or skills repo indexes nothin
   `app/lang/generic.py` uses the pack's tree-sitter structure extraction (grammars download on first use; a grammar that won't load leaves the file plain). Checked on `rs/xid` and `lukeed/clsx`.
 - ✅ **6.6 Imports, one language at a time:** JS/TS, then Java, Go, Rust, C/C++. Each its own small resolver with tests.
   **Done when:** each language's sample repo shows correct import edges.
-  `app/lang/imports.py`; checked on ky (TS), javapoet, chi, anyhow, cJSON. Gaps: Java same-package references (no import), a Go module's root package (needs go.mod), TS path aliases.
+  `app/lang/imports.py`; checked on ky (TS), javapoet, chi, anyhow, cJSON. Its gaps (Java same-package references, a Go module's root package, TS path aliases) were closed in 11.1.
 - ✅ **6.7 Other shapes:** config files (`.yaml`, `.json`, `.toml`: top-level keys), notebooks (cells as floors), binaries as sealed markers.
 
 ## Phase 7 — The archipelago (3D)
@@ -200,8 +200,9 @@ Design: `docs/design/pixel-3d.md` and the Claude Design canvas "Ariadne smooth p
 
 ## Phase 11 — Bigger features (Stage H)
 Each on its own branch, with a mockup or screenshot in `docs/design/` when it adds a screen.
-- **11.1 Language gaps:** Java same-package references, a Go module's root package (`go.mod`), TypeScript path aliases (`tsconfig.json`).
+- ✅ **11.1 Language gaps:** Java same-package references, a Go module's root package (`go.mod`), TypeScript path aliases (`tsconfig.json`).
   **Done when:** each has a resolver test on a small sample that fails without it.
+  Checked (24 Dec 2026) by tests on small samples; not yet on a real repo. No migration; cities built before need a rebuild to show the new links.
 - **11.2 More framework routes:** Express, Spring and Django URLconf as gates, like FastAPI and Flask.
   **Done when:** each framework's sample shows its routes with an edge to the right handler.
 - **11.3 MCP server:** `uv run python -m app.mcp_server` (stdio, runs locally with the owner's `.env`): tools to list repos, search, read a node, get the callers and callees, and the blast radius. Read-only and no LLM calls: the calling agent does the thinking. The `mcp` Python package is the one new dependency this plan allows.
