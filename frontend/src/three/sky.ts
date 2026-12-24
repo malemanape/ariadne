@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 import { instances } from './bake'
 import { rng } from './builders'
-import type { Mood } from './mood'
+import { level, tint, type Blend, type Mood } from './mood'
 import { C } from './palette'
 
 type Ramp = { above: [string, string, string, string, string]; below: [string, string, string, string]; disc: [string, string]; moon: boolean }
@@ -112,10 +112,10 @@ export function createSky(scene: THREE.Scene, islands: Circle[], span: number) {
   const feet = new THREE.Group()  // these don't drift
   scene.add(back, bounce, sea, near, feet)
 
-  const paint = (mats: THREE.MeshLambertMaterial[], t: Tones) => mats.forEach((m, i) => {
-    m.color.set(t[i][0])
-    m.emissive.set(t[i][1])
-    m.emissiveIntensity = i === 2 ? 0.3 : 0.15
+  const puffs = (mats: THREE.MeshLambertMaterial[], b: Blend, of: (m: Mood) => Tones) => mats.forEach((mat, i) => {
+    tint(mat.color, b, (m) => of(m)[i][0])
+    tint(mat.emissive, b, (m) => of(m)[i][1])
+    mat.emissiveIntensity = i === 2 ? 0.3 : 0.15
   })
   const away = new THREE.Vector3()
   return {
@@ -128,17 +128,16 @@ export function createSky(scene: THREE.Scene, islands: Circle[], span: number) {
     bank(at0: [number, number, number, number][]) {
       feet.add(instances(cloud(211, seaTones), at0.map(([x, py, z, s], i) => at(x, py, z, s, i * 1.7))))
     },
-    setMood(mood: Mood) {
-      const r = RAMPS[mood], c = CLOUDS[mood]
-      r.above.forEach((h, i) => uniforms.above.value[i].set(h))
-      r.below.forEach((h, i) => uniforms.below.value[i].set(h))
-      uniforms.disc.value.set(r.disc[0])
-      uniforms.ring.value.set(r.disc[1])
-      uniforms.moon.value = r.moon ? 1 : 0
-      paint(nearTones, c.near)
-      paint(seaTones, c.sea)
-      bounce.color.set(c.bounce[0])
-      bounce.intensity = c.bounce[1]
+    paint(b: Blend) {
+      uniforms.above.value.forEach((c, i) => tint(c, b, (m) => RAMPS[m].above[i]))
+      uniforms.below.value.forEach((c, i) => tint(c, b, (m) => RAMPS[m].below[i]))
+      tint(uniforms.disc.value, b, (m) => RAMPS[m].disc[0])
+      tint(uniforms.ring.value, b, (m) => RAMPS[m].disc[1])
+      uniforms.moon.value = level(b, (m) => (RAMPS[m].moon ? 1 : 0))  // the stars come out with it
+      puffs(nearTones, b, (m) => CLOUDS[m].near)
+      puffs(seaTones, b, (m) => CLOUDS[m].sea)
+      tint(bounce.color, b, (m) => CLOUDS[m].bounce[0])
+      bounce.intensity = level(b, (m) => CLOUDS[m].bounce[1])
     },
     follow(camera: THREE.OrthographicCamera) {
       uniforms.horizon.value = horizonAt(Math.asin(-camera.getWorldDirection(away).y))

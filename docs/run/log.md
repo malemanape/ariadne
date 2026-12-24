@@ -359,3 +359,106 @@ What each unattended step left for the owner, newest last.
 - Real GitHub: a request to its public API was refused in this run, so short commit hashes, tags and branch names with a slash are tested on a mocked GitHub only. A good first try is `pallets/itsdangerous`, `2.1.0` with `main`.
 - How it looks in a browser, 3D and phones included.
 - `npx vitest run --maxWorkers=3` passed as one command (46 files, 211 tests). After the last small edits the same tests ran as three shards and passed.
+
+## 12.1 Faded past threads (24 Dec 2026)
+
+**What changed**
+- In 3D, while an answer's thread shows, the threads of your other questions stay on the ground as thin, dim lines from door to door, over the bridges and stepping stones between islands. On a folder's plate, a line to a file elsewhere runs to the gate or walled block it leaves by. The Legend says what the lines are.
+- All of them are one mesh. In the test with 300 files, 40 lines add exactly one draw call.
+- Nothing about them moves, so reduced motion needs no special case.
+- `preview.html` takes `?past=a.py,b.py;b.py,c.py` for screenshots.
+
+**Decisions to check**
+- They are plain `plum` with no outline, 4 px wide against the thread's 11. The spec only says "thin and faded". `plum` because no district ground has that colour.
+- At most the 5 latest, and a way that several threads took is drawn once. No numbers and no direction on them, and they don't react to a click: "Show thread" in the panel brings one back.
+- They show in Thread mode only, and not while presenting, recording a clip or on a tour. "Hide thread" hides them too.
+- 3D only: the 2D view and the List have no ground, so nothing changed there.
+
+**Known limits**
+- A thread that stays inside one file leaves no line.
+- In a repo big enough for regions, the region map shows none; they are inside a region.
+- A line runs straight across a plaza or plate, so a building in between hides part of it.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: starting a dev server was refused in this run. Please check that the lines are visible but quieter than the thread. The colour (`pastMat`) and height (`PAST_Y`) are next to each other in `scene.ts`; the Legend's swatch in `Graph3D.tsx` should match the colour.
+- Frame rate on a real device; only the draw calls are counted.
+- Running Python scripts inline was refused too, so all edits were made with the edit tool. `npx vitest run --maxWorkers=3` passed as one command (46 files, 215 tests); after the last small edits the same tests ran as three shards and passed.
+
+## 12.2 Sky changes between modes (24 Dec 2026)
+
+**What changed**
+- In 3D, switching modes now takes the sky from one mood to the next in one second: Hotspots fades the sunset to night and the stars come out, Blast radius turns the sun red, and going back does the reverse. The clouds, the lights and the sky in a building's windows turn with it. The region map of a huge repo does the same.
+- Switching again halfway carries on from the colours on screen, so nothing jumps.
+- It adds nothing to draw. The colours are mixed only during that second; after it, no extra work is done.
+
+**Decisions to check**
+- With reduced motion the sky changes at once, as before.
+- A view that opens in a mode (3D opened while on Hotspots, or a jump to another region) starts in that mood, without the fade.
+- What marks the mode still changes at once: lit windows, rings, Ariadne's lantern, and birds or fireflies. Only the sky and the light take the second.
+- Blast radius turns red when a file or function is picked, not when its tab is clicked: that is when the mood already changed.
+- The length is `TURN_S` in `three/mood.ts`.
+
+**Known limits**
+- The pixel pass snaps every colour to the palette, so the fade shows as dithered steps rather than a smooth blend.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: not opened in a browser. Please watch the change from sunset to night halfway through, where the moon and sun share one disc.
+- Frame rate on a real device.
+- Git commands combined with a folder change were refused, so git ran on its own from inside the repo. All checks passed: 46 files and 221 frontend tests in one command, 415 backend tests, both linters and the build.
+
+## 12.3 Ariadne reacts (24 Dec 2026)
+
+**What changed**
+- **She looks up.** In 3D, when a step lights a floor, she walks to that building, turns to it and tilts her head up for about a second and a half, then turns back. If the step is in another folder, she waits until its plate is up.
+- **She steps back.** In Blast radius, once the Minotaur's axe is down, she takes a step away from him, leans back and stays there, facing him, until the blast goes.
+- **She waves.** In the indexing scene, when the city stands and Daedalus flies off, she comes out of the middle keep and waves for two and a half seconds, again every five seconds until the city opens.
+- With reduced motion she doesn't look up, step back or wave. She still faces the Minotaur, and stands in front of the keep at the end of indexing.
+- The city view draws no more than before.
+
+**Decisions to check**
+- The wave starts at the "Link" step, the last one before "Ready". At "Ready" the scene closes at once and the city opens in 2D, where she isn't drawn. The alternative is to hold the scene for a second or two at the end, which makes everyone wait.
+- She looks up at any building that lights up where she stands, so also by the busiest file in Hotspots. The same floors shown again don't count.
+- If the step back would take her into the building behind her, she steps sideways instead.
+- The spec doesn't describe these moves. The sizes and times are mine: `LOOK_S` and `STEP_BACK` in `scene.ts`, `greet()` in `stage.ts`.
+- Also fixed: in Blast radius she turned towards the Minotaur from where she stood before, not from where she stands now.
+
+**Known limits**
+- If linking takes under a second or so, the wave is cut short or not seen.
+- The step is 0.7 units at any zoom, so from far out, where she is drawn bigger, it is small on screen.
+- "Refresh from GitHub" has no indexing scene, so no wave.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: starting a dev server was refused again. `preview.html?stage=indexing&built=1&reduced=0` shows the wave; for the other two, play a thread and pick a file in Blast radius. Please check that the head tilt can be seen from behind, as she turns her back to the camera to look at the building.
+- How long linking takes on a real repo, and frame rate on a real device.
+- All checks passed: 46 files and 226 frontend tests in one command, 415 backend tests, both linters and the build.
+
+## 12.4 Drawbridge and portrait (24 Dec 2026)
+
+**What changed**
+- **Drawbridge.** In 3D, an entry file's building has a lowered drawbridge at its front: two posts, a plank deck and two chains. It shows on the islands and on a folder's plate. Ariadne stands at its foot, and roads and the thread start there.
+- **Portrait.** The Ask panel now starts with a small pixel portrait of Ariadne and the title "Ask Ariadne". A line in the thread's colour runs from the yarn ball in her hand along the header. The header shows in Thread mode only, and not while code is open in the panel.
+- Entry buildings that look the same share one batch. In the tests with 300 files, 12 drawbridges draw in as many calls as 6, and the limit of 700 calls still holds.
+
+**Decisions to check**
+- The drawbridge goes on the files that already get the gold spire: each folder's front-door file, and names like `main.py` and `app.py`. So a repo has several.
+- Guild halls get one too. Most `__init__.py` and `index.js` files have no classes, so they are guild halls, not keeps. Other entry buildings, such as a README's library, keep only the spire.
+- Square keeps (Java-style islands) get none: their corner faces the front.
+- It is always down and never moves, so reduced motion needs no special case.
+- The doorstep of an entry keep is 0.4 units further out than before, and of a small entry hall too. The layout didn't change.
+- The spec describes neither the drawbridge nor the portrait. The shapes, the words "Ask Ariadne" and the portrait's `mid` background are mine. The pixels are the text grid in `Portrait.tsx`.
+- The Legend doesn't mention the drawbridge, as it doesn't mention the spire.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks: not opened in a browser, as earlier runs were refused a dev server. Please check the portrait's face, the header on a phone, and a guild hall's drawbridge, which stands in front of its market stalls.
+- From reading the code, a square keep's door seems to be hidden inside its corner. That was so before this step, and I left it.
+- Frame rate on a real device; only the draw calls are counted.
+- All checks passed: 47 files and 230 frontend tests in one command, 415 backend tests, both linters and the build.
+- `backend/probe_scratch.py` was already there, untracked, when this run started. I didn't open, change or commit it.

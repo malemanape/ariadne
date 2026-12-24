@@ -1,10 +1,10 @@
 // The live scenes behind the first screens (docs/design/screens/start, indexing, problem): an empty island where
 // Daedalus waits, the city he raises while a repo is indexing, and an empty plaza with a sealed crate.
 import * as THREE from 'three'
-import { around, box, crate, keep, mat, mesh } from './builders'
-import { ariadne, bird, daedalus, scaffold } from './characters'
+import { around, box, crate, FRONT, keep, mat, mesh } from './builders'
+import { ariadne, bird, daedalus, gesture, scaffold } from './characters'
 import { island } from './island'
-import { LIGHTS } from './mood'
+import { LIGHTS, only } from './mood'
 import { C } from './palette'
 import { createPixelRenderer } from './pixel'
 import { createSky } from './sky'
@@ -14,6 +14,7 @@ export type Stage = { setBuilt: (share: number) => void; dispose: () => void }
 
 // The keeps of the indexing scene, in building order: [x, z, floors, radius].
 const PLOTS: [number, number, number, number][] = [[-4, 1.5, 1, 1.0], [0, 0, 3, 1.3], [3.6, -2.6, 2, 1.0], [-1.8, -4.2, 1, 0.9], [4.2, 2.4, 1, 0.9]]
+const MIDDLE = 1  // the keep in the middle, where Ariadne comes out
 const FLOOR_H = 1.1
 
 // How far each of `n` keeps is built (0 to 1) when a share of the whole city is: one after another.
@@ -24,7 +25,7 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
   const scene = new THREE.Scene()
   const light = LIGHTS.golden
   const R = kind === 'problem' ? 4.5 : 7.5, sky = createSky(scene, [{ x: 0, z: 0, r: R }], R * 2)
-  sky.setMood('golden')
+  sky.paint(only('golden'))
   scene.add(new THREE.HemisphereLight(light.sky, C.slate, light.fill))
   const sun = new THREE.DirectionalLight(light.sun, light.sunPower)
   sun.position.set(-8, 14, 22)
@@ -59,14 +60,18 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
     for (const [x, z] of [[-1.5, 1.4], [-0.9, 1.7], [-1.2, 1.25]]) scene.add(box(0.25, 0.05, 0.12, mat(C.blue), x, 0.75, z))
     for (const [x, z] of [[-3.6, -2.2], [3.2, -3.4], [-2.4, 4.4]]) scene.add(box(0.7, 0.7, 0.7, mat(C.sand), x, 0.35, z))
   }
-  if (kind === 'indexing') scene.add(maker.group)
+  const guide = ariadne()
+  guide.group.scale.setScalar(1.5)
+  guide.group.rotation.y = FRONT
+  if (kind === 'indexing') {
+    guide.group.visible = false  // until the city stands
+    scene.add(maker.group, guide.group)
+  }
   if (kind === 'problem') {  // nothing to build: a sealed crate, a signpost, Ariadne with a slack thread
-    const c = crate().group, guide = ariadne().group
+    const c = crate().group
     c.position.set(-0.8, 0, -0.6)
-    guide.scale.setScalar(1.5)
-    guide.position.set(1.0, 0, 1.4)
-    guide.rotation.y = Math.PI / 4
-    scene.add(c, guide, mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6), mat(C.brown), 2.4, 0.7, -0.6), box(1.0, 0.35, 0.08, mat(C.sand), 2.4, 1.3, -0.6))
+    guide.group.position.set(1.0, 0, 1.4)
+    scene.add(c, guide.group, mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6), mat(C.brown), 2.4, 0.7, -0.6), box(1.0, 0.35, 0.08, mat(C.sand), 2.4, 1.3, -0.6))
   }
   maker.group.rotation.y = Math.PI / 4
 
@@ -103,6 +108,7 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
     })
     const done = plots.length > 0 && built.every((b) => b === 1), p = plots[at]
     if (!p) return
+    if (share === 1 && built[MIDDLE] === 1) greet(t)
     if (done) {  // the city stands: he flies off
       flying ||= t
       const d = t - flying
@@ -113,6 +119,14 @@ export function createStage(container: HTMLElement, kind: StageKind, { reduced }
     }
   }
   let flying = 0
+  // Only the links are left to do: Ariadne comes out of the middle keep and waves, again every 5 s until the city opens.
+  let out: number | null = null
+  function greet(t: number) {
+    const s = t - (out ??= t), [x, z] = around(reduced ? 2.7 : Math.min(1, s / 0.8) * 2.7, FRONT)
+    guide.group.visible = true
+    guide.group.position.set(x, 0, z)
+    if (!reduced) guide.wave(gesture((s - 0.8) % 5, 2.5), t)
+  }
   const clock = new THREE.Clock()
   px.renderer.setAnimationLoop(() => {
     const t = reduced ? 1 : clock.getElapsedTime()

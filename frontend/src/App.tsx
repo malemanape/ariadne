@@ -21,6 +21,7 @@ import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
 import NodePanel, { type NodeDetail, type Source } from './NodePanel'
+import Portrait from './Portrait'
 import PullFiles, { type Pull } from './PullFiles'
 import RefreshNote from './RefreshNote'
 import { follow } from './follow'
@@ -47,6 +48,7 @@ const MODES: [Mode, string, string][] = [
 ]
 const PULL_LINK = /github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/
 const NO_STEPS: Source[] = []
+const MAX_PAST = 5  // with more earlier threads than this, the ground is all lines
 const THINKING = 'Thinking about your question…'
 const COMPARING = 'Comparing the two versions…'  // the one wait without the AI
 const isDev = () => new URLSearchParams(location.search).get('dev') === '1'  // the backend sends `stats` only for this
@@ -119,6 +121,8 @@ export default function App() {
   }
 
   const thread = stepsOf(shown === null ? undefined : turns[shown])
+  // While a turn shows, the threads of the other questions stay on the ground, faded (3D).
+  const past = useMemo(() => (shown === null ? undefined : turns.filter((_, i) => i !== shown).map(stepsOf).filter((t) => t.length > 1).slice(-MAX_PAST)), [turns, shown])
   // A pull request shows with its thread: every place it changes, and their blast radius.
   const pull = shown === null ? undefined : turns[shown]?.pull
   const change = useMemo(() => pull && { changed: pull.files.flatMap((f) => f.places), affected: pull.affected }, [pull])
@@ -692,6 +696,7 @@ export default function App() {
                   impact={mode === 'blast' ? impact : null} change={mode === 'thread' && !tour ? change : undefined} versions={mode === 'thread' && !tour ? versions : undefined} heat={mode === 'hotspots' ? heat : null}
                   map={repoMap} jump={jump} lit={lit !== null && mode === 'thread' ? turns[lit]?.read?.files : undefined}
                   presenting={presenting} onPresent={() => present(true)} onFrame={filming ? film.reel.frame : undefined}
+                  past={mode === 'thread' && !presenting && !filming ? past : undefined}
                   focus={focus && mode === 'thread'} onStep={(s) => (tour ? setTour({ ...tour, step: s }) : shown !== null && goTo(shown, s))} />
               </Suspense>
               {filming && <div className="absolute inset-0 z-20" />}{/* a stray click or drag would end up in the clip */}
@@ -728,7 +733,15 @@ export default function App() {
           )}
           <aside aria-label={selected ? 'Code' : 'Ask and answers'} hidden={!panel || presenting}
             className={`flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out] ${canAsk ? (about ? 'max-md:pb-40' : 'max-md:pb-20') : ''}`}>
-            <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
+            <div className="flex shrink-0 items-end justify-end">
+              {mode === 'thread' && !selected && (
+                <div className="flex min-w-0 flex-1 items-end pl-4">
+                  <Portrait />
+                  <h2 className="label flex-1 border-b-3 border-thread pb-2 pl-3">Ask Ariadne</h2>{/* the line is the thread she holds */}
+                </div>
+              )}
+              <button className="btn m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
+            </div>
             {selected ? (
               <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} title={nameOf(selected, graphThread, repoMap)} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast} onLoaded={setOpened}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />

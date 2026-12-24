@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { flows, marks, stops } from './marks'
+import { flows, marks, stops, strands } from './marks'
 import { C } from './palette'
 import type { RepoMap } from './scene'
 
@@ -17,6 +17,14 @@ describe('stops', () => {
   it('puts each knot on the floor of the class that holds its step, or on the whole file', () => {
     const thread = [{ node_id: 'Am', file_path: 'a.py' }, { node_id: 'c', file_path: 'c.py' }, { node_id: 'x', file_path: 'gone.py' }]
     expect(stops(MAP, thread)).toEqual([{ file: 'a', floor: 1 }, { file: 'c', floor: null }, null])
+  })
+})
+
+describe('strands', () => {
+  it('runs from file to file, each way once, past what is not in the city', () => {
+    const thread = (...paths: string[]) => paths.map((file_path) => ({ node_id: '', file_path }))
+    expect(strands(MAP, [thread('a.py', 'a.py', 'gone.py', 'b.py', 'a.py'), thread('b.py', 'c.py'), thread('c.py')])).toEqual([['b', 'a'], ['b', 'c']])
+    expect(strands(MAP, [])).toEqual([])
   })
 })
 

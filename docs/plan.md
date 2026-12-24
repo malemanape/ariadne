@@ -218,10 +218,14 @@ Each on its own branch, with a mockup or screenshot in `docs/design/` when it ad
 
 ## Phase 12 — Design touches
 Small, with reduced motion respected, and none may slow the 3D view.
-- **12.1 Faded past threads:** earlier questions leave dim strands on the ground.
-- **12.2 Sky changes between modes:** Hotspots fades the sunset to night, Blast radius turns the sun red, over about a second.
-- **12.3 Ariadne reacts:** she looks up when a keep lights, steps back as a blast spreads, and waves when indexing finishes.
-- **12.4 Drawbridge** on the entry keep (`__init__.py`, `index.js`), and **Ariadne's portrait** in the ask panel header, holding the thread.
+- ✅ **12.1 Faded past threads:** earlier questions leave dim strands on the ground.
+  Checked (24 Dec 2026) by tests: all strands together are one draw call in the 300-file repo. Not yet seen in a browser.
+- ✅ **12.2 Sky changes between modes:** Hotspots fades the sunset to night, Blast radius turns the sun red, over about a second.
+  Checked (24 Dec 2026) by tests, the draw-call test included. Not yet seen in a browser.
+- ✅ **12.3 Ariadne reacts:** she looks up when a keep lights, steps back as a blast spreads, and waves when indexing finishes.
+  Checked (24 Dec 2026) by tests, the draw-call test included. Not yet seen in a browser.
+- ✅ **12.4 Drawbridge** on the entry keep (`__init__.py`, `index.js`), and **Ariadne's portrait** in the ask panel header, holding the thread.
+  Checked (24 Dec 2026) by tests, the draw-call test included. Not yet seen in a browser.
   **Done when (each):** a test covers its logic, and the draw-call test of a big repo still passes.
 
 ## Later

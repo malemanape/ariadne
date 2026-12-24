@@ -6,10 +6,11 @@ import { fakeCanvas } from './test/canvas'
 
 // The views need a canvas or React Flow's measuring; stand in for them and show what they were given.
 vi.mock('./Graph', () => ({
-  default: ({ mode, thread, heat, impact, change, versions, onSelect, onFrame }: { mode: Mode; thread: unknown[]; heat: unknown; impact: unknown; change?: Change; versions?: Map<string, string>; onSelect: (id: string) => void; onFrame?: (canvas: HTMLCanvasElement) => void }) => (
+  default: ({ mode, thread, past, heat, impact, change, versions, onSelect, onFrame }: { mode: Mode; thread: unknown[]; past?: { node_id: string }[][]; heat: unknown; impact: unknown; change?: Change; versions?: Map<string, string>; onSelect: (id: string) => void; onFrame?: (canvas: HTMLCanvasElement) => void }) => (
     <>
       <p>view: {mode}, {thread.length} steps, heat {heat ? 'on' : 'off'}, blast {impact ? 'on' : 'off'}</p>
       {change && <p>lit: {change.changed.map((c) => c.id).join(' ')}; near: {change.affected.map((a) => a.id).join(' ')}</p>}
+      {!!past?.length && <p>faded: {past.map((t) => t.map((s) => s.node_id).join(' ')).join('; ')}</p>}
       {versions && <p>marked: {[...versions].map(([path, what]) => `${path} ${what}`).join(', ')}</p>}
       <button onClick={() => onSelect('signer')}>Signer in the view</button>
       {onFrame && <button onClick={() => onFrame(document.createElement('canvas'))}>Draw a frame</button>}
@@ -54,6 +55,22 @@ it('switches modes with the top-bar tabs, each with its own side panel', async (
   fireEvent.click(await screen.findByRole('button', { name: /^a\.py\s*Imported by 1 file$/ }))  // the most imported file
   await screen.findByText('view: blast, 0 steps, heat off, blast off')
   expect(screen.queryByRole('group', { name: 'Pixel size' })).toBeNull()
+})
+
+it('has Ariadne at the top of the Ask panel, and only there', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  const header = () => screen.queryByRole('heading', { name: 'Ask Ariadne' })
+  await screen.findByLabelText('Question')
+  expect(header()!.parentElement!.querySelector('svg')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
+  expect(header()).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Thread' }))
+  expect(header()).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'Signer in the view' }))  // its code takes the panel
+  expect(header()).toBeNull()
+  expect(screen.getByRole('button', { name: 'Fold the side panel' })).toBeTruthy()
 })
 
 it('presents with P: only the view stays, until P or the exit button', async () => {
@@ -373,6 +390,33 @@ it('explains a pull request: its places light up with their blast radius, and a 
   fireEvent.click(screen.getByRole('button', { name: 'Show thread' }))
   fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
   expect(screen.queryByText(/^lit:/)).toBeNull()  // each mode shows its own thing
+})
+
+it('keeps the threads of the other questions faded while one shows, in Thread mode only', async () => {
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByText('pallets/itsdangerous'))
+  const askFor = async (question: string, ids: string[]) => {
+    fireEvent.change(await screen.findByLabelText('Question'), { target: { value: question } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    const sources = ids.map((id) => ({ node_id: id, kind: 'function', name: id, file_path: 'pkg/a.py', start_line: 1, end_line: 2 }))
+    await act(async () => answer({ ok: true, json: async () => ({ answer: `About ${ids.join(' and ')}.`, sources, node_ids: ids }) }))
+  }
+  await askFor('One?', ['s1', 's2'])
+  expect(screen.queryByText(/^faded:/)).toBeNull()
+  await askFor('Two?', ['s3', 's4'])
+  await askFor('Three?', ['s5'])
+  expect(screen.getByText('faded: s1 s2; s3 s4')).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Show thread' })[1])
+  expect(screen.getByText('faded: s1 s2')).toBeTruthy()  // not the one that shows, nor one of a single step
+  fireEvent.click(screen.getByRole('button', { name: 'Hotspots' }))
+  expect(screen.queryByText(/^faded:/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Thread' }))
+  fireEvent.keyDown(window, { key: 'p' })
+  expect(screen.queryByText(/^faded:/)).toBeNull()  // presenting: that thread and nothing else
+  fireEvent.keyDown(window, { key: 'p' })
+  fireEvent.click(screen.getByRole('button', { name: 'Hide thread' }))
+  expect(screen.queryByText(/^faded:/)).toBeNull()
 })
 
 it('compares two versions: three lists in the panel, and the same words for the views', async () => {

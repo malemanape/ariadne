@@ -2,13 +2,13 @@
 // Smooth shapes under the mode's mood (mood.ts), then the pixel pass (pixel.ts) turns the render into palette pixels.
 import * as THREE from 'three'
 import type { Move } from '../moves'
-import { around, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, walls, type Keep, type Section,
+import { around, BASE, bridgeFoot, drawbridge, FRONT, box, bridge as buildBridge, stones as buildStones, gate as buildGate, own, library as buildLibrary, workshop as buildWorkshop, house as buildHouse, crate as buildCrate, dock as buildDock, spire as buildSpire, keep as buildKeep, KEEP_R, mat, mesh, walls, type Keep, type Section,
   blueprintOffice, district as buildDistrict, DISTRICT_GROUNDS, DISTRICT_H, mist as buildMist, dyeworks, guildhall, hallWidth, pennant, street, theatre, trainingYard, vault, windmill } from './builders'
 import { bake, instances, merged } from './bake'
 import { createBatch, type One } from './batch'
 import { board, walledBlock } from './board'
 import { createEye, FLY_S } from './camera'
-import { ariadne as buildAriadne, minotaur } from './characters'
+import { ariadne as buildAriadne, gesture, minotaur } from './characters'
 import { createCritters, skyBird } from './critters'
 import { clearing, fade, MIST, type Fade } from './fade'
 import { keepInterior, keepRadius, libraryInterior, type Interior } from './interiors'
@@ -16,7 +16,7 @@ import { island as buildIsland } from './island'
 import { createLabels, type Label, type Rect } from './labels'
 import { basename, buildingFor, buildingOf, BUILDINGS, canEnter, connections, doorRank, ENTRY_NAMES, filesOn, buildingLabel, GATE, gateAngles, isDocs, layout, pennantOf, route, seedOf, squareKeeps, walkways, wayBetween, type Building, type Category, type Island, type Spot } from './layout'
 import type { Stop } from './marks'
-import { GLOW, LIGHTS, PANE, type Mood } from './mood'
+import { createTurn, GLOW, light, only, PANE, tint, type Mood } from './mood'
 import { C, methodColor } from './palette'
 import { createPace, SLOW } from './pace'
 import { createPixelRenderer } from './pixel'
@@ -133,6 +133,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const file = fileById.get(id)!, kind = kinds.get(id)!, entry = isEntry(id, isl), lang = pennantOf(file.path), square = squares.has(isl.path), r = widths.get(id)!
     const floors = Math.min(MAX_FLOORS, Math.max(1, file.sections.length)), fns = Math.min(5, functionsIn(file)), variant = seedOf(file.path) % VARIANTS
     const size = kind === 'keep' ? [floors, r, square] : isDocs(kind) ? [floors] : kind === 'hall' || kind === 'yard' ? [fns] : [variant]
+    // An entry with code in it has a drawbridge: from a keep's plinth, or from a hall's front edge. None on a square keep,
+    // whose corner faces the front.
+    const bridge = !entry ? null : kind === 'hall' ? { from: 1.35, sill: 0.25 } : kind === 'keep' && !square ? { from: r + 0.25, sill: BASE } : null
     const make = () => {
       const pennants: THREE.Object3D[] = []
       const keep = kind === 'keep' ? buildKeep({ floors, entry, square, r })
@@ -140,6 +143,11 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
         : kind === 'hall' ? guildhall(fns) : kind === 'yard' ? trainingYard(fns)
         : { office: blueprintOffice, vault, windmill, theatre, dyeworks, workshop: buildWorkshop, house: buildHouse, crate: buildCrate, dock: buildDock }[kind](variant)
       if (entry && kind !== 'keep') buildSpire(keep.group, keep.height)
+      if (bridge) {
+        const deck = drawbridge(bridge.from, bridge.sill)
+        deck.rotation.y = FRONT - keep.group.rotation.y  // a hall is turned to the front already
+        keep.group.add(deck)
+      }
       // The language: a keep's own flag takes its colour; any other building flies a pennant on its roof.
       if (lang && kind === 'keep' && keep.flag) keep.flag.material = new THREE.MeshBasicMaterial({ color: lang.color, side: THREE.DoubleSide })
       else if (lang && !isDocs(kind)) {
@@ -151,7 +159,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       if (keep.flag) pennants.push(keep.flag)
       return { keep, pennants }
     }
-    const placedAt = (x: number, z: number, height: number): Placed => ({ file, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: r + 0.65, height })
+    const placedAt = (x: number, z: number, height: number): Placed => ({ file, kind, x: isl.x + x, z: isl.z + z, island: isl.path, reach: Math.max(r + 0.65, bridge ? bridgeFoot(bridge.from) : 0), height })
     return { key: [kind, entry, lang?.color, ...size].join(), make, placedAt }
   }
   // A building of its own, for a plate: at x, y, z from its island's middle. Those that look the same share their baked
@@ -325,6 +333,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
 
   const guide = buildAriadne({ ballR: 0.13 })
   guide.group.scale.setScalar(0.7)
+  guide.group.rotation.order = 'YXZ'  // she leans back from what she faces
   world.add(guide.group)
   const start = placed.get(islands[0]?.frontDoor ?? '') ?? placed.values().next().value  // by the first island's front door
   if (start) guide.group.position.copy(door(start, 0))
@@ -960,12 +969,13 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     const { x, z } = plan.blocks.find((b) => b.ids.includes(id)) ?? planOf(key).gates.find((g) => g.to === (up ?? to.island)) ?? edgeAt(Math.atan2(to.x - isl.x, to.z - isl.z), plan.half)
     return new THREE.Vector3(isl.x + x, 1.6, isl.z + z)
   }
+  const pixel = () => (camera.top - camera.bottom) / (container.clientHeight || 1) / (open ? frameOf(open.key).zoom : 1)  // world units per CSS pixel, seen whole
   // One run of arcs through `pts`, walked as far as point `reached`.
   function drawRun(pts: THREE.Vector3[], reached: number) {
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
     const n = Math.max(60, Math.round(curve.getLength() * 6)), all = curve.getPoints(n)
     const cut = Math.round((Math.max(0, reached) / (pts.length - 1)) * n)
-    const unit = ((camera.top - camera.bottom) / (container.clientHeight || 1) / (open ? frameOf(open.key).zoom : 1)) * (thick ? 1.4 : 1)  // world units per CSS pixel, seen whole
+    const unit = pixel() * (thick ? 1.4 : 1)
     const tube = (points: THREE.Vector3[], r: number, m: THREE.Material, order: number) => {
       const c = new THREE.CatmullRomCurve3(points), t = new THREE.Mesh(new THREE.TubeGeometry(c, points.length * 2, r, 8), m)
       t.renderOrder = order
@@ -988,6 +998,27 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       }
     }
     tube(all, unit * 2, ghostMat, 63)
+  }
+  // Other questions' threads: thin, dim lines on the ground from door to door, all of them one mesh. On a plate, a way
+  // to a file elsewhere runs to where the thread would leave it.
+  const past = new THREE.Group(), pastMat = new THREE.MeshBasicMaterial({ color: C.plum }), PAST_Y = 0.2  // plum: no ground has it; the height clears the curbs
+  world.add(past)
+  let pastWays: [string, string][] = []
+  function drawStrands() {
+    past.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+    past.clear()
+    const tubes = new THREE.Group(), r = pixel() * 2
+    for (const [a, b] of pastWays) {
+      const from = standing(a), to = standing(b), here = from ?? to
+      if (!here) continue
+      const pts = from && to ? floorPath(from, to, PAST_Y) : [door(here, PAST_Y), wayOut(from ? b : a).setY(PAST_Y)]
+      tubes.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * 2, r, 4), pastMat))
+    }
+    if (tubes.children.length) past.add(bake(tubes))
+  }
+  function setStrands(ways: [string, string][]) {
+    pastWays = ways
+    drawStrands()
   }
   // One knot per step (null: not in the city) and the current one, 0-based; then the HTML knots to pin over them.
   function setKnots(stops: Stop[], current: number) {
@@ -1048,13 +1079,40 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     walk = null
     stretch(host, 1)
     host = null
-    if (p) guide.group.position.copy(door(p, 0))
+    guide.group.rotation.x = 0
+    if (!p) return
+    post.copy(door(p, 0))
+    guide.group.position.copy(post)
+    if (!bull.group.visible) return
+    retreat.subVectors(post, bull.group.position).setY(0).normalize()  // away from the Minotaur
+    facing = Math.atan2(-retreat.x, -retreat.z)  // she turns to look
+    const front = new THREE.Vector3(Math.sin(FRONT), 0, Math.cos(FRONT))
+    retreat.addScaledVector(front, Math.max(0, -retreat.dot(front))).setLength(STEP_BACK)  // but not into the building behind her
+  }
+
+  // ---- Her reactions: a building that lights up makes her look up, a blast makes her step back --------
+  const LOOK_S = 1.6, STEP_BACK = 0.7
+  let facing = 0  // which way she stands when nothing catches her eye
+  const post = new THREE.Vector3(), retreat = new THREE.Vector3()  // her place, and her step away from it
+  let look: { id: string; start: number | null } | null = null  // the building that lit up; no start until she's there
+  function react(t: number) {
+    const lit = look && !walk && !fading && !arrive ? standing(look.id) : undefined
+    let up = 0, turn = 0
+    if (look && lit) {
+      const s = t - (look.start ??= t), to = Math.atan2(lit.x - post.x, lit.z - post.z) - facing
+      up = gesture(s, LOOK_S)
+      turn = Math.atan2(Math.sin(to), Math.cos(to))  // the short way round
+      if (s >= LOOK_S) look = null
+    }
+    guide.head.rotation.x = -0.5 * up
+    guide.group.rotation.y = facing + turn * up
   }
   // The same thread and marks, on whichever buildings stand now.
   function repaint() {
     show(marked)
     stand()
     drawThread()
+    drawStrands()
   }
 
   let mood: Mood = 'golden'
@@ -1072,25 +1130,24 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     sky.thin(slow >= SLOW.sea)
   }
   const pace = createPace((level) => { slow = level; dress() })
+  let shows = only(mood)  // the moods in the sky now: two of them while it turns
   const paint = (room: Interior) => {
-    const [glass, glow] = PANE[mood]
-    room.glass.color.set(glass)
-    room.glass.emissive.set(glow)
+    tint(room.glass.color, shows, (m) => PANE[m][0])
+    tint(room.glass.emissive, shows, (m) => PANE[m][1])
   }
+  const turn = createTurn(opts.reduced, (b) => {
+    shows = b
+    sky.paint(b)
+    light(b, { fill, sun, rim })
+    if (inside) paint(inside)
+  })
   function setMood(m: Mood) {
     mood = m
-    const l = LIGHTS[m]
-    sky.setMood(m)
-    fill.color.set(l.sky)
-    fill.intensity = l.fill
-    sun.color.set(l.sun)
-    sun.intensity = l.sunPower
-    rim.intensity = l.rim
+    turn.set(m)
     dress()
     guide.lantern(m === 'night')
-    if (inside) paint(inside)
   }
-  setMood('golden')
+  dress()
   setTargets(here)
 
   // What glows in this mode: lit floors (file id -> floor indexes) in the mood's window colour, rings around keeps
@@ -1127,12 +1184,19 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       r.m.visible = u > 0
       r.m.scale.setScalar(0.5 + u * 0.5)
     }
+    const back = THREE.MathUtils.smoothstep(since, 0.25, 0.85)  // Ariadne, once the axe is down; she stays there
+    guide.group.position.copy(post).addScaledVector(retreat, back)
+    guide.group.rotation.x = -0.2 * back
   }
   let hot: THREE.MeshLambertMaterial[] = []  // lit windows that breathe at night
   let tagNames: Label[] = []  // "added · signer.py" over the buildings that differ between two versions
   type Marked = { floors?: Map<string, number[]>; rings?: Map<string, string>; tags?: Map<string, string>; linked?: Set<string>; pathColor?: string; visited?: string | null; yarn?: number; pulse?: string | null; hops?: Map<string, number>; walk?: string[]; warmth?: Map<string, number> }
   let marked: Marked = {}
   function show(marks: Marked) {
+    if (marks !== marked) {  // not a repaint
+      const last = marks.walk?.at(-1), before = marked.floors?.get(last ?? '')
+      look = last && !opts.reduced && marks.floors?.get(last)?.some((i) => !before?.includes(i)) ? { id: last, start: null } : null
+    }
     marked = marks
     const { floors = new Map(), rings = new Map(), tags = new Map(), linked = new Set(), pathColor = C.sky, visited: at = null, yarn: left = 1, pulse: origin = null, hops = new Map(), walk: ids = [], warmth = new Map() } = marks
     guide.ball.scale.setScalar(left)
@@ -1141,7 +1205,6 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     if (o) {
       bull.group.position.set(o.x + Math.sin(FRONT - 0.9) * (o.reach + 0.4), 0, o.z + Math.cos(FRONT - 0.9) * (o.reach + 0.4))
       bull.group.rotation.y = FRONT
-      guide.group.rotation.y = Math.atan2(bull.group.position.x - guide.group.position.x, bull.group.position.z - guide.group.position.z)  // she turns to look
     }
     visited = at
     inside?.visit(at)
@@ -1338,6 +1401,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
   px.renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime()
     pace(t)
+    turn.move(t)
     moveClearings(t)  // with reduced motion too: then it is a short fade
     if (!opts.reduced) {
       critters.move(t, camera)
@@ -1360,8 +1424,9 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       const here = alongPath(walk.pts, u), ahead = alongPath(walk.pts, Math.min(1, u + 0.02))
       guide.group.position.set(here.x, Math.abs(Math.sin(u * Math.PI * 6)) * 0.08, here.z)
       for (const br of bridges) br.deck.emissive.set(u < 1 && onBridge(br, here) ? C.thread : '#000000')  // it glows under her feet
-      if (ahead.distanceTo(here) > 1e-4) guide.group.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z)
+      if (ahead.distanceTo(here) > 1e-4) facing = Math.atan2(ahead.x - here.x, ahead.z - here.z)
       if (u === 1) {
+        post.copy(here)
         walk = null
         arrived = t
       }
@@ -1371,6 +1436,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
       stretch(host, 1 + up * 0.1)
       if (u === 1) host = null
     }
+    react(t)
     if (inside && !opts.reduced) inside.move(t)
     if (fading) moveFade((t - fading.start) / FADE_S)
     if (open) open.group.position.y = (open.rise.opacity - 1) * 4
@@ -1383,6 +1449,8 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     guide.group.scale.setScalar(Math.min(3, Math.max(0.7, (GUIDE_PX * seen) / (container.clientHeight || 1) / GUIDE_H)))
     placePlaque()
     yarn.visible = !inside && !leap
+    past.visible = !inside
+    past.position.y = open ? open.group.position.y : 0  // it comes up with its plate
     moveLeap(t)
     sky.follow(camera)
     px.render(scene, camera)
@@ -1399,6 +1467,7 @@ export function createCity(container: HTMLElement, map: RepoMap, opts: CityOptio
     steer,
     setThread,
     setKnots,
+    setStrands,
     pinKnots(els: (HTMLElement | null)[]) { pins = els },
     keepOut(boxes: () => Rect[]) { avoid = boxes },  // screen boxes over the scene that names must not go under
     setFocus(on: boolean) { veil.visible = on },

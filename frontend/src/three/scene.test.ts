@@ -1,6 +1,7 @@
 // The real city without WebGL: the pixel renderer is a stand-in, and `frames` runs the loop by hand.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type * as THREE from 'three'
+import type { Category } from './layout'
 import type { Place, RepoMap } from './scene'
 
 let loop: (() => void) | null = null
@@ -12,6 +13,8 @@ vi.mock('./pixel', () => ({
   },
 }))
 const { createCity } = await import('./scene')
+const { LIGHTS } = await import('./mood')
+const { C } = await import('./palette')
 
 const file = (path: string, floors = 1) => ({ id: path, path, lines: 9, sections: Array.from({ length: floors }, (_, i) => ({ class: i ? { id: `${path}#${i}`, name: `C${i}` } : null, functions: [{ id: `${path}#f${i}`, name: `f${i}` }] })) })
 const repo = (paths: string[], imports: [string, string][] = []): RepoMap => ({
@@ -198,6 +201,137 @@ it('follows a thread into another folder by way of the islands, and stays on the
   expect(standing()).toEqual(PATHS.filter((p) => p.startsWith('lib/')).sort())
 })
 
+it('leaves earlier threads on the ground as one mesh, on the islands and on a plate, but not inside a building', () => {
+  const strands = () => {
+    const found: THREE.Mesh[] = []
+    seen.scene.traverseVisible((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
+      if (m?.type === 'MeshBasicMaterial' && `#${m.color.getHexString()}` === C.plum) found.push(o as THREE.Mesh)
+    })
+    return found
+  }
+  const size = () => strands()[0].geometry.getAttribute('position').count
+  const { city } = build()
+  frames(1)
+  expect(strands()).toHaveLength(0)
+  city.setStrands([['src/a.py', 'src/b.py'], ['src/b.py', 'lib/x.py'], ['lib/x.py', 'lib/y.py']])
+  expect(strands()).toHaveLength(1)
+  city.flyTo('src')
+  frames()
+  expect(strands()).toHaveLength(1)
+  const withGate = size()
+  city.setStrands([['src/a.py', 'src/b.py'], ['lib/x.py', 'lib/y.py']])  // the second is on another plate
+  expect(size()).toBeLessThan(withGate)
+  city.enter('src/a.py')
+  frames()
+  expect(strands()).toHaveLength(0)
+  city.flyTo(null)
+  frames(10)
+  expect(strands()).toHaveLength(1)
+  city.setStrands([])
+  expect(strands()).toHaveLength(0)
+})
+
+// The sun's colour and the strength of the moon in the sky, as they are now.
+const weather = () => {
+  let sun = '', moon = -1
+  seen.scene.traverse((o) => {
+    if ((o as THREE.DirectionalLight).isDirectionalLight && o.castShadow) sun = `#${(o as THREE.DirectionalLight).color.getHexString()}`
+    moon = ((o as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms?.moon?.value ?? moon
+  })
+  return { sun, moon }
+}
+
+it('turns the sunset to night and the sun red over a second', () => {
+  const { city } = build(), day = { sun: LIGHTS.golden.sun, moon: 0 }, night = { sun: LIGHTS.night.sun, moon: 1 }
+  city.setMood('golden')
+  frames(1)
+  expect(weather()).toEqual(day)
+  city.setMood('night')
+  frames(2)
+  expect(weather().moon).toBeCloseTo(0.5)
+  frames(1)
+  expect(weather()).toEqual(night)
+  city.setMood('dusk')
+  frames(3)
+  expect(weather()).toEqual({ sun: LIGHTS.dusk.sun, moon: 0 })
+})
+
+it('opens on its mood without a turn, and cuts to every other with reduced motion', () => {
+  build().city.setMood('night')
+  frames(1)
+  expect(weather().moon).toBe(1)
+  const { city } = build(undefined, true)
+  city.setMood('golden')
+  city.setMood('dusk')
+  frames(1)
+  expect(weather().sun).toBe(LIGHTS.dusk.sun)
+})
+
+const guide = () => seen.scene.getObjectByName('ariadne')!
+const lookingUp = () => guide().getObjectByName('head')!.rotation.x < -0.4
+// What Graph3D does with a mode's marks.
+const mark = (city: ReturnType<typeof build>['city'], marks: Parameters<typeof city.show>[0]) => {
+  city.show(marks)
+  city.setThread(marks.walk ?? [])
+}
+
+it('makes Ariadne look up at a building that lights up, once she is there', () => {
+  const { city } = build(), one = { floors: new Map([['src/a.py', [0]]]), walk: ['src/a.py'] }
+  const looks = (n: number) => Array.from({ length: n }, () => { frames(1); return lookingUp() })
+  mark(city, {})
+  expect(looks(3)).not.toContain(true)
+  mark(city, one)
+  expect(looks(6)).toEqual([false, true, true, false, false, false])  // about a second and a half
+  mark(city, { ...one })  // the same floors, still lit
+  expect(looks(4)).not.toContain(true)
+  mark(city, { floors: new Map([['src/a.py', [0, 1]]]), walk: ['src/a.py'] })  // another floor
+  expect(looks(3)).toContain(true)
+  mark(city, { floors: new Map([['src/a.py', [0]], ['src/b.py', [0]]]), walk: ['src/a.py', 'src/b.py'] })
+  expect(looks(1)).toEqual([false])  // on her way
+  const from = guide().position.clone()
+  expect(looks(12)).toContain(true)
+  expect(guide().position.distanceTo(from)).toBeGreaterThan(1)
+  city.follow({ file: 'lib/x.py', node: 'lib/x.py', small: '', name: '' }, '#fff', true)  // the next step is in another folder
+  mark(city, { floors: new Map([['lib/x.py', [0]]]), walk: ['src/a.py', 'src/b.py', 'lib/x.py'] })
+  const onPlate = Array.from({ length: 24 }, () => { frames(1); return lookingUp() && standing().length === 4 })
+  expect(onPlate).toContain(true)  // she waits for the plate to come up
+})
+
+it('makes Ariadne step back from a blast, facing it, and return after it', () => {
+  const { city } = build()
+  mark(city, {})
+  frames(1)
+  const home = guide().position.clone()  // by the entry
+  for (const origin of PATHS) {  // the one she stands at too
+    mark(city, { pulse: origin })
+    loop!()
+    expect(guide().position.distanceTo(home)).toBeLessThan(0.01)  // the axe isn't down yet
+    frames(3)
+    const step = guide().position.clone().sub(home), { x: lean, y } = guide().rotation
+    expect(step.length()).toBeCloseTo(0.7)
+    expect(step.x * Math.sin(y) + step.z * Math.cos(y)).toBeLessThanOrEqual(1e-6)  // never towards it
+    expect(step.x + step.z).toBeGreaterThanOrEqual(-1e-6)  // nor into the building behind her
+    expect(lean).toBeLessThan(-0.1)
+    mark(city, {})
+    frames(1)
+    expect(guide().position.distanceTo(home)).toBeCloseTo(0)
+    expect(guide().rotation.x).toBeCloseTo(0)
+  }
+})
+
+it('keeps Ariadne still with reduced motion', () => {
+  const { city } = build(undefined, true)
+  mark(city, { floors: new Map([['src/a.py', [0]]]), walk: ['src/a.py'] })
+  const at = guide().position.clone()
+  for (let i = 0; i < 4; i++) { frames(1); expect(lookingUp()).toBe(false) }
+  mark(city, { pulse: 'src/a.py' })
+  const post = guide().position.clone()
+  frames(4)
+  expect(guide().position).toEqual(post)
+  expect(at.y).toBe(0)
+})
+
 it('draws a big repo in few calls: buildings that look the same are one batch, and far islands plain roofs', () => {
   const { city } = build(repo(Array.from({ length: 300 }, (_, i) => `pkg${i % 6}/f${i}.py`)))
   const calls = () => {
@@ -210,10 +344,68 @@ it('draws a big repo in few calls: buildings that look the same are one batch, a
   const near = calls()
   expect(standing()).toHaveLength(300)
   expect(near).toBeLessThan(700)  // it was about 40 per building
+  city.setStrands(Array.from({ length: 40 }, (_, i) => [`pkg${i % 6}/f${i}.py`, `pkg${(i + 1) % 6}/f${i + 1}.py`]))
+  expect(calls()).toBe(near + 1)  // all the earlier threads: one more
   for (let i = 0; i < 8; i++) city.steer('zoom-out')
   frames()
   expect(standing()).toHaveLength(0)
   expect(calls()).toBeLessThan(near / 2)
+})
+
+// The categories the backend gives, by file name.
+const sorted = (map: RepoMap, category: (path: string) => Category): RepoMap => ({ ...map, files: map.files.map((f) => ({ ...f, category: category(f.path) })) })
+
+it('lets a drawbridge down from the entry, a keep or a guild hall, and Ariadne stands at its foot', () => {
+  // How far a building on the plate reaches towards the front, near the ground.
+  const front = (id: string) => {
+    let at: THREE.Object3D | undefined, far = 0
+    seen.scene.traverseVisible((o) => { if (o.userData.fileId === id) at = o })
+    at!.updateWorldMatrix(true, true)
+    const middle = at!.getWorldPosition(at!.position.clone()), v = middle.clone()
+    at!.traverse((o) => {
+      const points = (o as THREE.Mesh).geometry?.getAttribute('position')
+      for (let i = 0; i < (points?.count ?? 0); i++) {
+        v.fromBufferAttribute(points as THREE.BufferAttribute, i).applyMatrix4(o.matrixWorld).sub(middle)
+        if (v.y < 0.2) far = Math.max(far, (v.x + v.z) / Math.SQRT2)
+      }
+    })
+    return { far, guide: guide().getWorldPosition(v).sub(middle).setY(0).length() }
+  }
+  const plate = (paths: string[], category: Category) => {
+    const { city } = build(sorted(repo(paths), (p) => (p.endsWith('.md') ? 'docs' : category)))
+    city.flyTo(paths[0].split('/')[0])
+    frames()
+    return front
+  }
+  for (const [category, entry] of [['classes', 'src/__init__.py'], ['functions', 'src/__init__.py'], ['functions', 'src/index.js']] as const) {
+    const of = plate([entry, ...SRC], category), { far, guide: post } = of(entry)
+    expect(far).toBeGreaterThan(of('src/a.py').far + 0.5)
+    expect(Math.abs(post - far)).toBeLessThan(0.1)
+  }
+  const docs = plate(['src/README.md', 'src/guide.md', ...SRC], 'classes')  // an entry, but no code
+  expect(docs('src/README.md').far).toBeCloseTo(docs('src/guide.md').far)
+  const square = plate(['src/index.js', 'src/A.java', 'src/B.java'], 'classes')  // its corner faces the front
+  expect(square('src/index.js').far).toBeCloseTo(square('src/A.java').far)
+})
+
+it('draws the drawbridges of a big repo in few calls: one look, however many folders have one', () => {
+  const calls = (folders: number) => {
+    const paths = Array.from({ length: 300 }, (_, i) => `pkg${i % folders}/${i < folders ? '__init__' : `f${i}`}.py`)
+    const { city } = build(sorted(repo(paths), () => 'functions'))
+    city.steer('zoom-in')
+    frames()
+    let all = 0, buildings = 0
+    seen.scene.traverseVisible((o) => {
+      if (!(o as THREE.Mesh).isMesh) return
+      all++
+      if (o.userData.files) buildings++
+    })
+    expect(standing()).toHaveLength(300)
+    return { all, buildings }
+  }
+  const six = calls(6)
+  expect(six.all).toBeLessThan(700)
+  expect(calls(12).buildings).toBe(six.buildings)
 })
 
 it('has critters on the islands and on a plate, but none when presenting, with less scenery, reduced motion or a slow device', () => {
