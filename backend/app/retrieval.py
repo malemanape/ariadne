@@ -21,8 +21,16 @@ CODE_NAME = re.compile(
     r"`([^\W\d][\w.]*\w)(?:\(\))?`"
     r"|\b((?=\w*_\w|\w*[a-z0-9][A-Z]|\w*[A-Z]{2}[a-z]{2}|\w{2,}\.\w|\w+\()[^\W\d](?:[\w.]*\w)?)"
 )
-# 1-hop expansion: up to this many neighbours of the top-k hits, most-linked first.
+# 1-hop expansion: up to this many neighbours of the top-k hits, the ones worth most first.
 MAX_NEIGHBORS = 6
+# What an edge makes the node at its other end worth: (if the hit is the edge's source, if it is its target).
+LINK_WORTH = {
+    "calls": (6, 4),  # a function it calls, a caller
+    "class contains": (4, 4),  # a method, the class around it
+    "inherits": (4, 2),  # a base class, a subclass
+    "file contains": (2, 1),  # what a file defines, the file around it
+}
+OTHER_WORTH = (2, 2)  # imports, links, sections and the rest
 # shortcut: each node's code is cut so whole-file nodes don't blow the prompt; raise if answers miss details.
 MAX_CODE_CHARS = 4000
 EMBED_TIMEOUT = 20.0  # seconds to embed one short question, retries included; normally well under one
@@ -158,14 +166,19 @@ def thread(text: str, count: int) -> tuple[str, list[int]]:
 
 
 def neighbors(hits: list[dict]) -> list[dict]:
-    """Nodes one edge away from the hits (not hits themselves), ranked by how many hits they touch."""
-    hit_ids = {n["id"] for n in hits}
-    counts = Counter(
-        other
-        for e in db.edges_touching(list(hit_ids))
-        for end, other in ((e["source_id"], e["target_id"]), (e["target_id"], e["source_id"]))
-        if end in hit_ids and other not in hit_ids
-    )
-    ids = [i for i, _ in counts.most_common(MAX_NEIGHBORS)]
+    """Nodes one edge away from the hits (not hits themselves), ranked by how they are linked to them."""
+    rank = {n["id"]: i for i, n in enumerate(hits)}
+    worth = Counter()
+    # The best hit's edges first: of neighbours worth the same, the first one counted wins.
+    for e in sorted(db.edges_touching(list(rank)), key=lambda e: min(rank.get(e[end], TOP_K) for end in ("source_id", "target_id"))):
+        kind = f"{e['source']['kind']} contains" if e["kind"] == "contains" else e["kind"]
+        as_source, as_target = LINK_WORTH.get(kind, OTHER_WORTH)
+        for end, other, points in ((e["source_id"], e["target_id"], as_source), (e["target_id"], e["source_id"], as_target)):
+            if end in rank and other not in rank:
+                worth[other] += points
+    ids = [i for i, _ in worth.most_common(2 * MAX_NEIGHBORS)]  # spare ones, as some may be dropped below
     by_id = {n["id"]: n for n in db.get_nodes(ids)}
-    return [by_id[i] for i in ids if i in by_id]
+    kept = {}  # by place: a route and its handler are the same lines, so one of them is enough
+    for n in hits + [by_id[i] for i in ids if i in by_id]:
+        kept.setdefault((n["path"], n["start_line"], n["end_line"]), n)
+    return [n for n in kept.values() if n["id"] not in rank][:MAX_NEIGHBORS]

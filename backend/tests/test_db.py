@@ -90,6 +90,7 @@ def test_get_nodes_and_edges_touching(monkeypatch):
     db.edges_touching(["a", "b"])
     assert seen[0].url.params["id"] == "in.(a,b)" and "embedding" not in seen[0].url.params["select"]
     assert seen[1].url.params["or"] == "(source_id.in.(a,b),target_id.in.(a,b))"
+    assert "source:nodes!source_id(kind)" in seen[1].url.params["select"]
 
 
 def test_match_nodes_calls_rpc(monkeypatch):

@@ -113,16 +113,55 @@ def test_answer_returns_thread_node_ids(monkeypatch):
 
 
 def test_neighbors_rank_by_links_and_skip_hits(monkeypatch):
-    hits = [{"id": "h1"}, {"id": "h2"}]
     edges = [
-        {"source_id": "h1", "target_id": "a", "kind": "imports"},
-        {"source_id": "b", "target_id": "h1", "kind": "imports"},
-        {"source_id": "b", "target_id": "h2", "kind": "contains"},  # b touches both hits -> first
-        {"source_id": "h1", "target_id": "h2", "kind": "imports"},  # hit-to-hit: not a neighbour
+        edge("h1", "imports", "a"),
+        edge("b", "imports", "h1"),
+        edge("b", "contains", "h2", source_kind="file"),  # b touches both hits -> first
+        edge("h1", "imports", "h2"),  # hit-to-hit: not a neighbour
     ]
+    assert neighbors_of(monkeypatch, ["h1", "h2"], edges) == ["b", "a"]
+
+
+def edge(source, kind, target, source_kind="function"):
+    return {"source_id": source, "target_id": target, "kind": kind, "source": {"kind": source_kind}}
+
+
+def neighbors_of(monkeypatch, hits, edges, lines=None):
+    """The neighbours' names. Every node is on lines of its own, except those given lines."""
+    names = dict.fromkeys(hits + [e[end] for e in edges for end in ("source_id", "target_id")])
+    nodes = {name: node(name, *(lines or {}).get(name, (i, i))) for i, name in enumerate(names, 1000)}
     monkeypatch.setattr(retrieval.db, "edges_touching", lambda ids: edges)
-    monkeypatch.setattr(retrieval.db, "get_nodes", lambda ids: [{"id": i} for i in reversed(ids)])
-    assert [n["id"] for n in retrieval.neighbors(hits)] == ["b", "a"]
+    monkeypatch.setattr(retrieval.db, "get_nodes", lambda ids: [nodes[i] for i in reversed(ids)])
+    return [n["name"] for n in retrieval.neighbors([nodes[h] for h in hits])]
+
+
+def test_neighbors_rank_by_the_type_of_link(monkeypatch):
+    edges = [
+        edge("file", "contains", "hit", source_kind="file"),
+        edge("hit", "imports", "imported"),
+        edge("Subclass", "inherits", "hit"),
+        edge("caller", "calls", "hit"),
+        edge("Class", "contains", "hit", source_kind="class"),
+        edge("hit", "inherits", "Base"),
+        edge("hit", "calls", "callee"),
+    ]
+    # Worth the same: in the order they came. The seventh, the file around it, is one too many.
+    assert neighbors_of(monkeypatch, ["hit"], edges) == ["callee", "caller", "Class", "Base", "imported", "Subclass"]
+
+
+def test_neighbors_worth_the_same_follow_the_best_hit(monkeypatch):
+    edges = [edge("second", "calls", "b"), edge("first", "calls", "a")]
+    assert neighbors_of(monkeypatch, ["first", "second"], edges) == ["a", "b"]
+
+
+def test_a_route_and_its_handler_take_one_place(monkeypatch):
+    edges = [
+        edge("GET /x", "handles", "read_x"),  # the handler is a hit: the route would only repeat it
+        edge("a.py", "contains", "POST /x", source_kind="file"),
+        edge("a.py", "contains", "create_x", source_kind="file"),
+    ]
+    lines = {"read_x": (1, 5), "GET /x": (1, 5), "POST /x": (7, 9), "create_x": (7, 9)}
+    assert neighbors_of(monkeypatch, ["read_x", "a.py"], edges, lines) == ["POST /x"]
 
 
 def test_a_group_drops_numbers_that_are_no_excerpt():

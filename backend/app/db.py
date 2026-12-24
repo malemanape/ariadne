@@ -173,13 +173,16 @@ def get_nodes_brief(node_ids: list[str]) -> list[dict]:
 
 
 def edges_touching(node_ids: list[str]) -> list[dict]:
-    """All edges (any kind) with either end in node_ids."""
+    """All edges (any kind) with either end in node_ids, each with its source's kind (PostgREST FK join)."""
     if not node_ids:
         return []
     ids = ",".join(node_ids)
     return _send(
         "GET", "/edges",
-        params={"or": f"(source_id.in.({ids}),target_id.in.({ids}))", "select": "source_id,target_id,kind"},
+        params={
+            "or": f"(source_id.in.({ids}),target_id.in.({ids}))",
+            "select": "source_id,target_id,kind,source:nodes!source_id(kind)",
+        },
     )
 
 
