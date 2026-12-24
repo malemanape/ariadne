@@ -207,6 +207,29 @@ def test_ollama_streams_json_lines(monkeypatch):
     assert seen[0].url.path == "/api/chat" and json.loads(seen[0].content)["stream"] is True
 
 
+@pytest.mark.parametrize(("provider", "said", "used"), [
+    ("gemini", {"usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 40, "thoughtsTokenCount": 60, "cachedContentTokenCount": 500}},
+     {"input_tokens": 900, "output_tokens": 100, "cached_tokens": 500}),
+    ("groq", {"usage": {"prompt_tokens": 900, "completion_tokens": 40, "prompt_tokens_details": {"cached_tokens": 500}}},
+     {"input_tokens": 900, "output_tokens": 40, "cached_tokens": 500}),
+    ("groq", {"x_groq": {"usage": {"prompt_tokens": 900, "completion_tokens": 40}}}, {"input_tokens": 900, "output_tokens": 40}),
+    ("ollama", {"prompt_eval_count": 900, "eval_count": 40}, {"input_tokens": 900, "output_tokens": 40}),
+    ("gemini", {}, {}), ("groq", {"x_groq": None}, {}), ("ollama", {}, {}),  # not said: left out, not 0
+])
+def test_tokens_are_read_from_each_provider(monkeypatch, provider, said, used):
+    monkeypatch.setattr(settings, "llm_provider", provider)
+    assert llm._tokens(said) == used
+
+
+def test_usage_is_filled_in_for_whole_and_streamed_replies(monkeypatch, sleeps):
+    replies(monkeypatch, httpx.Response(200, json={"message": {"content": "hi"}, "prompt_eval_count": 9, "eval_count": 1}))
+    usage = {}
+    assert llm.ask_llm("q", usage=usage) == "hi" and usage == {"input_tokens": 9, "output_tokens": 1}
+    replies(monkeypatch, chunked(b'{"message": {"content": "hi"}}\n{"message": {"content": ""}, "prompt_eval_count": 8, "eval_count": 2}\n'))
+    usage = {}
+    assert list(llm.stream_llm("q", usage=usage)) == ["hi"] and usage == {"input_tokens": 8, "output_tokens": 2}
+
+
 def test_a_stream_sends_nothing_until_read_and_retries_before_the_first_piece(monkeypatch, sleeps):
     calls = replies(monkeypatch, httpx.Response(503), chunked(b'{"message": {"content": "hi"}}\n'))
     pieces = llm.stream_llm("q")

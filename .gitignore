@@ -18,5 +18,9 @@ dist/
 .claude/settings.local.json
 .pr-body.md
 
+# backend/scripts/eval.py: the questions' embeddings, and its runs (keep one worth comparing with `git add -f`)
+backend/evals/.cache/
+backend/evals/runs/
+
 # docs/run/run-plan.ps1: its progress and the sessions' output
 .run/

@@ -90,6 +90,7 @@ def test_get_nodes_and_edges_touching(monkeypatch):
     db.edges_touching(["a", "b"])
     assert seen[0].url.params["id"] == "in.(a,b)" and "embedding" not in seen[0].url.params["select"]
     assert seen[1].url.params["or"] == "(source_id.in.(a,b),target_id.in.(a,b))"
+    assert "source:nodes!source_id(kind)" in seen[1].url.params["select"]
 
 
 def test_match_nodes_calls_rpc(monkeypatch):
@@ -98,6 +99,16 @@ def test_match_nodes_calls_rpc(monkeypatch):
     assert seen[0].url.path == "/rest/v1/rpc/match_nodes"
     body = json.loads(seen[0].content)
     assert body["match_repo_id"] == "r1" and body["match_count"] == 3
+
+
+def test_nodes_with_words_quotes_its_patterns(monkeypatch):
+    seen = mock(monkeypatch, [])
+    db.nodes_with_words("r1", ["want_bytes", "signer.py"])
+    p = seen[0].url.params
+    assert p["repo_id"] == "eq.r1" and "code" not in p["select"] and "embedding" not in p["select"]
+    names = "want_bytes|signer[.]py"
+    # PostgREST reads \\ inside quotes as one backslash, so Postgres gets \y, a word boundary.
+    assert p["or"] == rf'(name.match."(^|[./])({names})$",code.match."\\y({names})\\y")'
 
 
 def test_http_errors_raise(monkeypatch):

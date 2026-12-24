@@ -58,7 +58,7 @@ backend/
     lang/           # one spec per language: parse (definitions, calls, imports, routes) + import/call resolvers
     db.py           # insert/query helpers
     indexer.py      # fetch -> parse -> embed -> store, edges (contains/imports/calls), live PROGRESS
-    retrieval.py    # top-k + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
+    retrieval.py    # top-k (similarity + keyword) + 1 hop -> ask_llm -> answer + the thread (cited node_ids)
     summaries.py    # lazy node summaries, cached in nodes.summary
     impact.py       # blast radius: parsed edges walked backwards, optional one-call LLM reasons
     repo_map.py     # files -> classes (floors) -> functions (rooms), for the 3D view
@@ -66,7 +66,8 @@ backend/
     ratelimit.py    # per-IP sliding-window limits, request size limit
     visitor.py      # bring your own key: the X-Gemini-Key header, per request, never stored or logged
     errors.py       # failures -> plain words for visitors; raw errors go to the log only
-  scripts/          # run by hand: index_examples.py, touch_icon.py
+  scripts/          # run by hand: index_examples.py, touch_icon.py, eval.py (scores retrieval; only reads the database)
+  evals/            # eval.py's questions and saved runs (gitignored; keep one with `git add -f`)
   migrations/       # 001_init.sql … 011_exact_search.sql, run in order
   tests/
 frontend/           # Vite + React + TS

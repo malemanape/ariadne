@@ -57,6 +57,7 @@ Every screen is from the real app on [`pallets/itsdangerous`](https://github.com
 ## 🧵 What you can do
 
 - **Ask how something works.** Starter questions, made from the parsed code, get you going. The answer **streams in** as it's written and cites its steps as `[1]`, `[2]`, …; the same numbers appear on the map, the path between them is drawn in thread orange, and everything else dims.
+- **Ask about what you're looking at.** With code open, or at a step of the thread, "what does this do?" is enough: a chip above the Ask box says what "this" is, and you can take it away.
 - **Play the thread.** Step through an answer one stop at a time (Play, ‹ ›), or press `F` to see only the thread.
 - **Walk it in 3D.** The repo becomes a pixel city: folders are islands and districts, files are keeps (one floor per class), imports are roads and bridges, recent commits light the windows. Ariadne walks the answer leaving red yarn. **Present mode** flies the camera along the thread.
 - **Step inside a file.** Click a keep: floors are classes, rooms are functions, with the code one click away.
@@ -85,10 +86,32 @@ The LLM does only the jobs it's good at: **summarizing** a node, **answering** a
 
 ```
 question ─▶ embed() ─▶ top-k nodes by similarity (pgvector)
-                      ─▶ + 1 hop through the parsed edges (imports, calls, contains)
+                      ─▶ merged by rank with a keyword search, if the question names code (`want_bytes`)
+                      ─▶ + 1 hop through the parsed edges (calls first, then classes, then imports and files)
                       ─▶ ask_llm() / stream_llm() with numbered excerpts
                       ─▶ cited steps [1] [2] … = the thread on the map
 ```
+
+### How good is it?
+
+`uv run python -m scripts.eval` (from `backend/`) asks a fixed set of [questions](backend/evals/questions.json), each with the functions, classes or sections a good answer must cite, and scores what retrieval brings back. On 24 December 2026, with `gemini-embedding-001` and 51 questions, before (similarity search only) → after adding the keyword search and picking neighbours by the type of their link:
+
+| Questions | Count | Recall@8 | MRR | In the prompt |
+|---|---|---|---|---|
+| **All** | 51 | 0.79 → 0.92 | 0.64 → 0.75 | 0.85 → 0.96 |
+| By name: "What does `want_bytes` do?" | 16 | 1.00 → 1.00 | 0.80 → 0.94 | 1.00 → 1.00 |
+| "How does X work?" | 22 | 0.82 → 0.82 | 0.78 → 0.78 | 0.86 → 0.91 |
+| "Where is X used?" | 13 | 0.48 → 1.00 | 0.21 → 0.47 | 0.64 → 1.00 |
+| `pallets/itsdangerous` | 25 | 0.69 → 0.88 | 0.59 → 0.69 | 0.80 → 0.94 |
+| `fastapi/full-stack-fastapi-template` | 26 | 0.89 → 0.96 | 0.69 → 0.80 | 0.89 → 0.98 |
+
+*Recall@8*: the share of the expected nodes among the 8 hits. *MRR*: 1 / the rank of the first expected one. *In the prompt*: the share that reaches the LLM once neighbours in the graph are added. Over 10 answers from `gemini-3.5-flash-lite`, the citations covered 0.85 of the expected nodes before and 0.90 after; that is a small sample, so read it as a rough check.
+
+Five more questions are about the code that is open ("What does this do?" with `Signer` selected). Sending what is open took them from 0.27 to 0.80 recall, and from 0.27 to 1.00 in the prompt. In two of the five the open code is itself an expected node, so part of that gain is by design.
+
+It is strict: a class or file that contains the expected function doesn't count. 25 more questions, on the docs repo `jlevy/the-art-of-command-line`, are written but not scored yet, because the copy in the database was indexed before Markdown had sections.
+
+The repos must be indexed first. Add `--answers 10` to score citations too, and `--compare OLD NEW` to compare two saved runs.
 
 ### Architecture
 
@@ -144,7 +167,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, a Supabase project, a
    ```powershell
    cd frontend; npm install; npm run dev
    ```
-5. Click an example (e.g. `pallets/itsdangerous`), wait for the city, then ask *"How does signing work?"* or pick a starter question.
+5. Click an example (e.g. `pallets/itsdangerous`), wait for the city, then ask *"How does signing work?"* or pick a starter question. With `?dev=1` in the address, each new answer also shows its time per step, its tokens and whether it came from the cache; the backend logs the same numbers for every answer.
 
 **Checks** (the same as CI). Tests mock every external call (GitHub, LLM, Supabase), so they need no keys:
 ```powershell

@@ -1,0 +1,136 @@
+# Run log
+
+What each unattended step left for the owner, newest last.
+
+## 9.2 Evaluation harness (24 Dec 2026)
+
+**What changed**
+- `backend/scripts/eval.py`: scores retrieval on `backend/evals/questions.json` (76 questions on three repos), in about 15 seconds. `--answers N` adds citations, `--compare OLD NEW` compares two saved runs, `--nodes OWNER/REPO` lists what is indexed (for writing questions).
+- `retrieval.prepare()` takes an optional ready-made embedding, so the script scores the same code `/ask` runs.
+- Baseline, 51 questions: recall@8 0.789, MRR 0.642, in the prompt 0.845. Over 10 answers from `gemini-3.5-flash-lite`: cited 0.850. A second retrieval run gave the same scores.
+
+**Needs you**
+- **Index `jlevy/the-art-of-command-line` again.** Its copy in the database has whole files only, no Markdown sections, so its 25 questions are skipped. Its answers suffer too: the prompt takes the first 4,000 characters of a file, so most of that README never reaches the LLM. After the re-index, run the script and add its scores to the README.
+- `pallets/itsdangerous` and `fastapi/full-stack-fastapi-template` are old copies too: Python only, no docs or frontend. Indexing them again adds nodes that compete for the top 8, so the scores will move: take a new baseline then, and don't compare across it.
+
+**Decisions to check**
+- The docs questions are skipped, not scored on whole files. I tried that first: recall was 1.000, only because `README.md` is always among the 8 hits when there are 21 files.
+- Matching is strict: a class or file that contains the expected function doesn't count. A route counts as its handler (same lines), and a name shared with `@overload` stubs means the real function.
+- One metric more than the plan asks: "in the prompt" also counts the graph neighbours. 9.4 changes only those, so recall@8 couldn't show its effect.
+- Saved runs are gitignored; the baseline is committed with `git add -f`.
+
+**For 9.3 and 9.4**
+- "Where is X used" is the weak spot (recall 0.481, MRR 0.211); questions by name already have recall 1.000, so 9.3 can only improve their rank.
+- A route and its handler carry the same code and often take two of the 8 places.
+
+**Migrations to run:** none.
+
+**Not tested**
+- The docs questions against real sections. Their names come from running the parser on the README stored in the database.
+- Citations rest on 10 answers from one run, so small changes in that number mean little.
+- Cloning the three repos to read them was refused, so the questions were checked against the source stored in the database, not today's GitHub version.
+
+## 9.3 Hybrid search (24 Dec 2026)
+
+**What changed**
+- `retrieval.search()`: when a question names code, a keyword search (`db.nodes_with_words()`, one PostgREST filter) runs next to the similarity search and the two lists are merged by rank. What is called that comes first, then the smallest piece of code that uses it.
+- Kept, because it gained on the same 51 questions: recall@8 0.789 → 0.922, MRR 0.642 → 0.749, in the prompt 0.845 → 0.938. All of the recall gain is in "where is X used" (0.481 → 1.000). No question scored lower. Cited 0.850 → 0.900 over the same 10 answers, which is one question better.
+
+**Decisions to check**
+- Only words that look like code start a keyword search: an underscore, a dot or a capital inside, brackets after it, or backticks. Plain words (`Signer`, `authenticate`) are left to the similarity search, because matching every plain word would bring in noise. Those questions search exactly as before.
+- `FUSED` (24 hits from each list) and `RRF_K` (60, the usual value) were set once, not tuned on the questions.
+- A file that uses a name both inside a function and at the top level shows up only through the function.
+
+**Needs you**
+- Answers cached before this change stay as they were until their repo is indexed again.
+
+**For 9.4**
+- What is still missed is all in "how does X work" (recall 0.818, in the prompt 0.856); the other two kinds are at 1.000.
+
+**Migrations to run:** none.
+
+**Not tested**
+- The docs repo's questions: still skipped, it needs the re-index from 9.2.
+- Speed on a big repo. A question that names code makes one or two more database requests; the scored repos are small.
+- `npx vitest run --maxWorkers=3` hung once with no test file finished, while the lint, build and backend tests ran beside it. I stopped it and ran the same suite as three shards (`--shard=1/3` and so on, one worker each): all 43 files, 177 tests passed. The cause of the hang is unknown; this step changes nothing in the frontend.
+
+## 9.4 Smarter graph retrieval (24 Dec 2026)
+
+**What changed**
+- `retrieval.neighbors()`: the six neighbours are ranked by how they are linked to the hits, not only by how many links they have. A called function counts most, then callers, the class around a method, its methods and base classes, then imports and files (`LINK_WORTH`). Ties go to the better hit's neighbour.
+- A route and its handler are the same lines, so only one of them is taken, and neither if the other is a hit.
+- Kept, because it gained on the same 51 questions: in the prompt 0.938 → 0.961. That is two questions better ("How is an object loaded back from a signed string?", "How do users change their own password?") and none lower, so a small gain. Recall@8 and MRR don't move, as the hits are the same. Cited stayed 0.900 over the same 10 answers.
+- The evaluation's saved runs now list the neighbours too.
+
+**Decisions to check**
+- "Keeps what fits the question" was tried and left out. Counting a neighbour double when it was also among the 24 nodes most similar to the question scored 0.954, below edge types alone (0.961). That is a difference of one question, but it also needed more code and a bigger search. So neighbours are picked by their links only.
+- The weights were set once, not tuned. Three versions were scored: with the doubling, the same plus the same-lines rule (both 0.954), and without the doubling (0.961). The last one was picked on the same questions it is scored on.
+
+**What is still missed** (three "how" questions)
+- `TimestampSigner.unsign` for "How does a signature expire?" and `_make_keys_list` for "How does key rotation work?": both are one hop away (a method of a hit, a function in a hit file), but six others were worth more, small helpers like `want_bytes` among them, as several hits call them.
+- `Item` for what happens to a deleted user's items: the graph has no edge from a function to a class it uses. Such an edge would also link `unsign` to `SignatureExpired`, the first hit of its question. It would be parser work and a re-index.
+
+**Needs you**
+- Answers cached before this change stay as they were until their repo is indexed again.
+
+**Migrations to run:** none.
+
+**Not tested**
+- The docs repo's questions: still skipped, it needs the re-index from 9.2. So the worth of links between Markdown sections (2, like imports) is not measured.
+- Speed on a big repo: up to 12 neighbours are fetched with their code instead of 6, to have spare ones.
+- `npx vitest run --maxWorkers=3` as one command: run as three shards with one worker each instead, because of the hang in 9.3. All 43 files, 177 tests passed.
+- Some shell commands were refused (inline Python, an in-place `sed`, `cd` followed by git). The same edits and commits were made with the edit tool and plain git; no check was left out.
+
+## 9.5 Ask about what you're looking at (24 Dec 2026)
+
+**What changed**
+- `POST /repos/{id}/ask` takes an optional `node_id`. That node is always the first hit, its neighbours take the six neighbour places before anyone else's, and its kind and name are added to what is searched for, as "what does this do?" alone finds nothing useful. The prompt says that "this" is excerpt [1].
+- The answer cache key includes the node. A question without one keeps its old key, so cached answers still work. A node from another city gives a 404, before any quota is used.
+- The Ask box now also shows under open code. The chip above it names the open code, or else the step the thread or tour is at. Its ✕ is a normal button (Tab, Enter) and moves the focus to the question.
+- Measured on five new "this" questions about itsdangerous, before → after: recall@8 0.267 → 0.800, MRR 0.090 → 0.667, in the prompt 0.267 → 1.000. "What does this do?" with `Signer` open went from 4th to 1st. The other 51 questions didn't move (0.922, 0.749, 0.961).
+
+**Decisions to check**
+- The spec doesn't show this chip. It is a slate box with a stone border, like the repo chip in the top bar. Please add it to the canvas, or say what it should look like.
+- Asking from open code closes the code, so you can see the answer being written, and switches to Thread mode if you were in Hotspots or Blast radius.
+- A removed chip comes back when you look at something else, the next thread step included. With "all steps" showing there is no chip.
+- The chip appears once the code has loaded. A question sent before that goes without it.
+- On the folded rail, "Ask" no longer closes the open code, so that you can ask about it.
+- The five questions make 56 in the evaluation, so its "all" line can't be compared with older runs; `--compare` only uses the shared ones. In two of the five the open code is itself an expected node, so part of the gain is by design.
+
+**For later**
+- For an open class the six neighbours are mostly its own methods, whose code is partly in the class already. It gives the thread smaller steps to light up, but can leave out its base class and its file.
+
+**Migrations to run:** none.
+
+**Not tested**
+- How it looks in a real browser, phones included: only component tests. On a phone the chip makes the pinned Ask box taller; the space kept free under the page (160 px) is an estimate, and a very long name could need more.
+- Whether answers got better. One run with `--answers 10` gave cited 0.900, but on another set of 10 questions than in 9.4, only one of them a "this" question (0.5).
+- `npx vitest run --maxWorkers=3` as one command: run as three shards with one worker each, because of the hang in 9.3. All 43 files, 179 tests passed.
+- Some shell commands were refused (an in-place `sed`, `wait`, some with two git commands). The edit tool and separate commands did the same; no check was left out.
+
+## 9.6 Cost and speed panel (24 Dec 2026)
+
+**What changed**
+- Every finished answer writes one line to the server log, like `Answer: {"embedding_ms": 212, "search_ms": 90, "first_words_ms": 1140, "input_tokens": 4812, "output_tokens": 312, "from_cache": false, "total_ms": 3260}` (made-up numbers). It holds only times, counts and whether the answer came from the cache. A test checks that no question or key gets into it.
+- With `?dev=1` in the address, the question asks the backend for those numbers and a small panel shows them under the answer. Without it they are neither sent nor shown.
+- `ask_llm()` and `stream_llm()` can fill in the tokens used, read from the Gemini, Groq or Ollama reply. A number the provider doesn't give is left out, not shown as 0.
+
+**Decisions to check**
+- The spec doesn't show this panel. It is a slate box with a stone border, like the 9.5 chip, at the end of each answer. Please add it to the canvas, or say what it should look like.
+- "Wait for first words" is only the wait for the AI, after embedding and search. "Total" is the whole request on the server, saving the answer included, but not the network.
+- "Tokens out" includes Gemini's thinking tokens, as they are billed as output. There is no price in the panel, only tokens.
+- "Answer cache" is Ariadne's own. "Of those, cached by the AI" is the part of the prompt the provider had cached, and shows only when it says so.
+- The numbers are not saved with a cached answer: a cache hit shows its own (short) total and no tokens, since it used none.
+- The log line goes through Uvicorn's logger, the only one that prints INFO on Render. Turning INFO on for everything would also log the database URLs, which can hold words of a question.
+
+**Needs you**
+- An older gap, not changed here: when a database request fails, the existing error log includes its URL. After the keyword search of 9.3 that URL can hold the code names from a question (never the key, and not the whole question). Say if you want those URLs cut from the log.
+
+**Migrations to run:** none.
+
+**Not tested**
+- A real answer: starting the backend writes to the live database, so there are no real timings or token counts yet. The token field names are tested on made-up replies only. Open the app with `?dev=1`, ask something new, and check that the token rows are there.
+- How the panel looks in a real browser, phones included.
+- Tokens of the question's embedding are not counted, nor those of failed or broken-off answers, summaries, the tour or the blast radius reasons.
+- `npx vitest run --maxWorkers=3` ran as one command this time: all 43 files, 180 tests passed, so the hang from 9.3 didn't come back.
+- Some shell commands were refused (`cd` followed by git, `npm --prefix`). Separate commands did the same; no check was left out.

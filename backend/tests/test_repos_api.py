@@ -135,7 +135,7 @@ def test_ask(api, monkeypatch):
     client, _, _ = api
     status = {"value": "ready"}
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": status["value"]})
-    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q: {"answer": f"{rid}:{q}", "sources": []})
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: {"answer": f"{rid}:{q}", "sources": []})
     assert client.post(f"/repos/{ID}/ask", json={"question": "why?"}).json()["answer"] == f"{ID}:why?"
     assert client.post(f"/repos/{ID}/ask", json={"question": ""}).status_code == 422
     status["value"] = "indexing"
@@ -146,7 +146,7 @@ def test_identical_questions_are_cached_and_skip_the_limit(api, monkeypatch):
     client, _, _ = api
     asked = []
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
-    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q: asked.append(q) or {"answer": "A", "sources": [], "node_ids": []})
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: asked.append(q) or {"answer": "A", "sources": [], "node_ids": []})
     monkeypatch.setattr(main, "ASK_LIMIT", (1, 60))
     for q in ("How does X work?", "  how does x   WORK? "):
         assert client.post(f"/repos/{ID}/ask", json={"question": q}).json()["answer"] == "A"
@@ -155,16 +155,34 @@ def test_identical_questions_are_cached_and_skip_the_limit(api, monkeypatch):
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
 
 
+def test_a_question_about_what_is_in_view_gets_that_node_and_its_own_cached_answer(api, monkeypatch):
+    client, _, _ = api
+    signer, other, elsewhere = (f"{i}" * 8 + "-1111-1111-1111-111111111111" for i in "234")
+    monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
+    monkeypatch.setattr(main.db, "get_node", lambda n: {"id": n, "repo_id": ID if n != elsewhere else "another repo"})
+    asked = []
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: asked.append(viewed and viewed["id"]) or {"answer": f"{len(asked)}"})
+
+    def ask(**about):
+        return client.post(f"/repos/{ID}/ask", json={"question": "What does this do?"} | about)
+
+    replies = [ask(node_id=signer), ask(node_id=other), ask(), ask(node_id=signer), ask(node_id=None)]
+    assert asked == [signer, other, None]  # the last two came from the cache
+    assert [r.json()["answer"] for r in replies] == ["1", "2", "3", "1", "3"]
+    assert ask(node_id=elsewhere).status_code == 404 and ask(node_id="signer.py").status_code == 422
+    assert len(asked) == 3
+
+
 def test_failed_answers_are_not_cached(api, monkeypatch):
     client, _, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
 
-    def down(rid, q):
+    def down(rid, q, viewed):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(main.retrieval, "answer", down)
     assert client.post(f"/repos/{ID}/ask", json={"question": "q"}).status_code == 503
-    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q: {"answer": "ok", "sources": [], "node_ids": []})
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: {"answer": "ok", "sources": [], "node_ids": []})
     assert client.post(f"/repos/{ID}/ask", json={"question": "q"}).json()["answer"] == "ok"
 
 
@@ -183,7 +201,7 @@ def test_ask_provider_failure_is_clear_503(api, monkeypatch):
     client, _, _ = api
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
 
-    def overloaded(rid, q):
+    def overloaded(rid, q, viewed):
         req = httpx.Request("POST", "https://llm.test")
         raise httpx.HTTPStatusError("503", request=req, response=httpx.Response(503, request=req))
 
@@ -191,7 +209,7 @@ def test_ask_provider_failure_is_clear_503(api, monkeypatch):
     r = client.post(f"/repos/{ID}/ask", json={"question": "why?"})
     assert r.status_code == 503 and "Try again" in r.json()["detail"]
 
-    def unreachable(rid, q):
+    def unreachable(rid, q, viewed):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(main.retrieval, "answer", unreachable)
@@ -398,7 +416,7 @@ def streaming(api, monkeypatch):
     monkeypatch.setattr(main.db, "get_repo", lambda rid: {"id": rid, "status": "ready"})
     nodes = [{"id": f"n{i}", "kind": "function", "name": f"f{i}", "path": "a.py", "start_line": i, "end_line": i} for i in (1, 2)]
     state = {"pieces": ["Starts in [2], ", "ends in [1]."], "streams": 0}
-    monkeypatch.setattr(main.retrieval, "prepare", lambda rid, q: main.retrieval.Asked(f"prompt {q}", nodes, nodes))
+    monkeypatch.setattr(main.retrieval, "prepare", lambda rid, q, viewed: main.retrieval.Asked(f"prompt {q}", nodes, nodes))
 
     def stream(asked):
         state["streams"] += 1
@@ -431,6 +449,31 @@ def test_a_cached_answer_is_one_delta_and_done_without_the_llm(streaming, monkey
     assert state["streams"] == 1  # and the limit of 1 wasn't hit
     assert again == [("delta", {"text": first[-1][1]["answer"]}), first[-1]]
     assert client.post(f"/repos/{ID}/ask", json={"question": "how?"}).json() == first[-1][1]  # the JSON route shares the cache
+
+
+def test_what_an_answer_took_is_logged_and_sent_only_when_asked_for(streaming, monkeypatch, caplog):
+    client, calls, _ = streaming
+    caplog.set_level("INFO", logger="uvicorn.error")
+    spent = {"embedding_ms": 200, "search_ms": 90, "input_tokens": 900}
+    asked = main.retrieval.Asked("prompt", [], [], spent)
+    monkeypatch.setattr(main.retrieval, "prepare", lambda rid, q, viewed: asked)
+
+    def ask(question, headers=STREAM, **dev):
+        return client.post(f"/repos/{ID}/ask", json={"question": question} | dev, headers=headers | {"X-Gemini-Key": "AIza-visitor-key"})
+
+    stats = events(ask("Where is the zebra?", dev=True))[-1][1]["stats"]
+    assert stats == spent | {"from_cache": False, "total_ms": stats["total_ms"]}
+    again = events(ask("Where is the zebra?", dev=True))[-1][1]["stats"]
+    assert set(again) == {"from_cache", "total_ms"} and again["from_cache"] is True  # not what the first one took
+    monkeypatch.setattr(main.retrieval, "answer", lambda rid, q, viewed: {"answer": "A", "stats": dict(spent)})
+    assert ask("Is it a zebra?", {}, dev=True).json()["stats"]["embedding_ms"] == 200
+    assert "stats" not in ask("A zebra?", {}).json()
+    assert "stats" not in events(ask("Where is the zebra?"))[-1][1]
+    assert all("stats" not in cached for cached in calls["cache"].values())
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
+    assert len(lines) == 5 and lines[0] == f"Answer: {json.dumps(stats)}"  # logged each time, asked for or not
+    assert "zebra" not in caplog.text and "AIza" not in caplog.text
 
 
 def test_limits_refuse_before_streaming_starts(streaming, monkeypatch):

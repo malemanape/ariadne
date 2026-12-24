@@ -1,13 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { API, api, askStream, repoName, repoOf } from './api'
 import Answer from './Answer'
+import AnswerStats, { type Stats } from './AnswerStats'
 import BlastRadius from './BlastRadius'
 import Busy from './Busy'
 import ErrorNote from './ErrorNote'
 import KeyDialog from './KeyDialog'
 import Menu from './Menu'
 import { OPEN_KEY, openKeyDialog, wantsKey } from './key'
-import type { Hotspots, Impact, Level, Mode, View } from './Graph'
+import type { Hotspots, Impact, Level, Mode, ThreadStep, View } from './Graph'
 import HotspotList from './HotspotList'
 import JumpTo, { type Hit } from './JumpTo'
 import NextSteps from './NextSteps'
@@ -15,10 +16,10 @@ import Intro from './Intro'
 import StartHere from './StartHere'
 import type { RepoMap } from './three/scene'
 import { notForUs } from './moves'
-import NodePanel, { type Source } from './NodePanel'
+import NodePanel, { type NodeDetail, type Source } from './NodePanel'
 import StepList from './StepList'
 import { starters } from './starters'
-import { fileName, stepName } from './steps'
+import { fileName, stepName, stepPlace } from './steps'
 import ThreadPlayer from './ThreadPlayer'
 import Tour, { type TourStop } from './Tour'
 import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
@@ -27,7 +28,7 @@ import { Indexing, PickPart, Problem, Start, type Progress } from './Screens'
 const Graph = lazy(() => import('./Graph'))
 
 type Repo = { id: string; url: string; status: 'pending' | 'indexing' | 'ready' | 'failed'; error: string | null }
-type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; error?: string }
+type Turn = { question: string; answer?: string; sources?: Source[]; node_ids?: string[]; read?: { chunks: number; files: string[] }; stats?: Stats; error?: string }
 
 // The mode tabs, each in its mood's colour (spec: Shared parts).
 const MODES: [Mode, string, string][] = [
@@ -109,6 +110,15 @@ export default function App() {
   const [tourError, setTourError] = useState('')
   const graphThread = tour ? tour.stops : thread
   const graphStep = tour ? tour.step : step
+  // What "this" is in a question: the code that is open, else the step the thread or tour is at. The chip above the Ask
+  // box names it and can take it away, until you look at something else.
+  const [opened, setOpened] = useState<NodeDetail | null>(null)
+  const viewed: ThreadStep | undefined = !selected ? (graphStep === undefined ? undefined : graphThread[graphStep - 1])
+    : opened?.id === selected ? { node_id: opened.id, kind: opened.kind, name: opened.name, file_path: opened.path } : undefined
+  const [notThis, setNotThis] = useState(false)
+  useEffect(() => setNotThis(false), [viewed?.node_id])
+  const about = notThis ? undefined : viewed
+  const aboutName = about && stepPlace(about, ' · ')
   const [focus, setFocus] = useState(false)  // dim everything but the thread (F)
   // The side column folds to a 48 px rail; it remembers your choice and opens by itself when there is something new.
   const [panel, setPanel] = useState(() => localStorage.getItem('ariadne.panel') !== 'closed')
@@ -270,8 +280,11 @@ export default function App() {
     setQuestion('')
     setAsking(q)
     setAnnounced('')
+    setMode('thread')  // asked from the code panel: the answer is written where the code was
+    setSelected(null)
+    const dev = new URLSearchParams(location.search).get('dev') === '1' || undefined  // the backend sends `stats` only for this
     try {
-      const res = await askStream<{ answer: string; sources: Source[]; node_ids: string[] }>(`/repos/${repo.id}/ask`, { question: q },
+      const res = await askStream<{ answer: string; sources: Source[]; node_ids: string[]; stats?: Stats }>(`/repos/${repo.id}/ask`, { question: q, node_id: about?.node_id, dev },
         { onDelta: (text) => { if (v === visit.current) setWritten((w) => w + text) }, signal: stop.signal })
       if (v !== visit.current) return
       setShown(turns.length)
@@ -339,6 +352,7 @@ export default function App() {
     restart(false)
   }
   const playable = mode === 'thread' && !tour && thread.length > 1
+  const canAsk = mode === 'thread' || !!selected  // the Ask box, under the answers and under any open code
 
   // Presenter mode (P): the 3D scene and the yarn ribbon, nothing else. It starts at the first step.
   const [presenting, setPresenting] = useState(false)
@@ -443,6 +457,7 @@ export default function App() {
                 </ul>
               </div>
             )}
+            {t.stats && <AnswerStats stats={t.stats} />}
           </article>
         )
       })}
@@ -534,7 +549,7 @@ export default function App() {
                 <span aria-hidden className="md:hidden">⌃</span><span aria-hidden className="max-md:hidden">‹</span>
               </button>
               {([
-                ['Ask', SPEECH, () => { setSelected(null); setMode('thread'); setTimeout(() => document.getElementById('q')?.focus()) }],
+                ['Ask', SPEECH, () => { setMode('thread'); setTimeout(() => document.getElementById('q')?.focus()) }],
                 ['Steps', '≡', () => setSelected(null)],
                 ...(selected ? [['Code', '</>', () => {}] as const] : []),
               ] as const).map(([name, icon, go]) => (
@@ -550,44 +565,50 @@ export default function App() {
             </nav>
           )}
           <aside aria-label={selected ? 'Code' : 'Ask and answers'} hidden={!panel || presenting}
-            className="flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out]">
+            className={`flex min-h-0 flex-col border-ink bg-navy max-md:border-t-2 md:w-90 md:shrink-0 md:border-l-2 motion-safe:animate-[panel-in_200ms_ease-out] ${canAsk ? (about ? 'max-md:pb-40' : 'max-md:pb-20') : ''}`}>
             <button className="btn self-end m-1 min-h-11 min-w-11" aria-label="Fold the side panel" title="Fold the side panel ( ] )" onClick={() => togglePanel(false)}>›</button>
             {selected ? (
-              <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} title={nameOf(selected, graphThread, repoMap)} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast}
+              <NodePanel key={selected} repoId={repo.id} repoUrl={repoOf(repo.url)} nodeId={selected} title={nameOf(selected, graphThread, repoMap)} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={startBlast} onLoaded={setOpened}
                 thread={graphThread} onPlay={playable ? () => { onStep(1); restart(true) } : undefined} />
             ) : (
-              <>
-                <div className={`relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4 ${mode === 'thread' ? 'max-md:pb-24' : ''}`}>
-                  {opening && <Busy label="Opening the code…" />}
-                  {mode === 'thread' && answers}
-                  {mode === 'hotspots' && heat && (
-                    <StartHere text="Pick a file to read its code. These changed most often, a good place to start:" onPick={(f) => openFile(f.path)}
-                      items={Object.entries(heat.files).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 3)
-                        .map(([path, n]) => ({ id: path, path, note: `Changed in ${n} of the latest ${heat.commits} commits` }))} />
-                  )}
-                  {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} onRetry={loadHeat} onBlast={() => changeMode('blast')} />}
-                  {mode === 'blast' && (blastRoot
-                    ? <BlastRadius key={blastRoot} repoId={repo.id} rootId={blastRoot} onSelect={setSelected} onShow={setImpact} />
-                    : mapLoading ? <Busy label="Reading the file list…" />
-                    : <StartHere text="Pick a file or function to see what may break if it changes. These are the most imported, a good place to start:"
-                        items={mostImported(repoMap)} onPick={(f) => startBlast(f.id)} />)}
-                </div>
-                {mode === 'thread' && (
-                  // On phones the side column is below the view, so the Ask box stays pinned to the bottom of the screen.
-                  <form onSubmit={ask} className="flex gap-2 border-t-2 border-stone bg-navy p-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30">
-                    <label htmlFor="q" className="sr-only">Question</label>
-                    <input
-                      id="q"
-                      className="field min-h-11 min-w-0 flex-1 text-base"
-                      placeholder="How does … work?"
-                      maxLength={500}
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                    />
-                    <button className="btn-primary min-h-11" disabled={asking !== null} aria-busy={asking !== null}>{asking !== null ? 'Asking…' : 'Ask'}</button>
-                  </form>
+              <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                {opening && <Busy label="Opening the code…" />}
+                {mode === 'thread' && answers}
+                {mode === 'hotspots' && heat && (
+                  <StartHere text="Pick a file to read its code. These changed most often, a good place to start:" onPick={(f) => openFile(f.path)}
+                    items={Object.entries(heat.files).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 3)
+                      .map(([path, n]) => ({ id: path, path, note: `Changed in ${n} of the latest ${heat.commits} commits` }))} />
                 )}
-              </>
+                {mode === 'hotspots' && <HotspotList heat={heat} error={heatError} onOpen={openFile} onRetry={loadHeat} onBlast={() => changeMode('blast')} />}
+                {mode === 'blast' && (blastRoot
+                  ? <BlastRadius key={blastRoot} repoId={repo.id} rootId={blastRoot} onSelect={setSelected} onShow={setImpact} />
+                  : mapLoading ? <Busy label="Reading the file list…" />
+                  : <StartHere text="Pick a file or function to see what may break if it changes. These are the most imported, a good place to start:"
+                      items={mostImported(repoMap)} onPick={(f) => startBlast(f.id)} />)}
+              </div>
+            )}
+            {canAsk && (
+              // On phones the side column is below the view, so the Ask box stays pinned to the bottom of the screen.
+              <form onSubmit={ask} className="flex flex-wrap gap-2 border-t-2 border-stone bg-navy p-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30">
+                {about && (
+                  <div className="flex w-full items-center gap-2 border-2 border-stone bg-slate pl-2 text-sm" title={about.file_path}>
+                    <p id="about" className="min-w-0 flex-1 break-words">Asking about: <span className="font-display font-semibold">{aboutName}</span></p>
+                    <button type="button" className="min-h-11 min-w-11 shrink-0 hover:bg-stone" aria-label={`Don't ask about ${aboutName}`} title="Ask about the whole repo"
+                      onClick={() => { setNotThis(true); document.getElementById('q')?.focus() }}>✕</button>
+                  </div>
+                )}
+                <label htmlFor="q" className="sr-only">Question</label>
+                <input
+                  id="q"
+                  className="field min-h-11 min-w-0 flex-1 text-base"
+                  placeholder="How does … work?"
+                  maxLength={500}
+                  aria-describedby={about && 'about'}
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                />
+                <button className="btn-primary min-h-11" disabled={asking !== null} aria-busy={asking !== null}>{asking !== null ? 'Asking…' : 'Ask'}</button>
+              </form>
             )}
           </aside>
         </div>
