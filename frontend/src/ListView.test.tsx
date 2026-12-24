@@ -36,6 +36,14 @@ it('says which files a pull request changes and which may be affected, by their 
   expect(file('encoding.py')).toMatch(/May be affected, 1 link away$/)
 })
 
+it('says what happened to each file between two versions', async () => {
+  render(<ListView repoId="r" thread={[]} versions={new Map([['src/signer.py', 'added'], ['src/gone.py', 'removed']])} heat={null} onSelect={() => {}} />)
+  await screen.findByRole('heading', { name: 'src' })
+  const file = (name: string) => screen.getAllByText(name).find((e) => e.closest('summary'))!.closest('summary')!.textContent
+  expect(file('signer.py')).toMatch(/added$/)
+  expect(file('encoding.py')).toMatch(/function$/)
+})
+
 it('labels @overload signatures as such', async () => {
   const fn = (id: string) => ({ id, name: 'loads' })
   MAP.files.push({ id: 'o', path: 'src/ser.py', lines: 9, sections: [{ class: null, functions: [fn('o1'), fn('o2'), fn('o3')] }] })
